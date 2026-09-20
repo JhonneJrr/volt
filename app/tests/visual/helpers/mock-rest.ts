@@ -95,7 +95,15 @@ export async function interceptarTitulosEmAberto(
     const efetivada = url.searchParams.get('efetivada');
     const semTransferencia = url.searchParams.get('transferencia_id') === 'is.null';
     //  T22 rodada 2: `buscarTituloEmAberto(id)` pede UM titulo por `id=eq.<id>`.
+    //  C da rodada 2 da revisao final: `listarSaldosDeTitulos(ids)` pede VARIOS
+    //  por `id=in.(a,b,c)` -- e o filtro de um so nao casava com essa forma,
+    //  entao a view respondia VAZIO e a tela (fail-closed) travava toda celula
+    //  do valor de face. O mock passou a entender as duas formas.
     const porId = url.searchParams.get('id');
+    const idsDoLote =
+      porId !== null && porId.startsWith('in.(')
+        ? new Set(porId.slice(4, -1).split(',').map((x) => x.replace(/^"|"$/g, '')))
+        : null;
     const linhas = (typeof titulos === 'function' ? titulos() : titulos)
       .map((t) => ({
         id: t.id,
@@ -114,7 +122,7 @@ export async function interceptarTitulosEmAberto(
       .filter((l) => !tipo || `eq.${l.tipo}` === tipo)
       .filter((l) => !efetivada || `eq.${l.efetivada}` === efetivada)
       .filter((l) => !semTransferencia || l.transferencia_id === null)
-      .filter((l) => !porId || `eq.${l.id}` === porId)
+      .filter((l) => (idsDoLote ? idsDoLote.has(l.id) : !porId || `eq.${l.id}` === porId))
       .sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(linhas) });
   });

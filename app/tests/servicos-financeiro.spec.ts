@@ -66,6 +66,25 @@ test('12.1: o saldo por titulo vem da VIEW -- nenhuma soma de baixa no cliente',
   expect(TITULOS).not.toContain('?.[0]');
 });
 
+test('C da rodada 2: o saldo POR IDS tambem vem da VIEW, em lotes, e nunca de uma soma no cliente', () => {
+  const corpo = corpoDa(TITULOS, 'listarSaldosDeTitulos');
+  // ANCORA POSITIVA: a leitura existe, e a da MESMA view, com as MESMAS
+  // colunas e o MESMO mapeador da leitura por tipo -- a paridade de colunas
+  // com o banco ja e provada em `servicos-paridade-banco.spec.ts`.
+  expect(corpo).toContain("from('titulos_em_aberto')");
+  expect(corpo).toContain('.select(COLUNAS_TITULO_EM_ABERTO)');
+  expect(corpo).toContain('.map(mapearTituloEmAberto)');
+  // O recorte e por id, em LOTES -- `.in()` vira querystring e a URL tem teto,
+  // a mesma disciplina de `listarFitidsJaBaixados`.
+  expect(corpo).toContain(".in('id', lote)");
+  expect(corpo).toContain('IDS_POR_PEDIDO');
+  // FAIL-CLOSED: permissao recusada e ERRO, nunca mapa vazio silencioso.
+  expect(corpo).toContain('if (error) throw error');
+  // 🔴 E SO ENTAO as negativas: nada de embed de baixas nem de soma aqui.
+  expect(corpo).not.toContain('titulo_baixas');
+  expect(corpo).not.toContain('reduce(');
+});
+
 test('12.1: NENHUM arquivo da Onda C deriva saldo somando baixas', () => {
   const fontes = { TITULOS, FINANCEIRO, CONCILIACAO, TRANSFERENCIAS, FATURAS_CARTAO, LINHAS };
   // ANCORA POSITIVA: as fontes foram mesmo lidas (arquivo vazio passaria em

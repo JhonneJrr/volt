@@ -1,10 +1,12 @@
 import { expect, test } from 'playwright/test';
 import {
   MOTIVO_FACE_COM_BAIXA,
+  MOTIVO_FACE_SEM_SALDO,
   avaliarCorrecaoDeFace,
   faceEhEditavel,
   jaBaixadoDoTitulo,
   motivoDeTituloDeCartao,
+  motivoDoFaceTravado,
 } from '../src/lib/regrasDeTitulo';
 
 /**
@@ -89,4 +91,20 @@ test('C2: a recusa do titulo de cartao manda pagar pela FATURA, com o nome do ca
   //  Sem nome (a conta sumiu da lista), a frase continua de pé.
   expect(motivoDeTituloDeCartao('')).toContain('de crédito');
   expect(motivoDeTituloDeCartao('   ')).toContain('de crédito');
+});
+
+// ── Rodada 2: o veredito que as DUAS listas consultam ───────────────────────
+
+test('rodada 2: motivoDoFaceTravado e a regra unica das duas listas, e "nao sei" FECHA', () => {
+  //  ANCORA POSITIVA: titulo sem baixa libera a celula -- `null` e "pode editar".
+  expect(motivoDoFaceTravado(1000, 1000)).toBeNull();
+  //  Com baixa, o motivo de dominio.
+  expect(motivoDoFaceTravado(1000, 700)).toBe(MOTIVO_FACE_COM_BAIXA);
+  //  🔴 FAIL-CLOSED: saldo desconhecido (a view nao devolveu a linha) NAO abre a
+  //  celula -- e o caso que Lancamentos precisa, porque a lista dele nasce de
+  //  `transacoes` e o saldo vem de outra leitura, que pode faltar.
+  expect(motivoDoFaceTravado(1000, undefined)).toBe(MOTIVO_FACE_SEM_SALDO);
+  //  Titulo LIQUIDADO (a view devolve com saldo 0) tambem fica travado: ele tem
+  //  baixa, e corrigir o face dele mexeria em dinheiro que ja andou.
+  expect(motivoDoFaceTravado(1000, 0)).toBe(MOTIVO_FACE_COM_BAIXA);
 });

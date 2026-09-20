@@ -5,7 +5,7 @@ import { ArrowDownCircle, ArrowUpCircle, Check, CheckCircle2, Clock, Info, Paper
 import { Badge, Button, GlassCard, Icone, cn } from '../../../components/ui';
 import { agruparPorDia } from '../../gastos/components/ListaGastos';
 import { formatBRL, formatDiaMes } from '../../../lib/format';
-import { MOTIVO_FACE_COM_BAIXA, faceEhEditavel } from '../../../lib/regrasDeTitulo';
+import { MOTIVO_FACE_SEM_SALDO, motivoDoFaceTravado } from '../../../lib/regrasDeTitulo';
 import { useCategorias, useTransacoes } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { subirNota } from '../../../lib/services/anexos';
@@ -26,7 +26,28 @@ export interface AcaoDeLinha {
   aoClicar: (t: Transacao) => void;
 }
 
-export interface ListaDeLancamentosProps {
+/**
+ * 🔴 C DA RODADA 2 — O TRIPWIRE DE TIPO. `edicaoInline` e `guardaDoFace` andam
+ * JUNTOS: quem oferece a célula editável do valor tem de dizer, para cada
+ * linha, quanto dela já foi baixado. A rodada 1 fechou o furo só no bloco 2 de
+ * Contas (`modoTitulo`); Lançamentos desenhava a MESMA célula, com a mesma
+ * gravação em `transacoes.valor`, e continuou aberta — um título com baixa
+ * aparece lá porque é `transacoes` com `efetivada = false`.
+ *
+ * Aqui a regra deixa de depender de alguém lembrar: uma tela nova que passe
+ * `edicaoInline` sem `guardaDoFace` **não compila**. Regex não pega isso; o
+ * compilador pega.
+ */
+export interface GuardaDoFace {
+  /**
+   * O saldo DA VIEW `titulos_em_aberto` para esta linha, ou `undefined` quando
+   * a tela não sabe (a view não devolveu a linha, a leitura falhou, ainda está
+   * carregando). `undefined` FECHA a célula — fail-closed.
+   */
+  saldoDe: (t: Transacao) => number | undefined;
+}
+
+interface PropsBase {
   filtro: FiltroTransacoes;
   /** Frase mostrada quando não há nada — específica da tela, nunca genérica. */
   vazio: string;
@@ -47,31 +68,6 @@ export interface ListaDeLancamentosProps {
    * comportamento para ela.
    */
   itensPreCarregados?: Transacao[];
-  /**
-   * Task 3 (Volt Empresa, spec §5): quando presente, descrição/valor/data de
-   * cada linha viram `CelulaEditavel` (clique → `<input>`) e a categoria vira
-   * um `<select>` inline no clique — a lista deixa de precisar de um modal
-   * para editar. `aoEditar` recebe só os campos que o USUÁRIO tocou; quem
-   * monta o `NovoGastoInput` completo (os 5 campos-base, reenviando
-   * idempotente o que não mudou) é o consumidor — aqui a lista não conhece
-   * o estado atual de conta/tipo/pendência da transação, só o que está na
-   * tela. Opt-in: ausente (Pendências, todo consumidor de hoje) não muda
-   * NENHUM hunk de render — mesma regra de `itensPreCarregados` acima.
-   *
-   * FIX ROUND (24/08, ordem do dono): a Task 3 tirou o `AddGastoDialog` de
-   * `LancamentosPage` e, com ele, o ÚNICO caminho de UI para trocar `tipo`
-   * (entrada/saída) ou `pendente` (efetivada) de um lançamento JÁ EXISTENTE —
-   * regressão de capacidade contra uma ordem explícita do dono da mesma data
-   * (Fase 3 Task 10: "editar lançamento permite trocar tipo e pendência").
-   * Fechado aqui: cada linha ganha um botão compacto de tipo (cicla
-   * saída/entrada) e um `role="switch"` de pendência, ambos dentro deste
-   * MESMO `edicaoInline ?` — chamam `aoEditar(id, { tipo })`/
-   * `aoEditar(id, { pendente })`, o mesmo mecanismo condicional que
-   * `editarGasto` (Fase 3 Task 10) já sabia atender.
-   */
-  edicaoInline?: {
-    aoEditar: (id: string, campos: Partial<NovoGastoInput>) => void;
-  };
   /**
    * Task 4 (Onda A, spec §5 decisão f) introduziu esta prop DEGRADADA: o
    * clipe abaixo ficava sempre `disabled`, com um aviso fixo "em breve",
@@ -165,6 +161,36 @@ export interface ListaDeLancamentosProps {
     ocupado?: (t: Transacao) => boolean;
   };
 }
+
+/**
+ * O par indissociável (ver `GuardaDoFace`): oferecer a edição inline OBRIGA a
+ * dizer o saldo de cada linha. O docblock de `edicaoInline` que morava na
+ * interface base está preservado aqui.
+ *
+ * `edicaoInline` (Task 3, Volt Empresa, spec §5): descrição/valor/data de cada
+ * linha viram `CelulaEditavel` (clique → `<input>`) e a categoria vira um
+ * `<select>` inline no clique — a lista deixa de precisar de um modal para
+ * editar. `aoEditar` recebe só os campos que o USUÁRIO tocou; quem monta o
+ * `NovoGastoInput` completo (os 5 campos-base, reenviando idempotente o que
+ * não mudou) é o consumidor. Opt-in: ausente (o Painel, as vistas de leitura)
+ * não muda NENHUM hunk de render.
+ *
+ * FIX ROUND (24/08, ordem do dono): a Task 3 tirou o `AddGastoDialog` de
+ * `LancamentosPage` e, com ele, o ÚNICO caminho de UI para trocar `tipo`
+ * (entrada/saída) ou `pendente` (efetivada) de um lançamento JÁ EXISTENTE.
+ * Fechado aqui: cada linha ganha um botão compacto de tipo (cicla
+ * saída/entrada) e um `role="switch"` de pendência, ambos dentro deste MESMO
+ * `edicaoInline` — chamam `aoEditar(id, { tipo })`/`aoEditar(id, { pendente })`.
+ */
+type ComEdicaoInline = {
+  edicaoInline: { aoEditar: (id: string, campos: Partial<NovoGastoInput>) => void };
+  guardaDoFace: GuardaDoFace;
+};
+
+/** Sem edição inline não há célula de valor: não há o que guardar. */
+type SemEdicaoInline = { edicaoInline?: undefined; guardaDoFace?: undefined };
+
+export type ListaDeLancamentosProps = PropsBase & (ComEdicaoInline | SemEdicaoInline);
 
 /**
  * Select de categoria que só aparece ao clicar — mesmo espírito de
@@ -340,6 +366,7 @@ export function ListaDeLancamentos({
   acao,
   itensPreCarregados,
   edicaoInline: edicaoInlineDaLista,
+  guardaDoFace,
   anexos,
   setores,
   podeEditar,
@@ -431,6 +458,20 @@ export function ListaDeLancamentos({
                 // porta da baixa; fora dele, a de edição (como sempre).
                 const baixavel = modoTitulo ? modoTitulo.podeBaixar(t) : editavel;
                 const interruptor = baixavel ? edicaoInlineDaLista : undefined;
+                // 🔴 C da rodada 2: o veredito do FACE, da regra de DOMÍNIO
+                // (`lib/regrasDeTitulo`), vale nas DUAS listas -- no bloco 2 de
+                // Contas e em Lançamentos. `null` = pode editar; qualquer outra
+                // coisa é o motivo, e a célula vira texto.
+                const faceTravado = edicaoInline
+                  ? motivoDoFaceTravado(t.valor, guardaDoFace?.saldoDe(t))
+                  : null;
+                //  A trava EXPLICADA é só a que a pessoa pode resolver ("estorne
+                //  antes"). "Ainda não sei o saldo" é o estado normal enquanto a
+                //  leitura da view não chega: ali a célula fecha do mesmo jeito
+                //  (fail-closed), mas em SILÊNCIO — a linha fica igual a uma
+                //  linha sem permissão de editar, em vez de piscar um aviso que
+                //  se desfaz sozinho um instante depois.
+                const explicaTrava = faceTravado !== null && faceTravado !== MOTIVO_FACE_SEM_SALDO;
                 return (
                   <li
                     key={t.id}
@@ -516,7 +557,7 @@ export function ListaDeLancamentos({
                           >
                             {ehEntrada ? '+' : '−'} {formatBRL(modoTitulo.saldoDe(t))}
                           </span>
-                          {edicaoInline && faceEhEditavel(t.valor, modoTitulo.saldoDe(t)) ? (
+                          {edicaoInline && faceTravado === null ? (
                             <span className="num font-dado flex items-center gap-1 text-xs text-text-secondary">
                               <span aria-hidden>face</span>
                               <span className="min-w-24 [&>input]:w-24">
@@ -534,7 +575,7 @@ export function ListaDeLancamentos({
                               className="flex flex-wrap items-baseline justify-end gap-x-1 text-xs text-text-secondary"
                             >
                               <span className="num font-dado">de {formatBRL(t.valor)}</span>
-                              {edicaoInline ? <span className="text-text-muted">· {MOTIVO_FACE_COM_BAIXA}</span> : null}
+                              {explicaTrava ? <span className="text-text-muted">· {faceTravado}</span> : null}
                             </span>
                           ) : null}
                         </>
@@ -554,14 +595,30 @@ export function ListaDeLancamentos({
                               cresce com o valor; em edição o `<input>` (que é
                               `w-full`, e num pai de largura automática viraria
                               ~211px) fica nos MESMOS 96px de antes, medido. */}
-                          <span className="min-w-24 [&>input]:w-24">
-                            <CelulaEditavel
-                              valor={String(t.valor)}
-                              formato="dinheiro"
-                              rotulo={`Valor de ${t.descricao || 'lançamento'}`}
-                              aoGravar={(novo) => edicaoInline.aoEditar(t.id, { valor: Number(novo) })}
-                            />
-                          </span>
+                          {/* 🔴 C da rodada 2: em Lançamentos a MESMA célula
+                              gravava `transacoes.valor` sem regra nenhuma, e um
+                              título COM baixa aparece nesta lista (é
+                              `transacoes` com `efetivada = false`). O veredito
+                              de domínio decide, aqui também. */}
+                          {faceTravado === null ? (
+                            <span className="min-w-24 [&>input]:w-24">
+                              <CelulaEditavel
+                                valor={String(t.valor)}
+                                formato="dinheiro"
+                                rotulo={`Valor de ${t.descricao || 'lançamento'}`}
+                                aoGravar={(novo) => edicaoInline.aoEditar(t.id, { valor: Number(novo) })}
+                              />
+                            </span>
+                          ) : explicaTrava ? (
+                            <span data-face-travada className="num font-dado flex flex-wrap items-baseline gap-x-1">
+                              {formatBRL(t.valor)}
+                              <span className="font-sans text-xs font-normal text-text-muted">· {faceTravado}</span>
+                            </span>
+                          ) : (
+                            //  Saldo ainda desconhecido: o MESMO desenho de uma
+                            //  linha só-leitura, sem célula e sem aviso.
+                            formatBRL(t.valor)
+                          )}
                         </span>
                       ) : (
                         <span

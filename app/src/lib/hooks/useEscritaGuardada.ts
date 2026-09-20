@@ -5,7 +5,15 @@ import { usePagarFaturaDeCartao, useTransferirEntreContas } from './useTransfere
 import { useGuardaDePeriodoFechado } from './useGuardaDePeriodoFechado';
 import { avaliarCorrecaoDeFace } from '../regrasDeTitulo';
 import type { MovimentoNaConta } from '../guardaDePeriodoFechado';
-import type { BaixaInput, DataISO, UUID } from '../../types';
+import type { AtualizarTransacao, BaixaInput, DataISO, UUID } from '../../types';
+
+/**
+ * Os campos do LANÇAMENTO que NÃO movem dinheiro. 🔴 `valor` está fora por
+ * TIPO, não por disciplina: é o compilador que impede uma tela de gravar o face
+ * por esta porta (C da rodada 2). Quem corrige o face chama `corrigirFace`, que
+ * conhece o saldo e a guarda de período.
+ */
+export type CamposDoLancamento = Omit<AtualizarTransacao, 'valor'>;
 
 /**
  * A ÚNICA PORTA DE ESCRITA QUE MOVE DINHEIRO na fase Contas (T22 rodada 3).
@@ -117,6 +125,21 @@ export function useEscritaGuardada(contaIds: ReadonlyArray<string | null | undef
         corrigirM.mutateAsync({ id: p.transacaoId, alteracoes: { valor: p.novoValor } }),
       );
     },
+    /**
+     * Os campos do lançamento que NÃO são dinheiro (descrição, data de
+     * vencimento, tipo, categoria) — o resto da edição inline do bloco 2.
+     *
+     * Não passa pela guarda de período de propósito, e a razão é o TIPO: sem
+     * `valor`, nenhuma destas colunas muda quanto se deve nem quanto andou. Ela
+     * mora aqui para que `features/empresa` não precise mais importar
+     * `useAtualizarTransacao` — é o import que o tripwire da rodada 2 recusa, e
+     * é `CamposDoLancamento` que impede o face de voltar por esta fresta.
+     *
+     * ⚠️ Vale para o bloco 2, que desenha só título PENDENTE: ali `data` é o
+     * VENCIMENTO, não o dia em que o dinheiro andou.
+     */
+    atualizarCampos: (id: UUID, alteracoes: CamposDoLancamento) =>
+      corrigirM.mutate({ id, alteracoes }),
     /** Transferência: as DUAS contas passam pela guarda. */
     transferir: (p: { origemId: UUID; destinoId: UUID; valor: number; data: DataISO; descricao: string }) =>
       executar(

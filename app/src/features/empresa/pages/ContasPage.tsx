@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   useAtualizarConta,
-  useAtualizarTransacao,
   useContas,
   useCriarConta,
   useFaturasDeCartao,
@@ -183,12 +182,14 @@ export function ContasPage() {
   //  desviada para baixa/estorno dentro de `TitulosPorFaixa`, e nunca vira
   //  `efetivada` gravado direto. O VALOR DE FACE também sai daqui (C1): ele
   //  muda o saldo do título e vai pela porta guardada, logo abaixo.
-  const atualizarTransacao = useAtualizarTransacao();
+  //  🔴 C da rodada 2: nem o CRUD genérico de transação mora mais aqui (o
+  //  tripwire recusa esse import em `features/empresa`). Os campos que NÃO são
+  //  dinheiro saem por `escrita.atualizarCampos`, cujo tipo
+  //  (`CamposDoLancamento`) não tem `valor` — é o compilador, e não a
+  //  disciplina de quem edita, que impede o face de voltar por esta fresta.
   function aoEditarInline(id: string, campos: Partial<NovoGastoInput>) {
-    const resto = { ...campos };
-    delete resto.pendente;
-    delete resto.valor;
-    if (Object.keys(resto).length > 0) atualizarTransacao.mutate({ id, alteracoes: resto });
+    const { pendente: _pendente, valor: _valor, ...resto } = campos;
+    if (Object.keys(resto).length > 0) escrita.atualizarCampos(id, resto);
   }
 
   //  🔴 C1: corrigir o valor de FACE é escrita de dinheiro. Passa pela porta

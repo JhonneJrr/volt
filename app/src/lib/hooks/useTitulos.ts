@@ -4,6 +4,7 @@ import {
   buscarTituloEmAberto,
   estornarUltimaBaixa,
   listarBaixas,
+  listarSaldosDeTitulos,
   listarTitulosEmAberto,
   traduzirErroDeTitulo,
 } from '../services/titulos';
@@ -30,6 +31,29 @@ export function useTitulosEmAberto(tipo: TipoTransacao) {
     queryKey: [...CHAVE_TITULOS, 'em-aberto', espacoId, tipo],
     queryFn: () => listarTitulosEmAberto(espacoId as UUID, tipo),
     enabled: espacoId !== null,
+  });
+}
+
+/**
+ * O SALDO DAS LINHAS VISÍVEIS, pela view (C da rodada 2). Quem desenha uma
+ * célula editável de `transacoes.valor` — Lançamentos, hoje — precisa saber
+ * quanto já foi baixado de cada linha antes de OFERECER a edição.
+ *
+ * Sob `CHAVE_TITULOS`: baixar, estornar e o CRUD de lançamento já revalidam
+ * `['titulos']`, então o veredito acompanha a baixa sem lista nova de chaves.
+ * A chave carrega os ids ordenados — trocar de mês refaz a leitura, e reordenar
+ * a mesma lista não refaz.
+ *
+ * 🔴 Devolve `undefined` (não um mapa vazio) enquanto carrega ou quando falha:
+ * "não sei" é diferente de "não tem baixa", e quem lê fecha a célula nos dois.
+ */
+export function useSaldosDeTitulos(ids: readonly string[]) {
+  const { espacoId } = useEspacoAtivo();
+  const chave = [...new Set(ids)].sort();
+  return useQuery({
+    queryKey: [...CHAVE_TITULOS, 'saldos', espacoId, chave.join('|')],
+    queryFn: () => listarSaldosDeTitulos(espacoId as UUID, chave as UUID[]),
+    enabled: espacoId !== null && chave.length > 0,
   });
 }
 

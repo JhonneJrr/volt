@@ -47,6 +47,29 @@ export function faceEhEditavel(valorDeFace: number, saldo: number): boolean {
 export const MOTIVO_FACE_COM_BAIXA = 'já tem baixa; estorne antes de corrigir o valor';
 
 /**
+ * FAIL-CLOSED (rodada 2): a tela não sabe o saldo desta linha — a view
+ * `titulos_em_aberto` não devolveu a linha (parou no teto do PostgREST, a RLS
+ * recortou, a consulta falhou). Sem saber quanto já foi baixado, corrigir o
+ * face é apostar; a célula fica fechada e a linha diz por quê.
+ */
+export const MOTIVO_FACE_SEM_SALDO = 'ainda não sei quanto já foi baixado; recarregue a página';
+
+/**
+ * 🔴 A REGRA É DO DOMÍNIO, NÃO DA TELA (C da rodada 2). Devolve `null` quando a
+ * célula do face pode ser editada, ou o motivo curto quando não pode — e é ela
+ * que as DUAS listas do produto consultam: o bloco 2 de Contas (`modoTitulo`) e
+ * Lançamentos. A rodada 1 fechou só a primeira, e o mesmo furo continuou aberto
+ * na segunda: um título COM baixa aparece em Lançamentos (é `transacoes` com
+ * `efetivada = false`) e o face dele se corrigia sem regra nenhuma.
+ *
+ * `saldo` `undefined` = não sei (fail-closed, ver `MOTIVO_FACE_SEM_SALDO`).
+ */
+export function motivoDoFaceTravado(valorDeFace: number, saldo: number | undefined): string | null {
+  if (saldo === undefined) return MOTIVO_FACE_SEM_SALDO;
+  return faceEhEditavel(valorDeFace, saldo) ? null : MOTIVO_FACE_COM_BAIXA;
+}
+
+/**
  * A porta: pode gravar `transacoes.valor = novoValor` neste título?
  *
  * A ordem das recusas é deliberada — a invariante de DINHEIRO (nunca abaixo do

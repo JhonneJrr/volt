@@ -205,13 +205,18 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   // sem baixa nenhuma (`saldo === valor`), como no banco.
   const titulosDaView = () =>
     itens
-      .filter((t) => !t.efetivada)
+      //  C da rodada 2: a view NAO filtra por `efetivada` (0068: "titulo
+      //  recem-liquidado continua na lista com saldo 0") -- quem filtra e o
+      //  CHAMADOR, e `interceptarTitulosEmAberto` ja aplica o filtro da URL.
+      //  Pre-filtrar aqui escondia a linha EFETIVADA da leitura de saldo por
+      //  ids, e a tela (fail-closed) travava a celula do valor dela.
       .map((t) => ({
         id: String(t.id),
         tipo: t.tipo as 'entrada' | 'saida',
         data: String(t.data),
         valor: Number(t.valor),
         descricao: String(t.descricao ?? ''),
+        efetivada: Boolean(t.efetivada),
       }));
   await interceptarTitulosEmAberto(page, titulosDaView);
   //  T23: o bloco 2 de Contas tira os TOTAIS da RPC `titulos_por_faixa`

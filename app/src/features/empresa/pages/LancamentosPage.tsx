@@ -3,8 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { GlassCard } from '../../../components/ui';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
-import { useMeuVinculo, useSetores } from '../../../lib/hooks';
+import { useEscritaGuardada, useMeuVinculo, useSaldosDeTitulos, useSetores } from '../../../lib/hooks';
 import { podeEditarTransacao } from '../../../lib/permissoes';
+import { avisar } from '../../../lib/avisos';
 import { queryKeys } from '../../../lib/query-keys';
 import { useMesAtivo } from '../mesAtivoContexto';
 import { useGastosData } from '../../gastos/useGastosData';
@@ -289,9 +290,53 @@ export function LancamentosPage() {
    * inclui — omiti-los preserva o `tipo`/`efetivada` atuais no servidor sem
    * tocar no mecanismo condicional da Fase 3 Task 10.
    */
+  //  🔴 C DA RODADA 2 — A PORTA DO VALOR DE FACE, TAMBÉM AQUI.
+  //  A rodada 1 fechou a edição inline do face só no bloco 2 de Contas. Esta
+  //  lista desenha a MESMA célula sobre `transacoes`, e um título COM baixa
+  //  aparece nela (é `transacoes` com `efetivada = false`): o face dele se
+  //  corrigia sem regra de domínio e sem a guarda de período conciliado — o
+  //  mesmo saldo negativo que o C1 fecha.
+  //
+  //  O SALDO DE CADA LINHA VISÍVEL vem da view (`useSaldosDeTitulos`), pronto
+  //  do banco. Linha que a view não devolveu não tem saldo conhecido, e aí a
+  //  célula fecha (fail-closed) em vez de deixar corrigir no escuro.
+  const idsVisiveis = useMemo(() => listaFiltrada.map((t) => t.id), [listaFiltrada]);
+  const saldos = useSaldosDeTitulos(idsVisiveis);
+  const guardaDoFace = { saldoDe: (t: Transacao) => saldos.data?.get(t.id)?.saldo };
+  //  A porta de escrita guardada, sobre as contas desta tela — a MESMA que
+  //  Contas usa. `features/` não importa hook de mutação de dinheiro.
+  const escrita = useEscritaGuardada(contas.map((c) => c.id));
+
+  async function corrigirFace(atual: Transacao, novoValor: number) {
+    //  🔴 O SALDO É RELIDO NA HORA DE GRAVAR, não no desenho — a mesma lição do
+    //  I3 da rodada 1: cache serve para DESENHAR, nunca para decidir uma
+    //  escrita. A célula pode ter sido aberta minutos atrás e uma baixa de
+    //  outro membro ter entrado no meio; quem decide é o que o banco diz agora.
+    const frescos = await saldos.refetch();
+    const doBanco = frescos.data?.get(atual.id);
+    const desfecho = await escrita.corrigirFace({
+      transacaoId: atual.id,
+      contaId: atual.conta_id,
+      data: atual.data,
+      //  O face também é o do BANCO quando ele chegou: a linha da lista pode
+      //  estar velha, e "quanto já foi baixado" é `face − saldo`.
+      valorAtual: doBanco?.valor ?? atual.valor,
+      //  Sem saldo conhecido a porta recusa (`NaN` nunca passa por
+      //  `avaliarCorrecaoDeFace`) — fail-closed. Na prática a célula nem foi
+      //  oferecida, mas a porta não depende disso.
+      saldoAtual: doBanco?.saldo ?? Number.NaN,
+      novoValor,
+    });
+    if ('motivo' in desfecho) avisar.erro(desfecho.motivo);
+  }
+
   function editarCampo(id: string, campos: Partial<NovoGastoInput>) {
     const atual = listaFiltrada.find((t) => t.id === id);
     if (!atual) return;
+    //  O FACE sai por outra porta; o resto segue por `editarGasto`.
+    const { valor, ...resto } = campos;
+    if (valor !== undefined) void corrigirFace(atual, valor);
+    if (Object.keys(resto).length === 0) return;
     editarGasto(id, {
       conta_id: atual.conta_id,
       // `Transacao.categoria_id` é `UUID | null`, NUNCA `''` (achado #2 da
@@ -305,7 +350,7 @@ export function LancamentosPage() {
       valor: atual.valor,
       descricao: atual.descricao,
       data: atual.data,
-      ...campos,
+      ...resto,
     });
   }
 
@@ -380,6 +425,7 @@ export function LancamentosPage() {
               idDoTotal="total-lancamentos"
               itensPreCarregados={listaFiltrada}
               edicaoInline={{ aoEditar: editarCampo }}
+              guardaDoFace={guardaDoFace}
               anexos={{ aoAbrirDetalhes: abrirDetalhes }}
               setores={setores}
               podeEditar={podeEditar}

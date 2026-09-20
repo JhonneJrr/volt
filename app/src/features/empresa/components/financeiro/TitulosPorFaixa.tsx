@@ -176,6 +176,12 @@ export function TitulosPorFaixa({
   //  "se não achar, mostra o face" seria exatamente o defeito desta fase.
   const saldoDe = (t: Transacao) => tituloPorId.get(t.id)!.saldo;
 
+  //  🔴 C da rodada 2: o veredito do FACE usa a busca SEGURA (`?.saldo`). Se a
+  //  linha não está no mapa, a resposta é "não sei" — e "não sei" FECHA a
+  //  célula (fail-closed), em vez de deixar corrigir o face no escuro. É a
+  //  mesma forma que Lançamentos passa, para a regra ser uma só.
+  const guardaDoFace = { saldoDe: (t: Transacao) => tituloPorId.get(t.id)?.saldo };
+
   function baixar(id: string) {
     const t = tituloPorId.get(id);
     if (t) aoBaixar({ id: t.id, conta_id: t.conta_id, saldo: t.saldo });
@@ -311,6 +317,7 @@ export function TitulosPorFaixa({
             acaoDetalhada={acaoDetalhada}
             ocupado={(t: Transacao) => tituloOcupado?.(t.id) ?? false}
             saldoDe={saldoDe}
+            guardaDoFace={guardaDoFace}
           />
         </EstadoDaBusca>
       </div>
@@ -358,6 +365,7 @@ function PainelPorFaixas({
   podeEditar,
   podeBaixar,
   saldoDe,
+  guardaDoFace,
   acaoDetalhada,
   ocupado,
 }: {
@@ -371,10 +379,12 @@ function PainelPorFaixas({
   podeEditar: (t: Transacao) => boolean;
   podeBaixar: (t: Transacao) => boolean;
   saldoDe: (t: Transacao) => number;
+  /** C da rodada 2: o veredito do FACE, o MESMO que Lançamentos passa. */
+  guardaDoFace: { saldoDe: (t: Transacao) => number | undefined };
   acaoDetalhada?: { rotulo: string; aoClicar: (t: Transacao) => void };
   ocupado: (t: Transacao) => boolean;
 }) {
-  const comum = { filtro: {}, acao, setores, edicaoInline, podeEditar, vazio };
+  const comum = { filtro: {}, acao, setores, edicaoInline, podeEditar, vazio, guardaDoFace };
 
   if (faixas.length === 0 && semFaixa.length === 0) {
     return <ListaDeLancamentos {...comum} itensPreCarregados={[]} idDoTotal={idDoTotalBase} modoTitulo={{ saldoDe, podeBaixar, acaoDetalhada, ocupado }} />;

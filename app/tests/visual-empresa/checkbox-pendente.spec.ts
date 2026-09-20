@@ -177,13 +177,18 @@ test('o checkbox "Ainda não foi pago" grava efetivada:false, e o lançamento ap
   //  mesmos títulos — não mais `transacoes?efetivada=eq.false`.
   const titulosDaView = () =>
     itens
-      .filter((t) => !t.efetivada)
+      //  C da rodada 2: a view NAO filtra por `efetivada` (0068: "titulo
+      //  recem-liquidado continua na lista com saldo 0") -- quem filtra e o
+      //  CHAMADOR, e `interceptarTitulosEmAberto` ja aplica o filtro da URL.
+      //  Pre-filtrar aqui escondia a linha EFETIVADA da leitura de saldo por
+      //  ids, e a tela (fail-closed) travava a celula do valor dela.
       .map((t) => ({
         id: String(t.id),
         tipo: t.tipo as 'entrada' | 'saida',
         data: String(t.data),
         valor: Number(t.valor),
         descricao: String(t.descricao ?? ''),
+        efetivada: Boolean(t.efetivada),
       }));
   await interceptarTitulosEmAberto(page, titulosDaView);
   await interceptarTitulosPorFaixa(page, titulosDaView, '2026-08-15');

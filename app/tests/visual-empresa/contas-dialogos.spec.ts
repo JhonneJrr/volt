@@ -232,6 +232,48 @@ test('C2: o dialogo RECUSA titulo de cartao e manda pagar pela fatura', async ({
   expect(chamadas).toEqual([]);
 });
 
+/**
+ * 🔴 I DA RODADA 2 — as DUAS provas que a reescrita do C2 tinha deixado cair:
+ * a validacao "Escolha a conta" e uma baixa REAL com a conta escolhida a mao
+ * (`p_conta: c2`). Elas moravam no antigo "I3: o destino da baixa NUNCA e
+ * cartao", que passava por um titulo de CARTAO -- caminho que o C2 agora
+ * RECUSA. O caminho que continua valendo e o do titulo cuja conta a tela NAO
+ * conhece (arquivada fora da lista, apagada, de outro recorte): ele abre o
+ * dialogo justamente para a pessoa escolher onde o dinheiro andou.
+ */
+const TITULO_SEM_CONTA_CONHECIDA = {
+  id: 'p5', tipo: 'saida' as const, data: '2026-09-11',
+  descricao: 'Boleto sem conta na lista', valor: 220, conta_id: 'c-sumida',
+};
+
+test('I rodada 2: titulo SEM conta conhecida exige "Escolha a conta", e a baixa sai na conta escolhida a mao', async ({
+  page,
+}) => {
+  await montar(page, { contas: [CAIXA, ITAU], titulos: [TITULO_SEM_CONTA_CONHECIDA] });
+  const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);
+  await page.goto('/empresa/contas?aba=pagar&baixa=p5');
+
+  const dialogo = page.getByRole('dialog', { name: 'Dar baixa' });
+  // ANCORA POSITIVA: o dialogo abriu para ESTE titulo, com o saldo dele...
+  await expect(dialogo).toContainText('Boleto sem conta na lista');
+  await expect(dialogo.locator('[data-saldo-do-titulo]')).toHaveText('R$ 220,00');
+  const conta = dialogo.getByLabel('Conta');
+  // ...e o destino comeca VAZIO, porque a conta do titulo nao esta na lista.
+  await expect(conta).toHaveValue('');
+
+  // PROVA 1 -- a validacao de tela: sem destino, nao sai nada.
+  await dialogo.getByRole('button', { name: 'Registrar baixa' }).press('Enter');
+  await expect(dialogo.getByRole('alert')).toContainText('Escolha a conta');
+  expect(chamadas).toEqual([]);
+
+  // PROVA 2 -- com a conta escolhida a mao, a baixa sai NELA.
+  await conta.selectOption('c2');
+  await expect(dialogo.getByRole('button', { name: 'Registrar baixa' })).toBeEnabled();
+  await dialogo.getByRole('button', { name: 'Registrar baixa' }).press('Enter');
+  await expect.poll(() => chamadas.length).toBe(1);
+  expect(chamadas[0]).toMatchObject({ p_transacao: 'p5', p_conta: 'c2', p_valor: 220 });
+});
+
 test('I4: o Conferir de um clique chama baixar_titulo com o SALDO, data nula e a conta do titulo -- nunca PATCH', async ({ page }) => {
   await montar(page);
   const chamadas = await registrar(page, 'baixar_titulo', BAIXA_OK);

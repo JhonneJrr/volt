@@ -63,6 +63,45 @@ export async function listarTitulosEmAberto(
   return (data ?? []).map(mapearTituloEmAberto);
 }
 
+/** Quantos ids por pedido: `.in()` vira querystring, e a URL tem teto.
+ *  Mesma disciplina (e mesmo número) de `listarFitidsJaBaixados`. */
+const IDS_POR_PEDIDO = 100;
+
+/**
+ * O SALDO DE UMA LISTA DE LINHAS, pela view (C da rodada 2, `12.1`/`12.3`).
+ *
+ * 🔴 Existe porque a regra do valor de face é do DOMÍNIO, não da tela de
+ * Contas: Lançamentos também desenha título com baixa (é `transacoes`), e
+ * precisa saber quanto já foi baixado para travar a célula do face. O saldo vem
+ * PRONTO do banco (`saldo_do_titulo`, dentro da view) — nunca somado aqui, que
+ * é o que a spec §4.2 proíbe e o que cairia no teto de 1.000 linhas em silêncio.
+ *
+ * A view NÃO filtra por `efetivada` (comentário da 0068): título recém-
+ * liquidado volta com `saldo = 0`, e é isso que trava o face dele também.
+ *
+ * Id que a view não devolveu (a RLS recortou, a linha sumiu) simplesmente NÃO
+ * entra no mapa — quem chama trata a ausência como "não sei" e fecha a célula.
+ */
+export async function listarSaldosDeTitulos(
+  espacoId: UUID,
+  ids: readonly UUID[],
+): Promise<Map<string, TituloEmAberto>> {
+  const unicos = [...new Set(ids)];
+  const porId = new Map<string, TituloEmAberto>();
+  for (let i = 0; i < unicos.length; i += IDS_POR_PEDIDO) {
+    const lote = unicos.slice(i, i + IDS_POR_PEDIDO);
+    const { data, error } = await supabase
+      .from('titulos_em_aberto')
+      .select(COLUNAS_TITULO_EM_ABERTO)
+      .eq('espaco_id', espacoId)
+      .in('id', lote);
+    //  FAIL-CLOSED: permissão recusada é ERRO, nunca mapa vazio silencioso.
+    if (error) throw error;
+    for (const titulo of (data ?? []).map(mapearTituloEmAberto)) porId.set(titulo.id, titulo);
+  }
+  return porId;
+}
+
 /** UM título pela sua linha na view — é daqui que o "Conferir" tira `conta_id` e `saldo`. */
 export async function buscarTituloEmAberto(id: UUID): Promise<TituloEmAberto | null> {
   const { data, error } = await supabase

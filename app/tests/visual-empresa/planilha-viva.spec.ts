@@ -99,6 +99,14 @@ async function montarPagina(
     onPost?: (corpo: CorpoPost) => void;
     onPatch?: (corpo: CorpoPost) => void;
     itensIniciais?: CorpoPost[];
+    /**
+     * C da rodada 2: o SALDO de cada linha, como a view `titulos_em_aberto` o
+     * devolve. Ausente = saldo igual ao face (titulo SEM baixa), que e o estado
+     * de toda linha desta suite antes desta rodada. Uma funcao permite mudar a
+     * resposta NO MEIO da sessao (a corrida de "alguem baixou enquanto eu
+     * editava").
+     */
+    saldos?: () => Record<string, number>;
   } = {},
 ): Promise<Locator> {
   await page.route('**/rest/v1/**', (rota) =>
@@ -116,6 +124,24 @@ async function montarPagina(
   await interceptarRest(page, 'categorias', [CATEGORIA_DESPESA, CATEGORIA_RECEITA]);
   await interceptarRest(page, 'contas', [CONTA]);
   await interceptarRest(page, 'orcamentos', []);
+  //  🔴 C da rodada 2: a tela passou a perguntar ao banco QUANTO JA FOI BAIXADO
+  //  de cada linha visivel, pela view `titulos_em_aberto` -- e so oferece a
+  //  celula do face para quem nao tem baixa. Sem este mock a resposta e "nao
+  //  sei" e TODA celula fecha (fail-closed), que e o certo e derrubaria os
+  //  testes de edicao desta suite. `numeric` chega STRING, como o PostgREST.
+  await page.route('**/rest/v1/titulos_em_aberto*', (rota) => {
+    const porId = opcoes.saldos?.() ?? {};
+    const linhas = (opcoes.itensIniciais ?? []).map((t) => {
+      const face = Number(t.valor);
+      return {
+        id: t.id, espaco_id: 'empresa-planilha-viva', setor_id: null, conta_id: t.conta_id,
+        tipo: t.tipo, data: t.data, descricao: t.descricao, valor: face.toFixed(2),
+        saldo: (porId[String(t.id)] ?? face).toFixed(2),
+        efetivada: t.efetivada, fornecedor_id: null, transferencia_id: null,
+      };
+    });
+    return rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(linhas) });
+  });
 
   let proximoId = 1;
   await page.route('**/rest/v1/transacoes*', async (route) => {
@@ -260,7 +286,7 @@ test('Enter sem categoria não grava e foca o campo Categoria', async ({ page })
  * na Fase 3 Task 10). Por isso as asserções abaixo checam PRESENÇA com o
  * valor pré-edição nos campos não tocados — não ausência.
  */
-test('editar só o VALOR de uma linha manda o valor novo e os outros 4 campos-base com o valor atual (reenvio idempotente)', async ({
+test('C rodada 2, caso 1: linha SEM baixa edita o VALOR, e a gravacao vai SO com o face -- pela porta guardada', async ({
   page,
 }) => {
   const patches: CorpoPost[] = [];
@@ -278,13 +304,13 @@ test('editar só o VALOR de uma linha manda o valor novo e os outros 4 campos-ba
   await campo.press('Enter');
 
   await expect.poll(() => patches.length).toBe(1);
-  expect(patches[0]).toMatchObject({
-    valor: 150,
-    descricao: TRANSACAO_EXISTENTE.descricao,
-    categoria_id: TRANSACAO_EXISTENTE.categoria_id,
-    conta_id: TRANSACAO_EXISTENTE.conta_id,
-    data: TRANSACAO_EXISTENTE.data,
-  });
+  //  🔴 MUDOU NA RODADA 2. Antes o face saia junto com os 4 campos-base, pelo
+  //  reenvio idempotente de `editarGasto` -- o MESMO caminho por onde um titulo
+  //  COM baixa tinha o face corrigido sem regra nenhuma. Agora o face sai
+  //  sozinho, por `useEscritaGuardada.corrigirFace`, que confere quanto ja foi
+  //  baixado e o periodo conciliado. Os outros campos continuam saindo pelo
+  //  reenvio idempotente quando SAO eles que mudam (teste da descricao abaixo).
+  expect(patches[0]).toEqual({ valor: 150 });
 });
 
 test('editar só a DESCRIÇÃO de uma linha manda a descrição nova e os outros 4 campos-base com o valor atual (reenvio idempotente)', async ({
@@ -422,4 +448,84 @@ test('blur sem Enter cancela a edição sem disparar PATCH (gravar é gesto expl
 
   await expect(page.getByRole('button', { name: rotulo })).toBeVisible();
   expect(patches.length).toBe(0);
+});
+
+// ── C da rodada 2: a regra do FACE é do DOMÍNIO, e vale aqui também ─────────
+
+/**
+ * A rodada 1 fechou a edição inline do valor de face só no bloco 2 de Contas.
+ * ESTA lista desenha a mesma célula sobre `transacoes`, e um título COM baixa
+ * aparece nela (é `transacoes` com `efetivada = false`): o face dele se
+ * corrigia sem regra de domínio e sem a guarda de período — o mesmo saldo
+ * negativo que o C1 existe para impedir.
+ */
+const TITULO_PENDENTE = {
+  ...TRANSACAO_EXISTENTE,
+  id: 'titulo-com-baixa',
+  descricao: 'Fornecedor do galpão',
+  valor: 1000,
+  efetivada: false,
+};
+
+test('C rodada 2, caso 2: linha COM baixa NAO oferece a celula do face, e diz por que', async ({ page }) => {
+  const patches: CorpoPost[] = [];
+  await montarPagina(page, {
+    onPatch: (corpo) => patches.push(corpo),
+    itensIniciais: [TRANSACAO_EXISTENTE, TITULO_PENDENTE],
+    //  Face 1.000, saldo 700: R$ 300,00 já baixados.
+    saldos: () => ({ [TITULO_PENDENTE.id]: 700 }),
+  });
+
+  const semBaixa = page.locator(`li[data-id="${TRANSACAO_EXISTENTE.id}"]`);
+  const comBaixa = page.locator(`li[data-id="${TITULO_PENDENTE.id}"]`);
+  //  ANCORA POSITIVA: as duas linhas montaram, e a linha SEM baixa continua
+  //  com a célula -- a recusa é da baixa, não da tela inteira.
+  await expect(semBaixa.getByRole('button', { name: `Valor de ${TRANSACAO_EXISTENTE.descricao}` })).toBeVisible();
+
+  //  E a linha COM baixa não tem célula nenhuma: tem o face em texto e o motivo.
+  await expect(comBaixa.getByLabel(`Valor de ${TITULO_PENDENTE.descricao}`)).toHaveCount(0);
+  const travada = comBaixa.locator('[data-face-travada]');
+  await expect(travada).toContainText('R$ 1.000,00');
+  await expect(travada).toContainText('já tem baixa; estorne antes de corrigir o valor');
+
+  //  Editar a DESCRIÇÃO dessa mesma linha continua funcionando -- a trava é do
+  //  face, não da linha.
+  await comBaixa.getByRole('button', { name: `Descrição de ${TITULO_PENDENTE.descricao}` }).click();
+  const descricao = page.getByLabel(`Descrição de ${TITULO_PENDENTE.descricao}`);
+  await descricao.fill('Fornecedor renomeado');
+  await descricao.press('Enter');
+  await expect.poll(() => patches.length).toBe(1);
+  expect(patches[0]).toMatchObject({ descricao: 'Fornecedor renomeado', valor: TITULO_PENDENTE.valor });
+});
+
+test('C rodada 2, caso 3: face ABAIXO do ja baixado e RECUSADO -- o saldo e relido na hora de gravar', async ({
+  page,
+}) => {
+  const patches: CorpoPost[] = [];
+  //  A corrida real: quando a página desenhou, o título não tinha baixa (a
+  //  célula abriu); no meio da edição, outro membro baixou R$ 300,00.
+  let jaBaixaram = false;
+  await montarPagina(page, {
+    onPatch: (corpo) => patches.push(corpo),
+    itensIniciais: [TITULO_PENDENTE],
+    saldos: () => (jaBaixaram ? { [TITULO_PENDENTE.id]: 700 } : {}),
+  });
+
+  const rotulo = `Valor de ${TITULO_PENDENTE.descricao}`;
+  //  ANCORA POSITIVA: sem baixa, a célula foi oferecida.
+  await expect(page.getByRole('button', { name: rotulo })).toBeVisible();
+  await page.getByRole('button', { name: rotulo }).click();
+
+  jaBaixaram = true;
+  const campo = page.getByLabel(rotulo);
+  //  R$ 200,00 é MENOS que os R$ 300,00 já baixados: o saldo iria a −100.
+  await campo.fill('200,00');
+  await campo.press('Enter');
+
+  //  A recusa vem com a frase de domínio, com o número do que já foi baixado...
+  await expect(page.getByRole('alert').filter({ hasText: 'já teve' })).toContainText('300,00');
+  await expect(page.getByRole('alert').filter({ hasText: 'saldo fica negativo' })).toBeVisible();
+  //  ...e NADA foi gravado.
+  await page.waitForTimeout(300);
+  expect(patches).toEqual([]);
 });
