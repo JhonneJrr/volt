@@ -3108,6 +3108,13 @@ lidos no HEAD `8a8a076` (texto completo no topo do plano):
 commit desta documentação seguem **retidos no worktree**, à espera da palavra
 do dono para o push.
 
+⚠️ **O que "fechada" NÃO inclui:** a **revisão final do branch inteiro**, no
+padrão que Fiscal e Suporte passaram (um revisor independente lendo o diff
+completo, com achados de compilação e dívidas renumeradas), **não rodou** para
+Contas. O fecho aqui é o **portão medido** — lint, build e as três suítes —,
+mais o catálogo de dívidas consolidado das tarefas. Se o dono quiser a
+auditoria de código por cima disso, ela continua por fazer.
+
 ### O portão de fecho, medido em 20/09 (HEAD `af7b58d`)
 
 Cada projeto rodou **sozinho**, em primeiro plano, nunca dois Playwright ao
