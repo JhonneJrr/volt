@@ -476,6 +476,200 @@ mudar uma linha.
 
 ---
 
+## Da fase Contas (setor 12) — aberta, T25/T26 ainda não rodaram
+
+> A fase não está fechada (falta T25 e T26 — ver `docs/ROADMAP-EMPRESA.md`,
+> seção "Da fase Contas"). Os itens abaixo já estão registrados nos
+> relatórios de tarefa e no ledger; entram aqui porque exigem decisão ou ação
+> do dono, não conserto de código.
+
+### 67. 🔴 As guardas de data futura e de período conciliado fechado existem só na tela
+
+**O que fazer:** decidir se `baixar_titulo` e `transferir_entre_contas` (e,
+por consequência, `pagar_fatura_de_cartao`) devem recusar, também no BANCO,
+uma baixa/transferência com data depois de hoje ou com data dentro de um
+período de conciliação já fechado — hoje só `estornar_baixa` tem essa guarda,
+e as duas RPCs de escrita aceitam os dois casos sem erro. Se a resposta for
+sim, autorizar a migration nova que republica as duas funções.
+
+**Por que só você:** mudar o contrato de uma RPC já em produção é decisão de
+risco, não só código — pode haver dado real que já dependa do comportamento
+atual (é a mesma cautela que ficou registrada no ledger ao proibir data
+futura em `baixar_titulo`: *"mexe em produção e pode haver dado futuro
+real"*).
+
+**Custo de não fazer:** qualquer cliente da API que não seja a tela do Volt
+(outro app, um `curl` direto) pode dar baixa com data futura ou escrever
+dentro de um período já conciliado e fechado sem barreira nenhuma — a única
+proteção hoje é a interface.
+
+**Detalhe:** `.superpowers/sdd/2026-09-16-contas-fase1/progress.md` (T12,
+ruling *"PROIBIR data futura em baixar_titulo… fica PENDENTE-DO-DONO"*; T22
+rodada 2, *"Vai para a lista do dono"*); `task-22-report.md`, preocupações.
+
+### 68. `gerar_fatura_de_cartao` aceita ciclo já pago sem erro e não vê sobreposição de fechamento
+
+**O que fazer:** decidir se a RPC deve recusar (com erro de domínio) quando
+chamada sobre um ciclo cuja fatura já foi paga, e se deve detectar
+sobreposição de período quando o dia de fechamento de um cartão muda depois
+de já existir fatura emitida. Hoje é só a tela que evita as duas coisas
+(`useGerarFaturaDeCartao` e `faturaSobrepostaAoCiclo`).
+
+**Por que só você:** mudar o que a RPC aceita ou recusa é decisão de produto
+sobre uma função já em produção, não conserto de bug.
+
+**Custo de não fazer:** quem chamar a RPC fora da tela do Volt pode gerar
+fatura sobre um ciclo já pago sem aviso nenhum, ou acabar com duas faturas
+cobrindo o mesmo intervalo de compras se o dia de fechamento do cartão for
+alterado depois de a primeira fatura já existir.
+
+**Detalhe:** `task-22-report.md`, preocupações da rodada 1 ("o banco ainda
+aceita…") e rodada 2 ("Vai para a lista do dono").
+
+### 69. Conciliação fechada e fatura paga não têm desfazer
+
+**O que fazer:** decidir se deve existir um caminho de reabertura para
+conciliação fechada (`fechar_conciliacao`) e para fatura de cartão paga
+(`pagar_fatura_de_cartao`) — hoje as duas são ações definitivas por desenho,
+sem estorno.
+
+**Por que só você:** é decisão de risco operacional, não bug — abrir um
+caminho de desfazer facilita corrigir um erro humano, mas também facilita
+mexer em dado já conferido/pago sem controle. É escolha de produto.
+
+**Custo de não fazer:** um fechamento de conciliação ou um pagamento de
+fatura feito por engano fica definitivo; a única saída hoje é lançamento
+manual de ajuste, fora do fluxo guiado.
+
+**Detalhe:** `docs/superpowers/specs/2026-09-16-contas-fase1-design.md`, §8
+(conciliação) e §10 (cartão); `task-22-report.md`, texto do `ConfirmDialog`
+de fechamento ("Esta ação não tem desfazer…").
+
+### 70. Baixa de compra de cartão contra o próprio cartão some da projeção e continua devida na fatura
+
+**O que fazer:** decidir se `baixar_titulo` deve continuar aceitando
+`p_conta` igual ao próprio cartão da compra — hoje aceita, e o resultado é
+que o valor some do fluxo de caixa projetado, mas a compra segue cobrada na
+fatura normalmente (é herança da `0067`, já em produção).
+
+**Por que só você:** é escolha entre restringir o que a RPC aceita como
+conta de destino (mudança em função de produção) ou conviver com a
+divergência.
+
+**Custo de não fazer:** quem baixa por engano uma compra de cartão contra o
+próprio cartão vê o valor desaparecer da projeção de caixa sem perceber que
+ele continua devido na fatura.
+
+**Detalhe:** `.superpowers/sdd/2026-09-16-contas-fase1/progress.md`, T12
+re-revisão ("M3, parqueado p/ revisão final: baixar_titulo aceita p_conta =
+o próprio cartão").
+
+### 71. Compra lançada depois de a fatura ser paga fica fora das duas faturas
+
+**O que fazer:** decidir a regra de mercado para uma compra de cartão
+lançada com data anterior ao fechamento de uma fatura que já foi paga —
+hoje ela não entra na fatura paga (já fechada) nem na próxima (porque
+`gerar_fatura_de_cartao` não recalcula fatura paga), e fica sem fatura
+nenhuma até alguém notar.
+
+**Por que só você:** é regra de negócio sobre uma RPC de produção
+(`gerar_fatura_de_cartao`/`emitir_fatura` da família de cartão).
+
+**Custo de não fazer:** a compra fica invisível para o ciclo de cobrança do
+cartão, e só aparece se alguém for conferir o extrato ou a projeção.
+
+**Detalhe:** `.superpowers/sdd/2026-09-16-contas-fase1/progress.md`, T12
+("Residuais do implementador: compra lançada DEPOIS da fatura paga some da
+projeção — divida do bloco 7, a julgar na revisão final").
+
+### 72. Quem só tem `editar_proprio` perdeu a edição da própria linha no bloco de títulos
+
+**O que fazer:** decidir se a view `titulos_em_aberto` deve passar a
+projetar `criado_por` (migration nova) para devolver, no bloco "A pagar e a
+receber" da tela Contas, a edição da própria linha a quem só tem
+`editar_proprio` sem `editar_alheio`. Hoje esse autor não vê "Conferir" nem
+a edição inline ali (fail-closed, porque a view não tem a coluna); ele
+continua editando o mesmo título pela tela de Lançamentos.
+
+**Por que só você:** mexer na view da `0068` (em produção) é migration; é
+decisão de escopo, não bug — a capacidade não sumiu do produto, mudou de
+tela.
+
+**Custo de não fazer:** quem só tem `editar_proprio` precisa ir a
+Lançamentos para editar um título próprio que aparece em Contas.
+
+**Detalhe:** `task-21-report.md`, preocupação 1 e I3 da rodada 1;
+`task-23-report.md`, item 13 do inventário e preocupação 1.
+
+### 73. Itens do mockup que ficaram fora: cenários e janela de 30 dias no fluxo, barra de limite do cartão
+
+**O que fazer:** decidir se e quando construir: (a) cenários de simulação no
+fluxo de caixa ("recebimento 15 dias mais tarde", "despesa 10% menor") —
+exige migration para parametrizar `projecao_de_caixa`, paridade em PGlite e
+alternância na tela; (b) uma janela de 30 dias como alternativa às 13
+semanas fixas; (c) a barra de limite do cartão do mockup — exige coluna nova
+(`contas.limite`), mudança no `AddContaDialog` (compartilhado com o app
+Pessoal) e uma regra de "limite usado".
+
+**Por que só você:** são cortes de escopo desta fase, não bugs — cada um tem
+custo de construção próprio, já estimado pelo implementador.
+
+**Custo de não fazer:** o fluxo de caixa não simula cenário nem mostra a
+janela de 30 dias; o cartão não mostra quanto do limite já foi usado.
+
+**Detalhe:** `task-22-report.md`, seção "Decisões do dono (I5/M9, não
+implementadas, com o custo)", itens 1 a 3.
+
+### 74. `titulo_baixas` fora da publicação do Realtime
+
+**O que fazer:** decidir se `titulo_baixas` deve entrar na publicação do
+Realtime (migration), para que uma baixa parcial feita por outro membro
+apareça na hora — hoje só aparece no próximo refetch (até a janela de cache
+das chaves de título).
+
+**Por que só você:** mudar a publicação do Realtime é migration em produção.
+
+**Custo de não fazer:** dois membros conferindo a mesma conta ao mesmo tempo
+podem ver o saldo de um título desatualizado por alguns segundos.
+
+**Detalhe:** `.superpowers/sdd/2026-09-16-contas-fase1/progress.md`, T16
+rodada 1 ("Dívida: titulo_baixas fora da publication do Realtime — baixa
+parcial de outro membro só no refetch").
+
+### 75. O teto de 1.000 linhas do PostgREST na lista de títulos e no extrato
+
+**O que fazer:** decidir quando retomar a fase **Escala 1** (paginação
+geral), hoje pausada por pedido seu — é ela quem resolve isto de vez. Até
+lá, conta com mais de 1.000 lançamentos no período ou espaço com mais de
+1.000 títulos em aberto tem a lista e o extrato cortados no teto do
+PostgREST (a tela avisa no rodapé; não pagina).
+
+**Por que só você:** é decisão de sequenciamento de fases — quem escolhe a
+próxima fase é você, a cada fase.
+
+**Custo de não fazer:** em espaço com muito volume, a lista de títulos e o
+extrato ficam incompletos sem paginação, só com o aviso na tela.
+
+**Detalhe:** memória `project-volt-fase-escala1`; `docs/ROADMAP-EMPRESA.md`,
+seção "Da fase Contas".
+
+### 76. Revogar o GitHub PAT que vazou
+
+**O que fazer:** revogar o Personal Access Token do GitHub que vazou (o
+mesmo item já registrado em `docs/ROADMAP-EMPRESA.md`, PARTE 7, item 3 —
+"Rotacionar o GitHub PAT e a senha do Postgres", vazado em 22/08) e, se
+ainda não foi feito, trocar a senha do Postgres junto.
+
+**Por que só você:** é credencial da sua conta/infraestrutura; nenhum
+agente pode revogar ou rotacionar por você.
+
+**Custo de não fazer:** o token continua válido e utilizável por quem quer
+que o tenha visto, com o mesmo alcance que ele tinha no dia do vazamento.
+
+**Detalhe:** `docs/ROADMAP-EMPRESA.md`, PARTE 7, item 3.
+
+---
+
 ## Dívidas graves que continuam abertas
 
 | # | O que | Alcance |

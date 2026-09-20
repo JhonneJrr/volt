@@ -3099,6 +3099,122 @@ lidos no HEAD `8a8a076` (texto completo no topo do plano):
 | D13 | `saldo_expira_apos` grava o FIM do período que CONTÉM a soma literal `periodo_fim + V × intervalo`, não a soma direta — o arredondamento de fim de mês do Postgres faria o lote expirar antes do período que a validade promete |
 | D14 | A continuação de um chamado copia o contrato SÓ SE ele ainda estiver em vigor na data de abertura; senão o chamado nasce avulso (tempo e material) |
 
+## Da fase Contas — o saldo do título, a fatura de cartão e a fusão com Pendências (16/09)
+
+**Estado: IMPLEMENTADA (Ondas A a D) e PUBLICADA até a Onda D. A FASE NÃO ESTÁ
+FECHADA.** Faltam **T25** (as sete provas da spec §13.3 e o teste de fumaça) e
+**T26** (portão de fecho e documentação, inclusive a revisão final do branch
+inteiro) — é por aí que a próxima sessão retoma. `origin/master` está em
+`700f768` (fast-forward, sem merge).
+
+Fecha, do setor **12 — Contas**: `12.1` (contas a receber, agora pelo saldo
+real, não pelo valor de face), `12.3` (contas a pagar, idem), `12.4`
+(conciliação bancária por OFX/CSV, que antes era só *"baixa manual, sem
+comparar contra extrato"*) e `12.5` (fluxo de caixa de 13 semanas, mais o
+cartão de crédito com fatura). `12.2` (régua de cobrança automática) e `12.6`
+(tratativa de inadimplência — renegociação, bloqueio, juros automáticos)
+continuam **sem produtor**, fora do escopo desta fase.
+
+Spec: `docs/superpowers/specs/2026-09-16-contas-fase1-design.md` (revisão 2,
+doze defeitos críticos de duas auditorias corrigidos) ·
+Plano: `docs/superpowers/plans/2026-09-16-contas-fase1.md` (27 tarefas em
+cinco ondas) · Ledger: `.superpowers/sdd/2026-09-16-contas-fase1/progress.md` ·
+Relatórios por tarefa: `.superpowers/sdd/2026-09-16-contas-fase1/task-*-report.md` ·
+Commits: `35bbef4..700f768` (`git log --oneline 35bbef4..700f768`).
+
+### Em produção
+
+| Migration | O quê | Aplicada |
+|---|---|---|
+| `0066_verbos_financeiros.sql` | os dois verbos `baixar_titulo`/`conciliar_banco`, sozinhos, par do `55P04` | 17/09, junto da `0067` |
+| `0067_contas.sql` | `titulo_baixas` (o livro de baixas — selado, com RLS, só escrito pela RPC), `saldo_do_titulo`, as RPCs `baixar_titulo`/`estornar_baixa`, e a republicação de `emitir_fatura`/`cancelar_fatura`/`emitir_credito_de_fatura` a partir da versão VIVA de cada uma (preservando o que Fiscal e Suporte já tinham feito nelas) | 17/09, 42/42 instruções numa transação, zero erro |
+| `0068_contas_fase2.sql` | `conciliacoes`, `fornecedores` (tabela própria — nunca generalização de `clientes`), transferência entre contas (duas pernas amarradas por gatilho `after delete`), `fatura_de_cartao`, a view `titulos_em_aberto` (`security_invoker`, só-leitura, recorta por setor como a policy de `transacoes`), o grant fino de `transacoes.transferencia_id` e a concessão dos 19 verbos aos 3 Admins protegidos | 18/09 20:57, 93 instruções, `BLOCO M` (o bloco de asserções) passou contra os dados reais de produção |
+
+As três migrations são **imutáveis** (regra do projeto desde a `0052`): nenhum
+bloco novo entra nelas depois de aplicadas, e a Onda B por isso nasceu como
+migration própria (`0068`), não como emenda da `0067`.
+
+### O que a fase entregou
+
+- **Banco:** o título continua sendo `transacoes` — `valor` é o valor de
+  **face**, como sempre foi. Nasce `titulo_baixas` como o livro de baixas:
+  cada baixa é uma linha (`valor_principal`, `juros`, `multa`, `desconto`,
+  `conta_id`, `data_baixa`, `fitid` opcional), e o saldo do título é
+  `valor − Σ valor_principal − Σ desconto`. **Juros e multa não abatem o
+  saldo** (são receita/despesa acessória; um título de R$ 1.000 pago com
+  R$ 50 de juros continua sendo um título de R$ 1.000); **o desconto abate**
+  (é liquidação — sem isso um título pago com desconto ficaria "em aberto"
+  para sempre). `efetivada` continua existindo e agora é mantida por um
+  gatilho `after insert or update or delete on titulo_baixas` (`saldo <= 0`);
+  nenhum gatilho existe em `transacoes`, e todo lançamento sem baixa continua
+  se comportando exatamente como antes desta fase.
+- **Lógica do cliente:** nenhuma tela soma título no navegador. Três funções
+  novas `security definer` (`posicao_de_caixa`, `titulos_por_faixa`,
+  `projecao_de_caixa`) alimentam os blocos 1, 2 e 5, cada uma copiando o
+  recorte por setor da policy de `transacoes` — a Escala 1 é dona da
+  paginação geral das outras telas de dinheiro e não deve recriar estas três.
+  A view `titulos_em_aberto` entrega o saldo pronto para a lista de a pagar/a
+  receber e para o extrato.
+- **Tela única:** "Contas" absorveu "Pendências". A ordem segue o mockup
+  aprovado em 31/08 (Posição de caixa · Contas e cartão · A pagar e a
+  receber · Conciliação · Extrato · Fluxo de caixa), com Transferência como
+  diálogo (o mockup a desenhava como bloco próprio — divergência registrada
+  no código, não escondida). "Conferir" deixou de gravar `efetivada: true`
+  em silêncio e passou a chamar `baixar_titulo` com o saldo inteiro, a conta
+  do próprio título e a data de hoje **no fuso do calendário do espaço**
+  (nunca `new Date()` do navegador, porque mentiria sobre quando o dinheiro
+  andou). Os quatro redirects de `/empresa/pendencias` preservam aba, `?baixa=`
+  e o hash. `LinhaRapidaLancamento` ganhou seletor de conta (o LED de "em
+  desenvolvimento" da aba Contas foi apagado por causa disso, não por causa
+  da tela nova).
+- **Conciliação (`12.4`):** leitor de OFX (1.x SGML e 2.x XML) e de CSV, os
+  dois inteiramente no navegador — nada do arquivo sobe antes de virar baixa
+  confirmada. O `FITID` (ou a identidade sintética `csv:` para quem não tem)
+  dedup por índice único no banco, não por checagem no cliente. Fechar uma
+  conciliação (`abrir_conciliacao`/`fechar_conciliacao`) exige o verbo
+  `conciliar_banco` com escopo `tudo`.
+- **Cartão de crédito:** a fatura só nasce (ou se recalcula) do **ciclo
+  fechado** — "Gerar fatura" manda sempre o fechamento anterior a hoje, nunca
+  o de hoje, para não congelar uma fatura parcial enquanto o ciclo ainda está
+  aberto. `pagar_fatura_de_cartao` carimba a fatura e amarra as duas pernas da
+  transferência por gatilho, para um cartão nunca pagar a fatura de outro.
+- **Aging e agenda:** `projecaoFimDoMes`, a faixa de aging do Painel e a
+  Agenda de Vencimentos passaram a somar o **saldo** de `titulos_em_aberto`,
+  não o `valor` de face — era o defeito que a fase inteira existe para tirar
+  (o brief chegou a cravar um total de teste com o valor de face errado; o
+  teste foi reescrito com o saldo certo, e o motivo está no comentário).
+
+### O que falta (T25, T26 e a revisão final)
+
+- **T25** — as sete provas da spec §13.3 (a rede de testes que prova o
+  desenho ponta a ponta, ainda não escritas como suíte própria) e o teste de
+  fumaça de browser da fase.
+- **T26** — o portão de fecho (a suíte completa rodando limpa, isolada) e o
+  catálogo formal de dívidas desta fase, consolidado a partir das
+  preocupações que cada tarefa já registrou (resumidas abaixo).
+- A **revisão final do branch inteiro**, no padrão que Fiscal e Suporte já
+  passaram (achados de compilação, verificações de ausência, dívidas
+  renumeradas). Ainda não rodou para Contas.
+- O dono mandou **pausar** depois de publicar a Onda D (20/09); nada disto
+  foi cortado, só adiado para a próxima sessão.
+
+### Preocupações que as tarefas já registraram (a consolidar formalmente na T26)
+
+Os relatórios de tarefa (`task-21-report.md` a `task-24-report.md`) e o
+ledger já nomeiam, entre outras: a guarda de conciliação fechada e de data
+futura em `baixar_titulo`/`transferir_entre_contas` que hoje existe **só na
+tela**; `gerar_fatura_de_cartao` aceitando ciclo já pago sem erro e não
+percebendo sobreposição quando o dia de fechamento muda; conciliação fechada
+e fatura paga sem desfazer; baixa de compra de cartão contra o próprio cartão
+sumindo da projeção mas continuando devida na fatura; compra lançada depois
+da fatura paga ficando fora das duas faturas; quem só tem `editar_proprio`
+sem a edição da própria linha no bloco de títulos (a view não projeta
+`criado_por`); os itens do mockup deixados de fora (cenários e janela de 30
+dias no fluxo, barra de limite do cartão); `titulo_baixas` fora da publicação
+do Realtime; e o teto de 1.000 linhas do PostgREST na lista de títulos e no
+extrato (fronteira com a Escala 1). Os itens que exigem decisão ou ação do
+dono estão em `docs/PENDENTE-DO-DONO.md`.
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão

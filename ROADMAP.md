@@ -92,6 +92,14 @@ Do backlog da auditoria (saúde 7,5/10, zero críticos). Ver `.claude/` e memór
 > **Em 28/08:** A1, contraste AA e A2 publicados em `origin/master`; **A3a em
 > execução** num worktree, ainda **não publicado**.
 >
+> **Em 20/09:** a fase **Contas (setor 12)** — saldo do título, conciliação
+> bancária, cartão de crédito com fatura e a fusão de "Contas" com
+> "Pendências" — foi publicada em `origin/master` (`700f768`), com as
+> migrations `0066`/`0067`/`0068` já aplicadas em produção. **A fase NÃO está
+> fechada:** faltam a T25 (provas da spec) e a T26 (portão de fecho e
+> documentação) antes de considerá-la encerrada. Detalhe, com as migrations e
+> o que ainda falta: `docs/ROADMAP-EMPRESA.md`, seção "Da fase Contas".
+>
 > ⚠️ **A entrada 21 da linha do tempo, mais abaixo, está DESATUALIZADA**: ela diz
 > que `consultar-cnpj`, `verificar-cpf` e a `consultor-ia` corrigida não subiram.
 > As três estão ACTIVE em produção **desde 2026-08-07 17:09 UTC** (medido na
