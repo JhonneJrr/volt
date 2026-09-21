@@ -229,8 +229,10 @@ test('R6: as mutacoes que mexem em dinheiro invalidam titulos, agregacoes, trans
 test('T16 rodada 1 (I-1): mudanca em transacoes -- CRUD e Realtime -- tambem invalida titulos e agregacoes', () => {
   const inv = HOOKS.invalidacaoFinanceira;
   const derivadas = inv.slice(inv.indexOf('export const CHAVES_DERIVADAS_DE_TRANSACOES'));
-  //  ANCORA POSITIVA: a constante existe e lista as DUAS chaves.
-  expect(derivadas).toMatch(/^export const CHAVES_DERIVADAS_DE_TRANSACOES[^=]*= \[\s*CHAVE_TITULOS,\s*CHAVE_FINANCEIRO,\s*\];/);
+  //  ANCORA POSITIVA: a constante existe e lista as TRES chaves (comissoes desde a 0069, item 74).
+  expect(derivadas).toMatch(
+    /^export const CHAVES_DERIVADAS_DE_TRANSACOES[^=]*= \[\s*CHAVE_TITULOS,\s*CHAVE_FINANCEIRO,\s*CHAVE_COMISSOES,\s*\];/,
+  );
 
   //  CRUD de lancamento: o `onSettled` revalida as derivadas.
   const useTransacoes = ler('../src/lib/hooks/useTransacoes.ts');
@@ -243,8 +245,14 @@ test('T16 rodada 1 (I-1): mudanca em transacoes -- CRUD e Realtime -- tambem inv
 
   //  Realtime de outro membro: a linha de `transacoes` leva as derivadas junto.
   const realtime = codigo(ler('../src/lib/hooks/useRealtimeSync.ts'));
-  expect(realtime).toContain(
-    "{ tabela: 'transacoes', chaves: [queryKeys.transacoes.all, ...CHAVES_DERIVADAS_DE_TRANSACOES] }",
+  //  A lista e UMA so (`CHAVES_DA_TRANSACAO`): a base de `transacoes` e as derivadas...
+  expect(realtime).toMatch(
+    /const CHAVES_DA_TRANSACAO[^=]*= \[\s*queryKeys\.transacoes\.all,\s*\.\.\.CHAVES_DERIVADAS_DE_TRANSACOES,\s*\];/,
   );
+  //  ...a linha de `transacoes` a usa (ANCORA: a tabela que ja assinava continua la)...
+  expect(realtime).toContain("{ tabela: 'transacoes', chaves: CHAVES_DA_TRANSACAO }");
+  //  ...E o livro de baixas (0069, item 74) assina com a MESMA lista, sem array proprio.
+  expect(realtime).toContain("{ tabela: 'titulo_baixas', chaves: CHAVES_DA_TRANSACAO }");
+  expect(realtime).not.toMatch(/tabela: 'titulo_baixas', chaves: \[/);
   expect(realtime).toContain('for (const chave of chaves) void queryClient.invalidateQueries({ queryKey: chave });');
 });

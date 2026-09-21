@@ -4,6 +4,18 @@ import { supabase } from '../supabase';
 import { queryKeys } from '../query-keys';
 import { CHAVES_DERIVADAS_DE_TRANSACOES } from './invalidacaoFinanceira';
 
+/**
+ * O que muda quando UM lançamento muda de estado: a base de `transacoes` e as
+ * derivadas (títulos, agregações, comissões). É a MESMA lista para a tabela
+ * `transacoes` e para o livro de baixas (`titulo_baixas`) -- uma baixa PARCIAL
+ * de outro membro não mexe em `transacoes`, mas muda o saldo que a view
+ * `titulos_em_aberto` devolve, e quem revalida isso é a mesma lista.
+ */
+const CHAVES_DA_TRANSACAO: ReadonlyArray<readonly unknown[]> = [
+  queryKeys.transacoes.all,
+  ...CHAVES_DERIVADAS_DE_TRANSACOES,
+];
+
 /** Todas as tabelas de dados do usuário mapeadas para a base de chaves que elas invalidam. */
 export const TABELAS: ReadonlyArray<{ tabela: string; chaves: ReadonlyArray<readonly unknown[]> }> = [
   { tabela: 'contas', chaves: [queryKeys.contas.all] },
@@ -11,14 +23,15 @@ export const TABELAS: ReadonlyArray<{ tabela: string; chaves: ReadonlyArray<read
   //  T16 rodada 1: `transacoes` também revalida a view `titulos_em_aberto` e
   // as agregações (`CHAVES_DERIVADAS_DE_TRANSACOES`) -- sem isto, o outro
   // membro que marca pago deixava a Agenda e a projeção do Painel velhas.
-  //
-  // ⚠️ `titulo_baixas` NÃO está aqui, e é dívida registrada: a tabela não está
-  // na publicação `supabase_realtime` (só 0008/0019/0024 mexem nela), e
-  // assinar tabela fora da publicação é no-op silencioso (ver `ativos`
-  // abaixo). A baixa TOTAL chega mesmo assim, porque o gatilho da 0067 muda
-  // `transacoes.efetivada`; a PARCIAL de outro membro não muda `transacoes` e
-  // só aparece no próximo refetch.
-  { tabela: 'transacoes', chaves: [queryKeys.transacoes.all, ...CHAVES_DERIVADAS_DE_TRANSACOES] },
+  { tabela: 'transacoes', chaves: CHAVES_DA_TRANSACAO },
+  //  Item 74 (0069, bloco 7): o livro de baixas entra na publicação
+  // `supabase_realtime`, e a baixa PARCIAL de outro membro -- que não muda
+  // `transacoes` -- passa a revalidar a tela na hora. ATENÇÃO: enquanto a 0069
+  // NÃO estiver aplicada, esta linha é o no-op silencioso descrito em `ativos`
+  // abaixo (aceita sem erro, nunca dispara) -- inofensiva, e a baixa TOTAL
+  // continua chegando pelo gatilho da 0067, que muda `transacoes.efetivada`.
+  // Se a tabela sair da publicação, TIRE daqui também.
+  { tabela: 'titulo_baixas', chaves: CHAVES_DA_TRANSACAO },
   { tabela: 'orcamentos', chaves: [queryKeys.orcamentos.all] },
   { tabela: 'metas', chaves: [queryKeys.metas.all] },
   { tabela: 'aportes', chaves: [queryKeys.aportes.all] },

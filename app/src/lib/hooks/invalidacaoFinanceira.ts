@@ -55,11 +55,18 @@ export const CHAVE_FATURAS_DE_CARTAO = ['faturas-de-cartao'] as const;
  * agregações (`['financeiro']`) leem a tabela, e sem isto o Painel mostrava a
  * Agenda e a projeção velhas, incoerentes com o hero ao lado.
  * Quem usa: `useTransacoes.ts` (`chavesDerivadas` do CRUD) e
- * `useRealtimeSync.ts` (tabela `transacoes`).
+ * `useRealtimeSync.ts` (tabelas `transacoes` e `titulo_baixas`).
+ *
+ * `['comissoes']` entrou com a 0069 (item 74): `comissoes_do_espaco` libera a
+ * comissão quando a parcela vira `efetivada` (0055:599), e a baixa TOTAL de
+ * outro membro faz exatamente isso. Até então só a mutação LOCAL
+ * (`invalidarDepoisDeBaixa`) revalidava a chave; o outro membro, por Realtime,
+ * via a comissão presa em "a liberar" até o próximo refetch.
  */
 export const CHAVES_DERIVADAS_DE_TRANSACOES: ReadonlyArray<readonly unknown[]> = [
   CHAVE_TITULOS,
   CHAVE_FINANCEIRO,
+  CHAVE_COMISSOES,
 ];
 
 /** Depois de baixar, estornar ou desconferir: o título, as agregações e todo leitor de `efetivada`. */
