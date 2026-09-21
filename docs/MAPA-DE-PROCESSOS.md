@@ -118,7 +118,7 @@ logo abaixo, que já tinha acontecido uma vez neste mesmo arquivo.
 | **5** Vendas | ✅ 7 de 7 cobertos | os sete microprocessos, fases 1 e 2 (`0053`–`0055`) |
 | **6** Contratos | 🟡 6 de 7 cobertos, 1 parcial | geração, análise/aprovação, vigência/SLA, aditivos, plano de cobrança e encerramento (`0056`–`0058`); assinatura (`6.3`) é registro sem provedor |
 | **7** Operações | 🟡 1 de 7 coberto, 3 parciais, 3 não cobertos | abertura de projeto pelo handoff de vendas (`0051`); planejamento, apontamento e encerramento parciais; sem equipe, CR nem termo de aceite |
-| **8** Suporte | 🟦 6 de 7 prontos sem publicar, 1 não coberto | chamado, SLA, triagem, atendimento, solução/homologação e pacote de horas (`0063`/`0064`) — **pronto, sem publicar e sem aplicar**; `8.7` CSAT fica para a fase 2 |
+| **8** Suporte | 🟡 6 de 7 cobertos, 1 não coberto | chamado, SLA, triagem, atendimento, solução/homologação e pacote de horas (`0063`/`0064`) — **em produção desde 15/09** (re-medido em 21/09 no banco: 15 chamados e 71 interações); `8.7` CSAT fica para a fase 2 |
 | **9** Renovação e CS | 🟡 1 de 7 parcial, 6 não cobertos | só o aviso de vencimento a 90 dias (`9.3`); sem monitoramento, health score, diagnóstico, proposta, upsell ou registro de churn |
 | **10** Faturamento | ✅ 5 de 5 cobertos (`10.6` fora) | fatura, título a receber, pro rata, void e nota de crédito (`0059`/`0060`) — **em produção desde 07/09**; `10.6` (envio) fora por decisão do dono |
 | **11** Fiscal | 🟡 3 de 4 cobertos (`11.4`/`11.6` fora), 1 não coberto | parametrização, cálculo de tributos e retenções na fonte (`0061`/`0062`) — **em produção desde 14/09**; `11.5` depende do fechamento mensal, que não existe |
@@ -129,16 +129,15 @@ logo abaixo, que já tinha acontecido uma vez neste mesmo arquivo.
 | **16** TI e infraestrutura | 🚫 fora de escopo | fora de escopo por decisão do dono |
 | **17** Jurídico | 🚫 fora de escopo | fora de escopo por decisão do dono |
 
-**Placar (15/09/2026, com o setor 12 re-medido em 20/09):** dos 108
-microprocessos — **37 cobertos, 18 parciais**, 6 prontos sem publicar
-(Suporte), 32 não cobertos, 15 fora por motivo. Cobertura (coberto + pronto)
-sobre os 93 microprocessos que valem (108 − 15 fora): **43 de 93 = 46%**. Por
-setor, pelo critério medido (completo = todos os microprocessos que valem estão
-cobertos): **2 completos** (5 Vendas, 10 Faturamento), **1 pronto sem publicar**
-(8 Suporte), **11 parciais** (1, 2, 3, 4, 6, 7, 9, 11, 12, 13, 14), **1 zerado**
-(15 Compras), **2 fora de escopo** (16 TI, 17 Jurídico) — soma 17 setores.
+**Placar (15/09/2026, com os setores 12 e 8 re-medidos em 20 e 21/09):** dos 108
+microprocessos — **43 cobertos, 18 parciais**, 32 não cobertos, 15 fora por
+motivo. Cobertura sobre os 93 microprocessos que valem (108 − 15 fora): **43 de
+93 = 46%**. Por setor, pelo critério medido (completo = todos os microprocessos
+que valem estão cobertos): **2 completos** (5 Vendas, 10 Faturamento),
+**12 parciais** (1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14), **1 zerado** (15
+Compras), **2 fora de escopo** (16 TI, 17 Jurídico) — soma 17 setores.
 
-⚠️ **A única linha re-medida em 20/09 foi a do setor 12** (fecho da fase
+⚠️ **As linhas re-medidas depois de 15/09 são a do setor 12 (20/09) e a do setor 8 (21/09, o Suporte estava marcado como "sem publicar" e já estava em produção desde 15/09)** (fecho da fase
 Contas: `12.3` e `12.4` saíram de 🟡 para ✅, daí +2 cobertos e −2 parciais).
 As demais linhas continuam com a medição de 15/09, HEAD `7879418` — **o setor
 12 continua parcial**, porque `12.2` e o miolo do `12.6` seguem sem produtor.
