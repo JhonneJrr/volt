@@ -37,3 +37,11 @@ export { InstallPrompt } from './InstallPrompt';
 export { cn, CLASSE_SELECT_VIDRO } from './utils';
 
 export { Avisos } from './Avisos';
+
+export type { ResumoDeBloco } from './recolhivelEstado';
+export {
+  PREFIXO_BLOCO_RECOLHIDO, chaveDeBloco, lerBlocoRecolhido, gravarBlocoRecolhido,
+} from './recolhivelEstado';
+export {
+  useBlocoRecolhido, useControleDeBlocos, expandirBloco, recolherTodos,
+} from './useBlocosRecolhidos';
