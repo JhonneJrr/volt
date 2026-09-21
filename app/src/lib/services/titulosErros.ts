@@ -56,10 +56,20 @@ function texto(erro: unknown, campo: string): string {
  */
 const MENSAGENS_DO_BANCO: Record<string, string> = {
   'a baixa e de outro espaco que o titulo': 'A baixa é de outro espaço que o título.',
+  //  A MESMA frase do banco vem de DUAS RPCs: `estornar_baixa` (0067) e, desde a
+  // 0069, `baixar_titulo` -- de proposito, para as duas terem a mesma fronteira.
+  // O tradutor so enxerga o texto, entao a frase em pt-BR tem de servir aos dois.
+  'a conciliacao de uma das contas ja foi fechada nesta data':
+    'A conciliação de uma das contas já foi fechada nesta data: não dá para lançar nada nela nesse dia.',
   'a conciliacao desta conta ja foi fechada nesta data':
-    'A conciliação desta conta já foi fechada nesta data: a baixa não pode ser estornada.',
+    'A conciliação desta conta já foi fechada nesta data: não dá para dar baixa nem estornar baixa nela.',
   'a conta e de outro espaco que o titulo': 'A conta é de outro espaço que o título.',
+  //  0069 -- `gerar_fatura_de_cartao`: o ciclo pedido ja foi pago.
+  'a fatura deste ciclo ja foi paga e nao se gera de novo': 'A fatura deste ciclo já foi paga e não se gera de novo.',
   'a fatura de um cartao nao e paga com outro cartao': 'A fatura de um cartão não é paga com outro cartão.',
+  //  0069 -- data futura nao e baixa nem transferencia (`hoje_no_espaco`).
+  'a baixa nao pode ter data futura': 'A baixa não pode ter data futura.',
+  'a transferencia nao pode ter data futura': 'A transferência não pode ter data futura.',
   'baixa exige titulo, valor e conta': 'A baixa exige título, valor e conta.',
   //  0067:186 -- o gatilho de contenção, quando um campo obrigatório chega nulo.
   'baixa com campo obrigatorio nulo: titulo, conta, valor, data ou desconto':
@@ -76,6 +86,9 @@ const MENSAGENS_DO_BANCO: Record<string, string> = {
   'esta conciliacao ja foi fechada': 'Esta conciliação já foi fechada.',
   'esta conta nao e um cartao de credito': 'Esta conta não é um cartão de crédito.',
   'esta fatura ja foi paga': 'Esta fatura já foi paga.',
+  //  0069 -- gatilho de `transacoes`: titulo com baixa nao troca de tipo.
+  'este titulo ja tem baixa no caixa: o tipo nao muda mais. Estorne as baixas antes de inverter entrada e saida.':
+    'Este título já tem baixa no caixa: o tipo não muda mais. Estorne as baixas antes de inverter entrada e saída.',
   'estorno exige a baixa': 'O estorno exige a baixa.',
   'fatura de cartao exige conta e referencia': 'A fatura do cartão exige conta e data de referência.',
   'fatura de cartao inexistente': 'Esta fatura não existe mais. Recarregue a página.',
@@ -92,24 +105,49 @@ const MENSAGENS_DO_BANCO: Record<string, string> = {
   'sem permissao para lancar neste espaco': 'Você não tem permissão para lançar nesta empresa.',
   'titulo de espaco pessoal nao recebe baixa nesta fase': 'Título do espaço pessoal não recebe baixa nesta fase.',
   'titulo inexistente': 'Este título não existe mais. Recarregue a página.',
+  //  0069 -- a perna do nulo do gatilho de valor e tipo.
+  'titulo sem valor ou sem tipo': 'O título precisa de valor e de tipo.',
   'transferencia exige origem, destino, valor e data': 'A transferência exige origem, destino, valor e data.',
   'transferencia exige valor positivo': 'A transferência exige valor maior que zero.',
 };
 
-/** `baixa de 400.00 excede o saldo do titulo` — a única com número no meio. */
+/** `baixa de 400.00 excede o saldo do titulo` — número no meio. */
 const EXCEDE_O_SALDO = /^baixa de (.+) excede o saldo do titulo$/;
+
+/** 0069 -- `este titulo ja tem R$ 400.00 baixados: o valor nao pode ficar abaixo disso. ...` */
+const ABAIXO_DO_BAIXADO =
+  /^este titulo ja tem R\$ (.+) baixados: o valor nao pode ficar abaixo disso\. Estorne uma baixa antes de reduzir o titulo\.$/;
+
+/** 0069 -- `ja existe fatura deste cartao fechada em 2026-09-10 cobrindo este periodo -- ...` */
+const FATURA_SOBREPOSTA =
+  /^ja existe fatura deste cartao fechada em (.+) cobrindo este periodo -- o dia de fechamento mudou; confira antes de gerar$/;
+
+/** O banco manda o `numeric` cru (`400.00`); a tela mostra dinheiro em pt-BR. */
+function emReais(cru: string): string {
+  const n = Number(cru);
+  return Number.isFinite(n)
+    ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n)
+    : cru;
+}
+
+/** O banco manda a data em ISO (`2026-09-10`); fora desse formato ela sai como veio. */
+function emDataBr(crua: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(crua);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : crua;
+}
 
 function acentuar(bruta: string): string {
   const exata = MENSAGENS_DO_BANCO[bruta.trim()];
   if (exata) return exata;
   const excede = EXCEDE_O_SALDO.exec(bruta.trim());
-  if (excede) {
-    //  O banco manda o `numeric` cru (`400.00`); a tela mostra dinheiro em pt-BR.
-    const n = Number(excede[1]);
-    const valor = Number.isFinite(n)
-      ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n)
-      : excede[1];
-    return `A baixa de ${valor} passa do saldo do título.`;
+  if (excede) return `A baixa de ${emReais(excede[1])} passa do saldo do título.`;
+  const abaixo = ABAIXO_DO_BAIXADO.exec(bruta.trim());
+  if (abaixo) {
+    return `Este título já tem ${emReais(abaixo[1])} baixados: o valor não pode ficar abaixo disso. Estorne uma baixa antes de reduzir o título.`;
+  }
+  const sobreposta = FATURA_SOBREPOSTA.exec(bruta.trim());
+  if (sobreposta) {
+    return `Já existe uma fatura deste cartão fechada em ${emDataBr(sobreposta[1])} cobrindo este período: o dia de fechamento mudou. Confira antes de gerar.`;
   }
   return bruta;
 }
