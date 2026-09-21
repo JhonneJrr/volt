@@ -3103,17 +3103,9 @@ lidos no HEAD `8a8a076` (texto completo no topo do plano):
 
 **Estado: FECHADA em 20/09**, com o portão medido verde (tabela abaixo). As
 27 tarefas do plano rodaram (T1 a T26, mais a T12-bis); as migrations `0066`, `0067` e `0068` estão
-**aplicadas em produção**; as Ondas A a D estão publicadas em `origin/master`
-(`700f768`, fast-forward, sem merge) e os dois commits da **T25** mais o
-commit desta documentação seguem **retidos no worktree**, à espera da palavra
-do dono para o push.
+**aplicadas em produção**; **tudo está publicado** em `origin/master` (`3b8e3fb`, fast-forward, sem merge, em 20/09), incluindo a T25, a T26 e os consertos da revisão final.
 
-⚠️ **O que "fechada" NÃO inclui:** a **revisão final do branch inteiro**, no
-padrão que Fiscal e Suporte passaram (um revisor independente lendo o diff
-completo, com achados de compilação e dívidas renumeradas), **não rodou** para
-Contas. O fecho aqui é o **portão medido** — lint, build e as três suítes —,
-mais o catálogo de dívidas consolidado das tarefas. Se o dono quiser a
-auditoria de código por cima disso, ela continua por fazer.
+**A revisão final do branch inteiro RODOU** em 20/09 e foi conferida por uma segunda opinião externa (Codex). Ela achou dois defeitos graves que as revisões por tarefa não viam, por aparecerem só na costura entre as partes: editar o valor de face de um título já baixado deixava o saldo negativo, e uma compra de cartão baixada pelo banco era cobrada de novo na fatura. Ficaram consertados no app (`7ed2323`, `6fe12b6`, `068f466`), com o portão completo refeito no commit final: **unit 1471, visual 220 e visual-empresa 631, nenhuma falha**. O Codex ainda achou que o **banco** aceita uma chamada direta à API que troque o tipo ou baixe o valor de um título com baixa; isso exige migration nova e é o **item 79** de `docs/PENDENTE-DO-DONO.md`, junto com a fatura que soma valor de face e a baixa sem trava de concorrência.
 
 ### O portão de fecho, medido em 20/09 (HEAD `af7b58d`)
 
