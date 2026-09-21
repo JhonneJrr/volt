@@ -503,49 +503,6 @@ mudar uma linha.
 > `0068`) foram aplicadas antes do fecho, e item feito não fica aqui. O
 > registro de como foram aplicadas está no `ROADMAP-EMPRESA.md`.
 
-### 67. 🔴 As guardas de data futura e de período conciliado fechado existem só na tela
-
-**O que fazer:** decidir se `baixar_titulo` e `transferir_entre_contas` (e,
-por consequência, `pagar_fatura_de_cartao`) devem recusar, também no BANCO,
-uma baixa/transferência com data depois de hoje ou com data dentro de um
-período de conciliação já fechado — hoje só `estornar_baixa` tem essa guarda,
-e as duas RPCs de escrita aceitam os dois casos sem erro. Se a resposta for
-sim, autorizar a migration nova que republica as duas funções.
-
-**Por que só você:** mudar o contrato de uma RPC já em produção é decisão de
-risco, não só código — pode haver dado real que já dependa do comportamento
-atual (é a mesma cautela que ficou registrada no ledger ao proibir data
-futura em `baixar_titulo`: *"mexe em produção e pode haver dado futuro
-real"*).
-
-**Custo de não fazer:** qualquer cliente da API que não seja a tela do Volt
-(outro app, um `curl` direto) pode dar baixa com data futura ou escrever
-dentro de um período já conciliado e fechado sem barreira nenhuma — a única
-proteção hoje é a interface.
-
-**Detalhe:** `.superpowers/sdd/2026-09-16-contas-fase1/progress.md` (T12,
-ruling *"PROIBIR data futura em baixar_titulo… fica PENDENTE-DO-DONO"*; T22
-rodada 2, *"Vai para a lista do dono"*); `task-22-report.md`, preocupações.
-
-### 68. `gerar_fatura_de_cartao` aceita ciclo já pago sem erro e não vê sobreposição de fechamento
-
-**O que fazer:** decidir se a RPC deve recusar (com erro de domínio) quando
-chamada sobre um ciclo cuja fatura já foi paga, e se deve detectar
-sobreposição de período quando o dia de fechamento de um cartão muda depois
-de já existir fatura emitida. Hoje é só a tela que evita as duas coisas
-(`useGerarFaturaDeCartao` e `faturaSobrepostaAoCiclo`).
-
-**Por que só você:** mudar o que a RPC aceita ou recusa é decisão de produto
-sobre uma função já em produção, não conserto de bug.
-
-**Custo de não fazer:** quem chamar a RPC fora da tela do Volt pode gerar
-fatura sobre um ciclo já pago sem aviso nenhum, ou acabar com duas faturas
-cobrindo o mesmo intervalo de compras se o dia de fechamento do cartão for
-alterado depois de a primeira fatura já existir.
-
-**Detalhe:** `task-22-report.md`, preocupações da rodada 1 ("o banco ainda
-aceita…") e rodada 2 ("Vai para a lista do dono").
-
 ### 69. Conciliação fechada e fatura paga não têm desfazer
 
 **O que fazer:** decidir se deve existir um caminho de reabertura para
@@ -584,6 +541,8 @@ ele continua devido na fatura.
 re-revisão ("M3, parqueado p/ revisão final: baixar_titulo aceita p_conta =
 o próprio cartão").
 
+**Atenuado pela 0069 (21/09):** a fatura passou a somar o saldo da compra, então uma compra de cartão baixada pelo banco não é mais cobrada de novo no pagamento da fatura. **Continua aberto:** a baixa contra o próprio cartão ainda some da projeção de 13 semanas.
+
 ### 71. Compra lançada depois de a fatura ser paga fica fora das duas faturas
 
 **O que fazer:** decidir a regra de mercado para uma compra de cartão
@@ -602,24 +561,7 @@ cartão, e só aparece se alguém for conferir o extrato ou a projeção.
 ("Residuais do implementador: compra lançada DEPOIS da fatura paga some da
 projeção — divida do bloco 7, a julgar na revisão final").
 
-### 72. Quem só tem `editar_proprio` perdeu a edição da própria linha no bloco de títulos
-
-**O que fazer:** decidir se a view `titulos_em_aberto` deve passar a
-projetar `criado_por` (migration nova) para devolver, no bloco "A pagar e a
-receber" da tela Contas, a edição da própria linha a quem só tem
-`editar_proprio` sem `editar_alheio`. Hoje esse autor não vê "Conferir" nem
-a edição inline ali (fail-closed, porque a view não tem a coluna); ele
-continua editando o mesmo título pela tela de Lançamentos.
-
-**Por que só você:** mexer na view da `0068` (em produção) é migration; é
-decisão de escopo, não bug — a capacidade não sumiu do produto, mudou de
-tela.
-
-**Custo de não fazer:** quem só tem `editar_proprio` precisa ir a
-Lançamentos para editar um título próprio que aparece em Contas.
-
-**Detalhe:** `task-21-report.md`, preocupação 1 e I3 da rodada 1;
-`task-23-report.md`, item 13 do inventário e preocupação 1.
+**Atenuado pela 0069 (21/09):** a fatura já paga agora é recusada com erro, em vez de devolver o id como se tivesse gerado. **Continua aberto:** a compra lançada depois do pagamento ainda cai fora das duas faturas, e a decisão de onde ela entra é sua.
 
 ### 73. Itens do mockup que ficaram fora: cenários e janela de 30 dias no fluxo, barra de limite do cartão
 
@@ -639,22 +581,6 @@ janela de 30 dias; o cartão não mostra quanto do limite já foi usado.
 
 **Detalhe:** `task-22-report.md`, seção "Decisões do dono (I5/M9, não
 implementadas, com o custo)", itens 1 a 3.
-
-### 74. `titulo_baixas` fora da publicação do Realtime
-
-**O que fazer:** decidir se `titulo_baixas` deve entrar na publicação do
-Realtime (migration), para que uma baixa parcial feita por outro membro
-apareça na hora — hoje só aparece no próximo refetch (até a janela de cache
-das chaves de título).
-
-**Por que só você:** mudar a publicação do Realtime é migration em produção.
-
-**Custo de não fazer:** dois membros conferindo a mesma conta ao mesmo tempo
-podem ver o saldo de um título desatualizado por alguns segundos.
-
-**Detalhe:** `.superpowers/sdd/2026-09-16-contas-fase1/progress.md`, T16
-rodada 1 ("Dívida: titulo_baixas fora da publication do Realtime — baixa
-parcial de outro membro só no refetch").
 
 ### 75. O teto de 1.000 linhas do PostgREST na lista de títulos e no extrato
 
@@ -733,43 +659,6 @@ lateral que não leva a lugar nenhum, em qualquer aba da empresa.
 documento ficaria vermelha por esta dívida. Registrada no ledger da fase
 (`.superpowers/sdd/2026-09-16-contas-fase1/progress.md`, última linha) e
 levantada pela revisão da T25.
-
-### 79. 🔴 O banco não trava o valor nem o tipo de um título que já tem baixa
-
-**O que fazer:** decidir se entra uma **migration nova (`0069`)** com um
-gatilho em `transacoes` que recuse, quando o título já tem baixa:
-(a) trocar `tipo` (entrada ↔ saída) e (b) baixar `valor` abaixo do que já foi
-baixado. Hoje as duas travas existem **só no app** (`lib/regrasDeTitulo.ts` e
-`corrigirFace` / `corrigirTipo` em `useEscritaGuardada`); o banco concede
-`update` de todas as colunas de `transacoes` exceto `transferencia_id`
-(`0068_contas_fase2.sql:1934-1944`) e não tem gatilho de `update` nessas duas
-colunas.
-
-**Por que só você:** é migration em produção e muda o contrato de escrita de
-`transacoes` para **todos** os clientes do banco, inclusive o app Pessoal, que
-grava `valor` legitimamente. Precisa de decisão sobre o alcance do gatilho.
-
-**Custo de não fazer:** uma chamada direta à API (sem passar pelo app) ainda
-inverte dinheiro já movimentado. O banco calcula o sinal de toda baixa pelo
-`tipo` **atual** do título (`0068:206`): trocar o tipo de uma entrada com baixa
-de R$ 300 vira −R$ 300 retroativamente, inclusive em período conciliado
-fechado. Baixar o `valor` abaixo do já baixado deixa o saldo negativo e o título
-some das faixas.
-
-**Detalhe:** achado do Codex em 20/09 (`~/.claude/scripts/saidas/codex-a3-a4-contas.md`),
-confirmado por leitura do código. Quatro pontos irmãos, todos **fora do app
-empresa ou estreitos**, ficam junto deste item:
-- **Corrida em Contas:** a edição do valor usa o saldo já desenhado na tela, sem
-  reler (`ContasPage.tsx`, `aoCorrigirFace`); exige dois operadores ao mesmo
-  tempo. Em Lançamentos o saldo é relido.
-- **Reenvio do valor:** em Lançamentos, editar só a descrição reenvia o `valor`
-  em cache pelo `editarGasto` (idempotente, mas sobrescreve um valor mais novo
-  se a lista estiver velha). Alcança o app Pessoal.
-- **Consultor:** `useConsultor.ts:339` grava `alteracoes.valor` fora da porta,
-  no shell pessoal. Vira a mesma porta dos fundos se um dia apontar para uma
-  empresa.
-- **Janela residual:** entre reler o saldo e gravar ainda há uma janela curta,
-  a mesma do `corrigirFace` em Lançamentos. Só o gatilho no banco a fecha.
 
 ---
 

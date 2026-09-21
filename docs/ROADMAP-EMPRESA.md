@@ -3328,12 +3328,26 @@ cheias, então o vazio das de baixo quer dizer alguma coisa.
 | `@playwright/test` em `src/` e `tests/` | **Vazio no que importa** — o único acerto é o comentário de `tests/exemplo.spec.ts:2` que diz exatamente que o pacote **não** está instalado |
 | `current_date` na `0066` e na `0067` | 🔴 **NÃO ficou vazio.** Dois acertos na `0067`: `:324` é comentário (*"nunca `current_date`"*), mas **`:1660` é código vivo**, dentro de `emitir_credito_de_fatura`. Virou a **dívida 257** |
 
+### A migration 0069 — as travas que só existiam no app (21/09, **escrita e testada, NÃO aplicada até o registro abaixo dizer que foi**)
+
+O Codex confirmou que as travas de dinheiro viviam só no app e que uma chamada direta à API as contornava. A `0069_contas_travas.sql` leva as regras para o banco, sem editar a `0067` nem a `0068` (`create or replace` e gatilho novo):
+
+- **Gatilho em `transacoes`:** título COM baixa não troca `tipo` (o banco deriva o sinal das baixas do tipo atual) e não baixa `valor` abaixo de principal + desconto já baixados. Título sem baixa não é afetado, então o app Pessoal, que nunca tem baixa, segue igual.
+- **`baixar_titulo`:** trava a linha (`for update`) contra duas baixas simultâneas, recusa data futura e recusa data dentro de período conciliado já fechado, com o mesmo critério do estorno.
+- **`transferir_entre_contas` e `pagar_fatura_de_cartao`:** recusam data futura e período fechado nas duas contas.
+- **`gerar_fatura_de_cartao`:** soma o saldo da compra (não o valor cheio), recusa fatura já paga e recusa fechamento sobreposto.
+- **`emitir_credito_de_fatura`:** usa o `hoje_no_espaco`, não o `current_date` da sessão (dívida 257).
+- **View `titulos_em_aberto`:** ganha `criado_por` (o autor volta a editar a própria linha); `titulo_baixas` entra na publicação do Realtime.
+- **Rollbacks:** `0067_down.sql`, `0068_down.sql` e `0069_down.sql` passam a existir (dívida 247).
+
+**Não resolve, e continua com o dono:** desfazer conciliação e fatura, os itens do mockup, a baixa contra o próprio cartão e a compra lançada depois da fatura paga (itens 69, 70, 71 e 73 de `docs/PENDENTE-DO-DONO.md`).
+
 ### Dívidas 245 a 257 — as da fase, e onde cada uma foi medida
 
 A numeração continua de `244-J` (fecho da fase Suporte). As seis primeiras
 vêm da spec e do plano; as demais são achados da execução, com a fonte ao
 lado. Os itens que exigem **decisão ou ação do dono** não estão aqui: estão em
-`docs/PENDENTE-DO-DONO.md`, itens 67 a 78.
+`docs/PENDENTE-DO-DONO.md`, itens 69 a 71, 73, 75 a 78.
 
 | # | Dívida |
 |---|---|
