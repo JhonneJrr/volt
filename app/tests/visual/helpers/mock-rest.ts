@@ -69,6 +69,8 @@ export interface TituloEmAbertoDoMock {
   transferencia_id?: string | null;
   /** Omitido = `c1`. T22 rodada 1: título de CARTÃO (`cc`) para provar que ele não vira candidato. */
   conta_id?: string;
+  /** Omitido = autor nulo (a 0069 projeta `criado_por` na view; o gate de edição por autoria lê daqui). */
+  criado_por?: string | null;
 }
 
 // `public.titulos_em_aberto` (0068, bloco 8C) -- a leitura que o Painel e as
@@ -118,6 +120,7 @@ export async function interceptarTitulosEmAberto(
         efetivada: t.efetivada ?? false,
         fornecedor_id: null,
         transferencia_id: t.transferencia_id ?? null,
+        criado_por: t.criado_por ?? null,
       }))
       .filter((l) => !tipo || `eq.${l.tipo}` === tipo)
       .filter((l) => !efetivada || `eq.${l.efetivada}` === efetivada)

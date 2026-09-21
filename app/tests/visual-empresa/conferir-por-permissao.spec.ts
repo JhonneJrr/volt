@@ -21,10 +21,11 @@
  * baixa. Por isso o teste do funcionário passou a separar os dois gestos:
  *  - o "Conferir" (baixa) segue o VERBO: sem `baixar_titulo`, nenhuma linha o
  *    oferece, nem a dele; com o verbo no setor, as duas oferecem;
- *  - a EDIÇÃO do lançamento pelo autor (`editar_proprio`) continua provada,
- *    em Lançamentos: a view `titulos_em_aberto` não projeta `criado_por`, e o
- *    bloco 2 de Contas é fail-closed para quem só tem `editar_proprio`
- *    (docblock de `TitulosPorFaixa.tsx`, T21). Registrado no relatório da T23.
+ *  - a EDIÇÃO do lançamento pelo autor (`editar_proprio`) é provada em
+ *    Lançamentos E, desde a 0069 (item 72), no próprio bloco de títulos: a view
+ *    `titulos_em_aberto` passou a projetar `criado_por`, e `TitulosPorFaixa` o
+ *    entrega a `podeEditarTransacao` em vez de forçar nulo. Antes disso o
+ *    bloco 2 era fail-closed para quem só tem `editar_proprio` (T21/T23).
  */
 import { expect, test } from 'playwright/test';
 import {
@@ -72,6 +73,8 @@ const TITULOS: TituloEmAbertoDoMock[] = [MINHA, DO_COLEGA].map((t) => ({
   descricao: t.descricao,
   setor_id: t.setor_id,
   conta_id: t.conta_id,
+  //  A view projeta o autor desde a 0069: o gate de edição do bloco lê daqui.
+  criado_por: t.criado_por,
 }));
 
 async function mockarRede(
@@ -210,4 +213,43 @@ test('dono vê "Conferir" em todas as linhas, com ou sem cargo (item B)', async 
   const doColega = painel.getByRole('listitem').filter({ hasText: DO_COLEGA.descricao });
   await expect(minha.getByRole('button', { name: 'Conferir' })).toBeVisible();
   await expect(doColega.getByRole('button', { name: 'Conferir' })).toBeVisible();
+});
+
+//  ITEM 72 (0069) -- a edição da própria linha DENTRO do bloco de títulos.
+//  As duas linhas são visíveis para o funcionário (escopo `setor`); o que
+//  separa uma da outra é SÓ o `criado_por` que a view agora traz.
+test('bloco de títulos: quem só tem editar_proprio edita a linha que ele mesmo lançou e NÃO a do colega (item 72)', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  await mockarRede(page, { papel: 'lancador', cargoId: 'cargo-vendedor' });
+
+  await page.goto('/__preview/empresa-contas?aba=conferir');
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
+
+  const painel = page.locator('#painel-conferir');
+  const minha = painel.getByRole('listitem').filter({ hasText: MINHA.descricao });
+  const doColega = painel.getByRole('listitem').filter({ hasText: DO_COLEGA.descricao });
+  // Âncora positiva: as duas linhas estão na tela.
+  await expect(minha).toBeVisible();
+  await expect(doColega).toBeVisible();
+  // A da autoria dele oferece a célula; a do colega, não.
+  await expect(minha.getByRole('button', { name: `Descrição de ${MINHA.descricao}` })).toBeVisible();
+  await expect(doColega.getByRole('button', { name: `Descrição de ${DO_COLEGA.descricao}` })).toHaveCount(0);
+});
+
+test('bloco de títulos: o dono edita as duas linhas, a dele e a do colega (item 72)', async ({ page }) => {
+  await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
+  await mockarRede(page, { papel: 'dono', cargoId: null });
+
+  await page.goto('/__preview/empresa-contas?aba=conferir');
+  await expect(page.locator('[data-pendencias]')).toBeVisible();
+
+  const painel = page.locator('#painel-conferir');
+  const minha = painel.getByRole('listitem').filter({ hasText: MINHA.descricao });
+  const doColega = painel.getByRole('listitem').filter({ hasText: DO_COLEGA.descricao });
+  await expect(minha).toBeVisible();
+  await expect(doColega).toBeVisible();
+  await expect(minha.getByRole('button', { name: `Descrição de ${MINHA.descricao}` })).toBeVisible();
+  await expect(doColega.getByRole('button', { name: `Descrição de ${DO_COLEGA.descricao}` })).toBeVisible();
 });

@@ -322,14 +322,34 @@ test('R3: toda coluna dos `select` diretos existe na tabela ou view real', async
   }
 });
 
+test('R3b (0069, item 72): COLUNAS_TITULO_EM_ABERTO e a view INTEIRA -- nenhuma a mais, nenhuma a menos, e `criado_por` entre elas', async () => {
+  //  O R3 acima e de INCLUSAO (toda coluna pedida existe): uma coluna que a view
+  //  ganha e o `select` esquece passa verde e chega `undefined` na tela, sem
+  //  erro. Esta e SIMETRICA, contra a view que o PGlite montou com a 0069.
+  const { rows } = await db.query<{ column_name: string }>(
+    `select column_name from information_schema.columns
+      where table_schema = 'public' and table_name = 'titulos_em_aberto'`,
+  );
+  const reais = rows.map((r) => r.column_name).sort();
+  const pedidas = COLUNAS_TITULO_EM_ABERTO.split(',').map((c) => c.trim()).sort();
+  // ANCORA POSITIVA: a coluna do item 72 esta na view real E no `select`.
+  expect(reais).toContain('criado_por');
+  expect(pedidas).toContain('criado_por');
+  expect(pedidas).toEqual(reais);
+});
+
 test('R2: a conversao -- string do PostgREST vira number, e number continua number', () => {
   const linha: LinhaTituloEmAberto = {
     id: 't1', espaco_id: 'e1', setor_id: null, conta_id: 'c1', tipo: 'entrada',
     data: '2026-09-30', descricao: 'Mensalidade', valor: '1000.00', saldo: '700.00',
-    efetivada: false, fornecedor_id: null, transferencia_id: null,
+    efetivada: false, fornecedor_id: null, transferencia_id: null, criado_por: 'u1',
   };
   const titulo = mapearTituloEmAberto(linha);
   expect(titulo.valor).toBe(1000);
+  //  0069, item 72: o autor atravessa o mapeador SEM virar nulo -- e ele que
+  //  devolve a edicao da propria linha a quem so tem `editar_proprio`.
+  expect(titulo.criado_por).toBe('u1');
+  expect(mapearTituloEmAberto({ ...linha, criado_por: null }).criado_por).toBeNull();
   expect(titulo.saldo).toBe(700);
   // O defeito que a conversao existe para impedir: string + number concatena.
   expect(`${linha.saldo}` + 1).toBe('700.001');

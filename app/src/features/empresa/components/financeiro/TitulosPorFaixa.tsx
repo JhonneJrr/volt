@@ -55,8 +55,10 @@ import { CabecalhoDeBloco } from './CabecalhoDeBloco';
  *   'baixar_titulo')`, que é a porta real da RPC `baixar_titulo` (0067).
  *   Autoria (`criado_por`) não entra: não é alçada de baixa.
  * - as células de descrição, data, valor e tipo são UPDATE em `transacoes`:
- *   continuam por `podeEditarTransacao`. A view não projeta `criado_por`,
- *   então ali o autor com só `editar_proprio` fica sem edição (fail-closed).
+ *   continuam por `podeEditarTransacao`, com o `criado_por` REAL da linha:
+ *   a view o projeta desde a 0069 (item 72), então o autor com só
+ *   `editar_proprio` edita a própria linha e não a do colega. Autor nulo
+ *   (quem lançou apagou a conta) continua fail-closed.
  *
  * 🔴 C1 da revisão final: a célula do VALOR DE FACE tem um TERCEIRO gate, de
  * domínio — só é editável enquanto o título não tiver baixa (`faceEhEditavel`,
@@ -120,9 +122,10 @@ function somaDosBaldes(f: readonly BaldeDoBanco[]): number {
 
 /**
  * A linha da view como `ListaDeLancamentos` a desenha. A view NÃO projeta
- * `categoria_id`, `origem` nem `criado_por`: eles vão nulos/`manual` e
- * `modoTitulo` faz a lista não LER os dois primeiros (nada de "Sem categoria"
- * mentiroso). `criado_por` nulo deixa o gate fail-closed (ver docblock).
+ * `categoria_id` nem `origem`: eles vão nulos/`manual` e `modoTitulo` faz a
+ * lista não LER nenhum dos dois (nada de "Sem categoria" mentiroso).
+ * `criado_por` É projetado (0069, item 72) e segue REAL: é ele que decide, em
+ * `podeEditarTransacao`, se o autor com só `editar_proprio` edita a linha.
  * `valor` continua sendo o FACE — é a coluna que a edição inline grava.
  */
 function comoLinhaDaLista(t: TituloEmAberto): Transacao {
@@ -141,7 +144,7 @@ function comoLinhaDaLista(t: TituloEmAberto): Transacao {
     origem_metadata: null,
     boleto_url: null,
     efetivada: t.efetivada,
-    criado_por: null,
+    criado_por: t.criado_por,
     setor_id: t.setor_id,
     transferencia_id: t.transferencia_id,
     fornecedor_id: t.fornecedor_id,
