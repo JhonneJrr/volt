@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { ArrowRight, CheckCircle2, Clock } from 'lucide-react';
-import { Button, GlassCard, cn } from '../../../../components/ui';
+import { Button, GlassCard, Recolhivel, cn } from '../../../../components/ui';
+import type { ResumoDeBloco } from '../../../../components/ui';
 import { formatBRL } from '../../../../lib/format';
 import { carimbarApuracao } from '../../../../lib/carimbo';
 import type { Carimbo } from '../../../../lib/carimbo';
 import { usePosicaoDeCaixa, useTitulosPorFaixa } from '../../../../lib/hooks';
+import { TELA_CONTAS } from '../../blocosDeContas';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
 
 /**
@@ -59,47 +61,7 @@ export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir?: () => void }) 
     />
   );
 
-  if (posicao.isError) {
-    return (
-      <section data-bloco="posicao" aria-labelledby="t-posicao" className="flex flex-col gap-3">
-        {cabecalho}
-        <GlassCard padding="sm">
-          <p role="alert" className="text-sm text-negative">
-            Não consegui apurar a posição de caixa agora. Recarregue a página.
-          </p>
-        </GlassCard>
-      </section>
-    );
-  }
-
-  if (posicao.isPending) {
-    return (
-      <section data-bloco="posicao" aria-labelledby="t-posicao" className="flex flex-col gap-3">
-        {cabecalho}
-        <div role="status" aria-live="polite" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <span className="sr-only">Apurando a posição de caixa…</span>
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-32 animate-pulse rounded-glass bg-surface motion-reduce:animate-none" />
-          ))}
-        </div>
-      </section>
-    );
-  }
-
-  const linhas = posicao.data;
-  if (linhas.length === 0) {
-    return (
-      <section data-bloco="posicao" aria-labelledby="t-posicao" className="flex flex-col gap-3">
-        {cabecalho}
-        <GlassCard padding="sm">
-          <p className="text-sm text-text-secondary">
-            Nenhuma conta ativa apareceu na apuração. Toda empresa nasce com a conta Caixa — recarregue a página.
-          </p>
-        </GlassCard>
-      </section>
-    );
-  }
-
+  const linhas = posicao.data ?? [];
   const carimboDaPosicao = carimbarApuracao(new Date(posicao.dataUpdatedAt));
 
   //  🔴 camelCase: `services/financeiro.ts` já traduziu e converteu a string.
@@ -108,10 +70,52 @@ export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir?: () => void }) 
   const projetadoCent = noTotal.reduce((s, l) => s + Math.round(l.saldoProjetado * 100), 0);
   const aRealizarCent = projetadoCent - efetivadoCent;
 
-  return (
-    <section data-bloco="posicao" aria-labelledby="t-posicao" className="flex flex-col gap-3">
-      {cabecalho}
+  //  🔴 UM `return` só, com o corpo numa variável: o `Recolhivel` envolve TODOS
+  //  os estados. Com `return` antecipado a seta sumiria justamente quando o
+  //  resumo diz "apurando…" (risco R9 da spec). Nenhuma frase mudou.
+  //  O resumo é montado INLINE nas três pernas; a T3 o move, sem mudar o texto,
+  //  para `resumoDaPosicao`.
+  const resumo: ResumoDeBloco = posicao.isError
+    ? { estado: 'erro' }
+    : posicao.isPending
+      ? { estado: 'carregando' }
+      : linhas.length === 0
+        ? { estado: 'pronto', texto: 'nenhuma conta na apuração' }
+        : {
+            estado: 'pronto',
+            //  U+2212 no lugar do hífen: com "-R$ 900,00" o texto quebra de linha entre o
+            //  sinal e o valor, em 360px. O sinal de menos tipográfico não aceita quebra ali.
+            texto: `Consolidado ${formatBRL(efetivadoCent / 100)} · a realizar ${formatBRL(aRealizarCent / 100).replace('-', '−')}`,
+          };
 
+  let corpo: ReactNode;
+  if (posicao.isError) {
+    corpo = (
+      <GlassCard padding="sm">
+        <p role="alert" className="text-sm text-negative">
+          Não consegui apurar a posição de caixa agora. Recarregue a página.
+        </p>
+      </GlassCard>
+    );
+  } else if (posicao.isPending) {
+    corpo = (
+      <div role="status" aria-live="polite" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <span className="sr-only">Apurando a posição de caixa…</span>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-32 animate-pulse rounded-glass bg-surface motion-reduce:animate-none" />
+        ))}
+      </div>
+    );
+  } else if (linhas.length === 0) {
+    corpo = (
+      <GlassCard padding="sm">
+        <p className="text-sm text-text-secondary">
+          Nenhuma conta ativa apareceu na apuração. Toda empresa nasce com a conta Caixa — recarregue a página.
+        </p>
+      </GlassCard>
+    );
+  } else {
+    corpo = (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Cartao
           rotulo="Saldo efetivado"
@@ -151,6 +155,20 @@ export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir?: () => void }) 
           <p className="text-xs text-text-secondary">Se todo o pendente se efetivar</p>
         </Cartao>
       </div>
+    );
+  }
+
+  return (
+    <section data-bloco="posicao" aria-labelledby="t-posicao" className="flex flex-col gap-3">
+      <Recolhivel
+        tela={TELA_CONTAS}
+        bloco="posicao"
+        idDoCabecalho="t-posicao"
+        cabecalho={cabecalho}
+        resumo={resumo}
+      >
+        {corpo}
+      </Recolhivel>
     </section>
   );
 }

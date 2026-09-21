@@ -38,6 +38,8 @@ export { cn, CLASSE_SELECT_VIDRO } from './utils';
 
 export { Avisos } from './Avisos';
 
+export { Recolhivel } from './Recolhivel';
+export type { RecolhivelProps } from './Recolhivel';
 export type { ResumoDeBloco } from './recolhivelEstado';
 export {
   PREFIXO_BLOCO_RECOLHIDO, chaveDeBloco, lerBlocoRecolhido, gravarBlocoRecolhido,
