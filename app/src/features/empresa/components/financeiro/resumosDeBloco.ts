@@ -1,0 +1,210 @@
+import type { ResumoDeBloco } from '../../../../components/ui/recolhivelEstado';
+import { formatBRL } from '../../../../lib/format';
+
+/**
+ * As sete linhas de resumo dos blocos de Contas (spec 2026-09-21 §7 e §8).
+ * Funções PURAS, sem React e sem `lib/hooks`: o resumo é a única regra nova com
+ * aritmética, e por isso se prova em Node, sem browser.
+ *
+ * 🔴 A regra dura: o resumo sai dos MESMOS dados que o bloco já tem em mãos.
+ * Nunca uma consulta nova, nunca uma soma nova sobre linhas cruas.
+ *
+ * A ordem das guardas é a mesma em TODAS:
+ *   1. erro        → `{ estado: 'erro' }`        (o erro vence o carregando)
+ *   2. carregando  → `{ estado: 'carregando' }`
+ *   3. um valor que só existe DEPOIS da consulta ainda é `null`
+ *                  → `{ estado: 'carregando' }`  (nunca vira zero)
+ *   4. pronto      → `{ estado: 'pronto', texto }`
+ * Enquanto a consulta corre, `efetivadoCent` vale 0 e `totalAPagar` vale null:
+ * concatenar diria "R$ 0,00" para uma empresa com dinheiro em caixa, com o
+ * bloco recolhido e a pessoa sem como conferir. O tipo é uma união exatamente
+ * para que, em `carregando` e `erro`, NÃO exista campo `texto` para preencher.
+ *
+ * Vazio é um caso PRONTO — vazio é informação —, e nunca inventa cifra.
+ *
+ * 🔴 A quantidade de títulos sai de `faixa.quantidade`, apurada pelo BANCO em
+ * `titulos_por_faixa`, e NUNCA de `titulosAPagar.data.length`: a view
+ * `titulos_em_aberto` passa pelo PostgREST com `max_rows: 1000`, e
+ * `.limit(N)` não vence o `db-max-rows` — o servidor aplica o menor dos dois.
+ * Uma empresa com 1.200 títulos veria "1.000 títulos" no resumo, calada. É a
+ * mesma armadilha do `data-faixa-parcial`.
+ *
+ * ⚠️ O cartão não leva dinheiro: `CartaoDeCredito` não tem total consolidado de
+ * faturas, e somá-las no navegador seria a soma nova que o desenho proíbe (e
+ * cairia no mesmo teto de 1.000 linhas). Um total real pede agregação no
+ * banco — dívida 259.
+ */
+
+const SEPARADOR = ' · ';
+
+/** O sinal de menos tipográfico, U+2212. Por código de caractere, e não literal: no
+ *  fonte ele seria idêntico a um hífen. */
+const MENOS = String.fromCharCode(0x2212);
+
+/**
+ * Dinheiro para uma frase corrida. O `formatBRL` traz espaço inseparável entre
+ * "R$" e o número (bom: o valor não quebra ao meio) e hífen no negativo — e o
+ * hífen ACEITA quebra de linha logo depois dele, deixando "-" numa linha e
+ * "R$ 900,00" na outra em 360px. O sinal de menos tipográfico (U+2212) não.
+ */
+function reais(valor: number): string {
+  return formatBRL(valor).replace('-', MENOS);
+}
+
+/** `1 conta` / `2 contas`. */
+function contagem(n: number, singular: string, plural: string): string {
+  return `${n} ${n === 1 ? singular : plural}`;
+}
+
+/**
+ * `2026-09-15` → `15/09`, por fatiamento do TEXTO. Nunca `new Date(...)`:
+ * `new Date('2026-09-15')` é meia-noite UTC e volta um dia em São Paulo.
+ * Aceita também um timestamp ISO (só o prefixo `AAAA-MM-DD` conta); qualquer
+ * outra forma volta como veio, em vez de virar uma data errada.
+ */
+function dataCurta(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  return m ? `${m[3]}/${m[2]}` : iso;
+}
+
+interface Sinalizadores {
+  erro: boolean;
+  carregando: boolean;
+}
+
+/** As guardas 1 e 2, iguais em todas. `null` quando a função pode seguir. */
+function guardas({ erro, carregando }: Sinalizadores): ResumoDeBloco | null {
+  if (erro) return { estado: 'erro' };
+  if (carregando) return { estado: 'carregando' };
+  return null;
+}
+
+function pronto(texto: string): ResumoDeBloco {
+  return { estado: 'pronto', texto };
+}
+
+/** Bloco 1 — `Consolidado R$ X · a realizar R$ Y`, do que `PosicaoDeCaixa` já calcula e mostra. */
+export function resumoDaPosicao(e: {
+  erro: boolean;
+  carregando: boolean;
+  contas: number;
+  efetivadoCent: number;
+  aRealizarCent: number;
+}): ResumoDeBloco {
+  const g = guardas(e);
+  if (g) return g;
+  if (e.contas === 0) return pronto('nenhuma conta na apuração');
+  return pronto(`Consolidado ${reais(e.efetivadoCent / 100)}${SEPARADOR}a realizar ${reais(e.aRealizarCent / 100)}`);
+}
+
+/** Bloco 2 — contagem, sem dinheiro: o saldo mora no bloco 1 (ruling R1 da fase Contas). */
+export function resumoDoCadastro(e: {
+  erro: boolean;
+  carregando: boolean;
+  ativas: number;
+  arquivadas: number;
+}): ResumoDeBloco {
+  const g = guardas(e);
+  if (g) return g;
+  return pronto(
+    `${contagem(e.ativas, 'conta ativa', 'contas ativas')}${SEPARADOR}${contagem(e.arquivadas, 'arquivada', 'arquivadas')}`,
+  );
+}
+
+/** Bloco 3 — contagem, sem total consolidado: ele não existe no banco (dívida 259). */
+export function resumoDoCartao(e: {
+  erro: boolean;
+  carregando: boolean;
+  cartoes: number;
+  faturasEmAberto: number;
+}): ResumoDeBloco {
+  const g = guardas(e);
+  if (g) return g;
+  if (e.cartoes === 0) return pronto('nenhum cartão cadastrado');
+  return pronto(
+    `${contagem(e.cartoes, 'cartão', 'cartões')}${SEPARADOR}${e.faturasEmAberto} com fatura em aberto`,
+  );
+}
+
+/**
+ * Bloco 4 — `N títulos · a pagar R$ X · a receber R$ Y`. `quantidade` é a do
+ * BANCO (soma de `faixa.quantidade`); um total `null` é "ainda não chegou",
+ * nunca zero.
+ */
+export function resumoDosTitulos(e: {
+  erro: boolean;
+  carregando: boolean;
+  quantidade: number | null;
+  totalAPagar: number | null;
+  totalAReceber: number | null;
+}): ResumoDeBloco {
+  const g = guardas(e);
+  if (g) return g;
+  if (e.quantidade === null || e.totalAPagar === null || e.totalAReceber === null) {
+    return { estado: 'carregando' };
+  }
+  if (e.quantidade === 0) return pronto('nenhum título em aberto');
+  return pronto(
+    `${contagem(e.quantidade, 'título', 'títulos')}${SEPARADOR}a pagar ${reais(e.totalAPagar)}${SEPARADOR}a receber ${reais(e.totalAReceber)}`,
+  );
+}
+
+/**
+ * Bloco 5 — a conta e a data da conciliação aberta.
+ * `nomeDaConta === null` com a consulta já resolvida quer dizer que NÃO HÁ conta
+ * para conciliar (o bloco mostra a frase dele); quem ainda está resolvendo as
+ * contas passa `carregando: true`.
+ */
+export function resumoDaConciliacao(e: {
+  erro: boolean;
+  carregando: boolean;
+  nomeDaConta: string | null;
+  abertaEm: string | null;
+}): ResumoDeBloco {
+  const g = guardas(e);
+  if (g) return g;
+  if (e.nomeDaConta === null) return pronto('nenhuma conta ativa para conciliar');
+  if (e.abertaEm === null) return pronto(`${e.nomeDaConta}${SEPARADOR}nenhuma conciliação aberta`);
+  return pronto(`${e.nomeDaConta}${SEPARADOR}conciliação aberta em ${dataCurta(e.abertaEm)}`);
+}
+
+/**
+ * Bloco 6 — `Conta X · N movimentos · saldo final R$ Y`. Saldo final `null` é
+ * "ainda não chegou" — nunca vira zero. Mesma leitura de `nomeDaConta === null`
+ * que a conciliação.
+ */
+export function resumoDoExtrato(e: {
+  erro: boolean;
+  carregando: boolean;
+  nomeDaConta: string | null;
+  movimentos: number;
+  saldoFinal: number | null;
+}): ResumoDeBloco {
+  const g = guardas(e);
+  if (g) return g;
+  if (e.nomeDaConta === null) return pronto('nenhuma conta ativa para mostrar o extrato');
+  if (e.saldoFinal === null) return { estado: 'carregando' };
+  if (e.movimentos === 0) return pronto(`${e.nomeDaConta}${SEPARADOR}nenhum movimento no período`);
+  return pronto(
+    `${e.nomeDaConta}${SEPARADOR}${contagem(e.movimentos, 'movimento', 'movimentos')}${SEPARADOR}saldo final ${reais(e.saldoFinal)}`,
+  );
+}
+
+/**
+ * Bloco 7 — a semana da virada, ou que não há virada. Zero semanas é o estado
+ * VAZIO do bloco, cuja frase diz que isso NÃO é "caixa zerado": o resumo não
+ * inventa cifra nem sugere que o caixa está bem.
+ */
+export function resumoDoFluxo(e: {
+  erro: boolean;
+  carregando: boolean;
+  semanas: number;
+  primeiraNegativa: string | null;
+}): ResumoDeBloco {
+  const g = guardas(e);
+  if (g) return g;
+  if (e.semanas === 0) return pronto('projeção sem nenhuma semana');
+  const semanas = contagem(e.semanas, 'semana', 'semanas');
+  if (e.primeiraNegativa === null) return pronto(`positivo ${e.semanas === 1 ? 'na' : 'nas'} ${semanas}`);
+  return pronto(`${semanas}${SEPARADOR}negativo a partir de ${dataCurta(e.primeiraNegativa)}`);
+}

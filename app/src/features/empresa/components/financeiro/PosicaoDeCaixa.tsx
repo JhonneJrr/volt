@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 import { ArrowRight, CheckCircle2, Clock } from 'lucide-react';
 import { Button, GlassCard, Recolhivel, cn } from '../../../../components/ui';
-import type { ResumoDeBloco } from '../../../../components/ui';
 import { formatBRL } from '../../../../lib/format';
 import { carimbarApuracao } from '../../../../lib/carimbo';
 import type { Carimbo } from '../../../../lib/carimbo';
 import { usePosicaoDeCaixa, useTitulosPorFaixa } from '../../../../lib/hooks';
 import { TELA_CONTAS } from '../../blocosDeContas';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
+import { resumoDaPosicao } from './resumosDeBloco';
 
 /**
  * Bloco 1 — Posição de caixa (`12.5`). Mockup aprovado, bloco (a)
@@ -73,20 +73,16 @@ export function PosicaoDeCaixa({ aoTransferir }: { aoTransferir?: () => void }) 
   //  🔴 UM `return` só, com o corpo numa variável: o `Recolhivel` envolve TODOS
   //  os estados. Com `return` antecipado a seta sumiria justamente quando o
   //  resumo diz "apurando…" (risco R9 da spec). Nenhuma frase mudou.
-  //  O resumo é montado INLINE nas três pernas; a T3 o move, sem mudar o texto,
-  //  para `resumoDaPosicao`.
-  const resumo: ResumoDeBloco = posicao.isError
-    ? { estado: 'erro' }
-    : posicao.isPending
-      ? { estado: 'carregando' }
-      : linhas.length === 0
-        ? { estado: 'pronto', texto: 'nenhuma conta na apuração' }
-        : {
-            estado: 'pronto',
-            //  U+2212 no lugar do hífen: com "-R$ 900,00" o texto quebra de linha entre o
-            //  sinal e o valor, em 360px. O sinal de menos tipográfico não aceita quebra ali.
-            texto: `Consolidado ${formatBRL(efetivadoCent / 100)} · a realizar ${formatBRL(aRealizarCent / 100).replace('-', '−')}`,
-          };
+  //  O resumo sai de `resumoDaPosicao` (pura, provada em Node): erro e carregando
+  //  NUNCA viram número, e o texto usa os mesmos `efetivadoCent` e `aRealizarCent`
+  //  que o bloco já mostra aberto.
+  const resumo = resumoDaPosicao({
+    erro: posicao.isError,
+    carregando: posicao.isPending,
+    contas: linhas.length,
+    efetivadoCent,
+    aRealizarCent,
+  });
 
   let corpo: ReactNode;
   if (posicao.isError) {
