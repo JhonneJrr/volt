@@ -686,3 +686,43 @@ export async function calendarioPadrao(
     [espaco, fuso, JSON.stringify(janelas)],
   );
 }
+
+/**
+ * SIMULA A CORRIDA de `gerar_fatura_de_cartao` com `pagar_fatura_de_cartao`.
+ *
+ * O PGlite tem UMA conexao: nao ha como pagar a fatura "de outra transacao" no
+ * meio de `gerar`. O que da para fazer e trocar `saldo_do_titulo` -- que `gerar`
+ * chama DEPOIS de ler `paga_em` e ANTES do upsert -- por uma versao VOLATIL que,
+ * ao ser chamada, carimba `paga_em` em toda fatura ainda aberta da conta da
+ * compra. E exatamente a intercalacao do achado: leitura viu NULL, o pagamento
+ * carimbou, o upsert encontra a fatura paga.
+ *
+ * O corpo devolve o MESMO numero da funcao real (face - principal - desconto):
+ * so o efeito colateral e acrescentado. Chame DEPOIS de gerar a fatura uma vez
+ * (a linha precisa existir para o `on conflict` casar) e nao desfaca -- o banco
+ * do teste e descartavel.
+ */
+export async function simularPagamentoNaCorrida(db: PGlite): Promise<void> {
+  await db.exec(`
+    create or replace function public.saldo_do_titulo(p_transacao uuid)
+    returns numeric
+    language plpgsql
+    volatile
+    set search_path = ''
+    as $sim$
+    begin
+      update public.fatura_de_cartao f
+         set paga_em = now()
+       where f.paga_em is null
+         and f.conta_id = (select t.conta_id from public.transacoes t
+                            where t.id = p_transacao);
+      return (select t.valor
+                   - coalesce((select sum(b.valor_principal + b.desconto)
+                                 from public.titulo_baixas b
+                                where b.transacao_id = t.id), 0)
+                from public.transacoes t
+               where t.id = p_transacao);
+    end;
+    $sim$;
+  `);
+}

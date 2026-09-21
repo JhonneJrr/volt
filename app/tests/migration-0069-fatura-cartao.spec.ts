@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PGlite } from '@electric-sql/pglite';
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, comoUsuario, erroDe } from './helpers/pglite-rls';
-import { espacoDeEmpresa } from './helpers/financeiro-fabricas';
+import { espacoDeEmpresa, simularPagamentoNaCorrida } from './helpers/financeiro-fabricas';
 
 /**
  * A 0069 -- `gerar_fatura_de_cartao` (item 68 de `docs/PENDENTE-DO-DONO.md`).
@@ -198,6 +198,49 @@ test('0069 (item 68): ciclo com fatura JA PAGA recusa; enquanto nao pago, regera
   const f3 = await gerar(db, c, '2026-10-25');
   expect(f3).not.toBe(f1);
   expect(await totalDa(db, f3)).toBe('70.00');
+  await db.close();
+});
+
+/**
+ * 🔴 A CORRIDA: o pagamento carimba a fatura DEPOIS de `gerar` ler `paga_em` e
+ * ANTES do upsert. O `on conflict ... where f.paga_em is null` nao altera nada,
+ * `returning` volta vazio, e o ramo de recuperacao do id recuperava o id e
+ * terminava com SUCESSO -- o comportamento antigo que a guarda de cima elimina.
+ * Agora esse ramo RELE `paga_em` e recusa com o MESMO 55000 e o MESMO texto.
+ *
+ * O PGlite nao tem segunda conexao, entao `simularPagamentoNaCorrida` faz a
+ * fatura ficar paga ENTRE a leitura e o upsert (ver o helper). A guarda de cima
+ * NAO pega este caso, porque a leitura dela e anterior ao carimbo -- e e por
+ * isso que a recusa vem do ramo de recuperacao, e nao da porta.
+ */
+test('0069 (item 68): a corrida com o pagamento recusa no ramo de recuperacao do id', async () => {
+  const db = await bancoComMigrationsReais();
+  const c = await espacoComCartao(db);
+  await comprar(db, c, 300, '2026-09-18');
+
+  // ANCORA POSITIVA: fatura NAO paga continua devolvendo o id, e o total e o real.
+  const f1 = await gerar(db, c, '2026-09-25');
+  expect(f1).toMatch(/^[0-9a-f-]{36}$/);
+  expect(await totalDa(db, f1)).toBe('300.00');
+  const { rows: antes } = await db.query<{ paga: boolean }>(
+    'select paga_em is not null as paga from public.fatura_de_cartao where id = $1', [f1],
+  );
+  expect(antes[0].paga).toBe(false);
+
+  // Aumenta o ciclo, para provar depois que a fatura NAO foi reescrita.
+  await comprar(db, c, 100, '2026-09-19');
+  await simularPagamentoNaCorrida(db);
+
+  const erro = await erroDe(() => gerar(db, c, '2026-09-25'));
+  expect(erro.code).toBe('55000');
+  expect(erro.message).toBe('a fatura deste ciclo ja foi paga e nao se gera de novo');
+
+  // O upsert NAO reescreveu a fatura: continua com o total de antes.
+  //  NAO se le `paga_em` aqui, de proposito: o carimbo do simulador e feito DENTRO
+  // da chamada que recusou, e o `raise` o desfaz junto (em producao o carimbo
+  // vem de OUTRA transacao, ja commitada). A prova de que o ramo viu a fatura
+  // paga e a recusa acima -- a sonda S12 mostra o outro lado, com `paga_em` lido.
+  expect(await totalDa(db, f1)).toBe('300.00');
   await db.close();
 });
 

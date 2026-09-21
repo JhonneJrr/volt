@@ -37,6 +37,11 @@
 --   74 -- `titulo_baixas` entra na publicacao do Realtime;
 --   79 -- o gatilho que trava valor e tipo de titulo com baixa.
 --  E a divida 257 (`emitir_credito_de_fatura` usava `current_date`).
+--
+--  LIMITE CONHECIDO, NAO CONSERTADO: baixa e estorno simultaneos do MESMO FITID
+-- podem dar deadlock, porque `estornar_baixa` apaga a baixa (0067:420) ANTES de
+-- o gatilho `after delete` atualizar `transacoes`, que a nova baixa ja segura
+-- (`for update`). O Postgres aborta UMA das duas (40P01), sem corromper dado.
 
 begin;
 
@@ -535,6 +540,10 @@ declare
   -- ele: as duas guardas novas do item 68.
   v_paga       timestamptz;
   v_sobreposta date;
+  --  A MESMA LEITURA DE `paga_em`, refeita DEPOIS do `on conflict` (a corrida
+  -- com `pagar_fatura_de_cartao`). Variavel propria, e nao `v_paga` de novo: a
+  -- sonda S10 ancora o texto da guarda de cima, e as duas nao se confundem.
+  v_paga_corrida timestamptz;
 begin
   -- 0069 -- republicada: soma SALDO, recusa ciclo pago e fechamento sobreposto
   -- 0068 -- gera/atualiza a fatura de um ciclo do cartao
@@ -624,7 +633,11 @@ begin
   -- pago. Mesmo codigo e mesma familia de mensagem de `pagar_fatura_de_cartao`
   -- ("esta fatura ja foi paga", 0068:1063).
   --   O `where f.paga_em is null` do `on conflict` FICA onde esta: ele e a rede
-  -- atras desta porta, para a corrida entre esta leitura e o `insert`.
+  -- atras desta porta, para a corrida entre esta leitura e o `insert`. E a rede
+  -- tem a SUA porta, no fim da funcao: `do update ... where` que nao casa
+  -- devolve zero linhas, e o ramo `if v_id is null` la embaixo RELE `paga_em` e
+  -- recusa com o MESMO 55000 e o MESMO texto -- sem isso a corrida devolvia
+  -- SUCESSO para fatura paga, o comportamento que este bloco elimina.
   select f.paga_em into v_paga
     from public.fatura_de_cartao f
    where f.conta_id = p_conta and f.fechamento = v_fechamento;
@@ -747,12 +760,19 @@ begin
   returning f.id into v_id;
 
   --  `do update ... where` que nao casa devolve ZERO linhas: a fatura ja PAGA
-  -- nao e reescrita, e o id dela e recuperado aqui. Sem este ramo a funcao
-  -- devolveria NULL para a fatura paga -- que e o caso em que a tela mais
-  -- precisa do id.
+  -- nao e reescrita. Este ramo e a CORRIDA: a leitura de `paga_em` la em cima
+  -- viu NULL, e `pagar_fatura_de_cartao` carimbou a fatura ENTRE aquela leitura
+  -- e o upsert. O id dela e recuperado E O CARIMBO RELIDO: fatura paga recusa com
+  -- o mesmo 55000 e o mesmo texto da guarda de cima (o app traduz pelo texto
+  -- exato), em vez de devolver o id como se tivesse gerado.
   if v_id is null then
-    select f2.id into v_id from public.fatura_de_cartao f2
+    select f2.id, f2.paga_em into v_id, v_paga_corrida
+      from public.fatura_de_cartao f2
      where f2.conta_id = p_conta and f2.fechamento = v_fechamento;
+    if v_paga_corrida is not null then
+      raise exception 'a fatura deste ciclo ja foi paga e nao se gera de novo'
+        using errcode = '55000';
+    end if;
   end if;
 
   return v_id;
@@ -1695,13 +1715,13 @@ begin
     raise exception 'M-D: tg_transacoes_trava_com_baixa nao e security definer com search_path vazio';
   end if;
 
-  --  E O GATILHO ESTA PENDURADO EM `transacoes`, `before`, `for each row`, e
-  -- SO nas duas colunas. `tgtype` e um bitmask: bit 0 = ROW, bit 1 = BEFORE,
-  -- bit 4 = UPDATE. `tgattr` e a lista de colunas do `update of`.
-  --  A CONTAGEM DE COLUNAS E LOAD-BEARING: um gatilho `before update` SEM lista
-  -- de colunas dispararia em TODA edicao de lancamento -- o custo que o atalho
-  -- do corpo existe para evitar --, e um com a lista ERRADA nao dispararia no
-  -- caso que importa.
+  --  E O GATILHO ESTA PENDURADO EM `transacoes`, `before`, `for each row`,
+  -- EXECUTA ESTA FUNCAO e SO nas duas colunas. `tgtype` e um bitmask: bit 0 =
+  -- ROW, bit 1 = BEFORE, bit 4 = UPDATE. `tgattr` e a lista de colunas do
+  -- `update of`, e `tgfoid` e a funcao que o gatilho executa.
+  --  PERNA POSITIVA PRIMEIRO: o gatilho existe, `before update for each row`,
+  -- em `transacoes`. Sem ela, "a coluna nao esta na lista" tambem seria verdade
+  -- para um gatilho que nao existe.
   select count(*) into v_n
     from pg_trigger g
     join pg_class c on c.oid = g.tgrelid
@@ -1712,8 +1732,51 @@ begin
      and not g.tgisinternal
      and (g.tgtype & 1) = 1      --  FOR EACH ROW
      and (g.tgtype & 2) = 2      --  BEFORE
-     and (g.tgtype & 16) = 16    --  UPDATE
-     and array_length(g.tgattr::int[], 1) = 2;
+     and (g.tgtype & 16) = 16;   --  UPDATE
+  if coalesce(v_n, 0) <> 1 then
+    raise exception 'M-D: ancora -- o gatilho tg_transacoes_trava_com_baixa nao existe em transacoes como before update for each row';
+  end if;
+
+  --  A FUNCAO QUE ELE EXECUTA e a `public.tg_transacoes_trava_com_baixa`, e nao
+  -- outra: um gatilho de mesmo NOME apontado para outra funcao deixaria a funcao
+  -- certa solta no schema, com marcador e com grant, e a protecao morta.
+  select count(*) into v_n
+    from pg_trigger g
+    join pg_class c on c.oid = g.tgrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    join pg_proc fp on fp.oid = g.tgfoid
+    join pg_namespace fn on fn.oid = fp.pronamespace
+   where n.nspname = 'public'
+     and c.relname = 'transacoes'
+     and g.tgname = 'tg_transacoes_trava_com_baixa'
+     and not g.tgisinternal
+     and fn.nspname = 'public'
+     and fp.proname = 'tg_transacoes_trava_com_baixa';
+  if coalesce(v_n, 0) <> 1 then
+    raise exception 'M-D: o gatilho tg_transacoes_trava_com_baixa em transacoes nao executa a funcao public.tg_transacoes_trava_com_baixa';
+  end if;
+
+  --  E O CONJUNTO DAS COLUNAS DO `update of` E EXATAMENTE {tipo, valor}. Os
+  -- NOMES saem de `pg_attribute` por `attrelid = g.tgrelid` e `attnum` dentro de
+  -- `tgattr` -- contar `array_length` diria so QUANTAS, nao QUAIS.
+  --  O CONJUNTO EXATO E LOAD-BEARING: um gatilho `before update` SEM lista de
+  -- colunas dispararia em TODA edicao de lancamento (o custo que o atalho do
+  -- corpo existe para evitar) -- `tgattr` vazio da conjunto vazio --, e um com a
+  -- lista ERRADA nao dispararia no caso que importa. Comparar ARRAY ordenado por
+  -- nome, e nao contagem: dois nomes trocados tambem somam dois.
+  select count(*) into v_n
+    from pg_trigger g
+    join pg_class c on c.oid = g.tgrelid
+    join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public'
+     and c.relname = 'transacoes'
+     and g.tgname = 'tg_transacoes_trava_com_baixa'
+     and not g.tgisinternal
+     and (select array_agg(a.attname::text order by a.attname::text)
+            from pg_catalog.pg_attribute a
+           where a.attrelid = g.tgrelid
+             and a.attnum = any (g.tgattr::int2[]))
+         = array['tipo','valor']::text[];
   if coalesce(v_n, 0) <> 1 then
     raise exception 'M-D: o gatilho tg_transacoes_trava_com_baixa nao esta em transacoes como before update of (valor, tipo) for each row';
   end if;

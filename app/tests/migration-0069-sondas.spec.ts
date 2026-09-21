@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, comoUsuario, erroDe, pastaDasMigrations } from './helpers/pglite-rls';
-import { baixarDireto, espacoDeEmpresa, semearTituloEm } from './helpers/financeiro-fabricas';
+import {
+  baixarDireto, espacoDeEmpresa, semearTituloEm, simularPagamentoNaCorrida,
+} from './helpers/financeiro-fabricas';
 
 /**
  * AS SONDAS DA 0069 -- cada regra da migration QUEBRADA DE PROPOSITO numa
@@ -108,6 +110,68 @@ test('sonda M-D: gatilho SEM a lista de colunas (`update` inteiro) aborta', asyn
   console.log('[M-D/colunas]', msg);
   expect(msg).toContain('M-D');
   expect(msg).toContain('before update of (valor, tipo)');
+});
+
+/**
+ * 🔴 A M-D CONFERIA SO `tgtype` E `array_length(tgattr) = 2`: um gatilho
+ * `update of data, descricao`, ou um que chamasse OUTRA funcao, deixava a
+ * assercao verde sem a protecao. Agora ela exige a FUNCAO (`tgfoid`) e o
+ * CONJUNTO EXATO das colunas ({tipo, valor}, nomes lidos de `pg_attribute`).
+ * As tres sondas abaixo sao as entradas que ela tem de reprovar -- e a quarta
+ * e a perna que tem de passar (o gatilho certo).
+ */
+test('sonda M-D: gatilho `update of data, descricao` (duas colunas ERRADAS) aborta', async () => {
+  const msg = await abortaCom([[
+    '  before update of valor, tipo on public.transacoes',
+    '  before update of data, descricao on public.transacoes',
+  ]]);
+  console.log('[M-D/colunas-erradas]', msg);
+  expect(msg).toContain('M-D');
+  expect(msg).toContain('before update of (valor, tipo)');
+});
+
+test('sonda M-D: gatilho com as colunas certas MAIS UMA (`valor, tipo, data`) aborta', async () => {
+  const msg = await abortaCom([[
+    '  before update of valor, tipo on public.transacoes',
+    '  before update of valor, tipo, data on public.transacoes',
+  ]]);
+  console.log('[M-D/coluna-a-mais]', msg);
+  expect(msg).toContain('M-D');
+  expect(msg).toContain('before update of (valor, tipo)');
+});
+
+test('sonda M-D: gatilho que executa OUTRA funcao aborta', async () => {
+  const msg = await abortaCom([[
+    `create trigger tg_transacoes_trava_com_baixa
+  before update of valor, tipo on public.transacoes
+  for each row execute function public.tg_transacoes_trava_com_baixa();`,
+    `create function public.tg_sonda_outra_funcao() returns trigger
+language plpgsql as $sonda$ begin return new; end $sonda$;
+create trigger tg_transacoes_trava_com_baixa
+  before update of valor, tipo on public.transacoes
+  for each row execute function public.tg_sonda_outra_funcao();`,
+  ]]);
+  console.log('[M-D/outra-funcao]', msg);
+  expect(msg).toContain('M-D');
+  expect(msg).toContain('nao executa a funcao public.tg_transacoes_trava_com_baixa');
+});
+
+test('sonda M-D: o gatilho CERTO passa, e o catalogo confirma funcao e colunas', async () => {
+  //  SEM MUTACAO: a migration inteira, com o BLOCO M, aplica sem erro. Se a
+  // assercao reprovasse o gatilho certo, o `exec` levantaria e o teste morreria
+  // aqui com a mensagem dela.
+  const db = await bancoComSonda([]);
+  const { rows } = await db.query<{ funcao: string; colunas: string }>(
+    `select fp.proname as funcao,
+            (select string_agg(a.attname::text, ',' order by a.attname::text)
+               from pg_catalog.pg_attribute a
+              where a.attrelid = g.tgrelid and a.attnum = any (g.tgattr::int2[])) as colunas
+       from pg_trigger g join pg_proc fp on fp.oid = g.tgfoid
+      where g.tgname = 'tg_transacoes_trava_com_baixa' and not g.tgisinternal`,
+  );
+  console.log('[M-D/certo]', JSON.stringify(rows));
+  expect(rows).toEqual([{ funcao: 'tg_transacoes_trava_com_baixa', colunas: 'tipo,valor' }]);
+  await db.close();
 });
 
 /**
@@ -496,11 +560,20 @@ test('sonda S9: somando `t.valor`, a compra ja baixada e cobrada DE NOVO na fatu
   await db.close();
 });
 
-test('sonda S10: sem a guarda, o ciclo JA PAGO devolve o id calado', async () => {
-  const db = await bancoComSonda([[
-    '  if v_paga is not null then',
-    '  if false and v_paga is not null then',
-  ]]);
+/**
+ * 🔴 DUAS MUTACOES, e a segunda e nova: desde a correcao da corrida, o ramo de
+ * recuperacao do id (`v_paga_corrida`) TAMBEM recusa fatura paga -- entao tirar
+ * so a guarda de cima ja nao devolve o id calado, o ramo de baixo pega. E as duas
+ * redes sao redundantes de proposito. Para provar o dano do item 68 e preciso
+ * derrubar as DUAS; a S12 derruba so a de baixo, no cenario da corrida.
+ */
+test('sonda S10: sem as guardas, o ciclo JA PAGO devolve o id calado', async () => {
+  const db = await bancoComSonda([
+    ['  if v_paga is not null then',
+      '  if false and v_paga is not null then'],
+    ['    if v_paga_corrida is not null then',
+      '    if false and v_paga_corrida is not null then'],
+  ]);
   const base = await espacoDeEmpresa(db, 'Sonda S10');
   const { rows: cartao } = await db.query<{ id: string }>(
     `insert into public.contas (espaco_id, nome, tipo, dia_fechamento, dia_vencimento)
@@ -528,6 +601,47 @@ test('sonda S10: sem a guarda, o ciclo JA PAGO devolve o id calado', async () =>
   });
   expect(id).toMatch(/^[0-9a-f-]{36}$/);
   console.log('[S10] sem a guarda, gerar sobre ciclo PAGO devolveu o id', id, 'sem erro nenhum');
+  await db.close();
+});
+
+/**
+ * 🔴 A CORRIDA, no mesmo cenario do teste `a corrida com o pagamento recusa no
+ * ramo de recuperacao do id` de `migration-0069-fatura-cartao.spec.ts`. Aqui a
+ * recusa do ramo de recuperacao e ANULADA: a fatura fica paga entre a leitura e o
+ * upsert, e `gerar` devolve o id SEM ERRO -- o comportamento antigo.
+ * A guarda de cima (S10) nao pega este caso: a leitura dela e anterior ao carimbo.
+ */
+test('sonda S12: sem a releitura no ramo de recuperacao, a corrida devolve o id da fatura PAGA', async () => {
+  const db = await bancoComSonda([[
+    '    if v_paga_corrida is not null then',
+    '    if false and v_paga_corrida is not null then',
+  ]]);
+  const base = await espacoDeEmpresa(db, 'Sonda S12');
+  const { rows: cartao } = await db.query<{ id: string }>(
+    `insert into public.contas (espaco_id, nome, tipo, dia_fechamento, dia_vencimento)
+     values ($1, 'Cartao', 'cartao', 20, 10) returning id`, [base.espaco],
+  );
+  await db.query(
+    `insert into public.transacoes (espaco_id, conta_id, valor, tipo, data, efetivada, criado_por)
+     values ($1, $2, 300, 'saida', date '2026-09-18', false, $3)`,
+    [base.espaco, cartao[0].id, base.dono],
+  );
+  const gerar = () => comoUsuario(db, base.dono, async () => {
+    const { rows } = await db.query<{ id: string }>(
+      `select public.gerar_fatura_de_cartao($1, date '2026-09-25') as id`, [cartao[0].id],
+    );
+    return rows[0].id;
+  });
+  const primeira = await gerar();
+  await simularPagamentoNaCorrida(db);
+  const id = await gerar();
+  //  O dano: sucesso, com o MESMO id, sobre uma fatura que ja esta paga.
+  expect(id).toBe(primeira);
+  const { rows } = await db.query<{ paga: boolean }>(
+    'select paga_em is not null as paga from public.fatura_de_cartao where id = $1', [id],
+  );
+  expect(rows[0].paga).toBe(true);
+  console.log('[S12] sem a releitura, a corrida devolveu o id', id, 'de fatura PAGA, sem erro');
   await db.close();
 });
 
