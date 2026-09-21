@@ -81,6 +81,37 @@ async function titulo(
   return rows[0].id;
 }
 
+/**
+ * 🔴 ADAPTADO PELA 0069 -- UMA BAIXA COM DATA FUTURA, GRAVADA DIRETO.
+ *
+ * A 0069 (item 67 da lista do dono) fez `baixar_titulo` RECUSAR data futura, e
+ * quatro testes deste arquivo passavam pela RPC para semear exatamente isso:
+ * eles medem a PERNA (3) de `projecao_de_caixa` -- "baixa com `data_baixa`
+ * FUTURA entra como fluxo na semana da baixa".
+ *
+ * 🔴 O COMPORTAMENTO ANTIGO DA RPC ERA O ERRADO, e a perna (3) CONTINUA CERTA.
+ * As duas coisas convivem: a PORTA fechou, mas o LIVRO pode ter linha de data
+ * futura gravada ANTES da 0069 -- e em producao tem, porque a tela permitia. A
+ * perna (3) e a rede que impede esse dinheiro de sumir dos dois lados. Apagar
+ * estes testes esconderia uma regra viva; troca-los por baixa PASSADA mediria
+ * outra perna. Entao o que muda e so o CAMINHO da semeadura.
+ *
+ * 🔴 ESCRITA DIRETA, COMO SUPERUSUARIO, e por isso FORA de `comoUsuario`:
+ * `titulo_baixas` e SELADA para `authenticated` (0067:114). O gatilho de
+ * contencao e o de projecao rodam igual -- a linha semeada e uma linha legitima
+ * do livro, so que sem passar pela alcada e pelas guardas de data da porta.
+ */
+async function baixaFuturaDireta(
+  db: PGlite, c: Cenario, titulo: string, valor: number, data: string, conta?: string,
+): Promise<void> {
+  await db.query(
+    `insert into public.titulo_baixas
+       (espaco_id, transacao_id, data_baixa, valor_principal, conta_id, origem, criado_por)
+     values ($1, $2, $3::date, $4, $5, 'manual', $6)`,
+    [c.espaco, titulo, data, valor, conta ?? c.conta, c.dono],
+  );
+}
+
 /** `hoje_no_espaco + n`, resolvido FORA do `set role` (a funcao e revogada de
  *  `authenticated` -- chama-la dentro de `comoUsuario` da 42501). */
 async function dia(db: PGlite, espaco: string, n: number): Promise<string> {
@@ -737,8 +768,14 @@ test('12.5 R1: baixa com data FUTURA volta ao projetado e sai como fluxo na sema
   await comoUsuario(db, c.dono, async () => {
     // ANCORA POSITIVA: antes da baixa, 400 projetados.
     expect(await projetadoDoBanco(db, c.espaco)).toBe('1400.00');
-    await db.query('select public.baixar_titulo($1, 150, $2::date, $3)', [t, dBaixa, c.conta]);
+  });
 
+  // 🔴 ADAPTADO PELA 0069: ver o docblock de `baixaFuturaDireta`. A porta
+  // (`baixar_titulo`) passou a recusar data futura; a PERNA (3) que este teste
+  // mede continua valendo para a linha ja gravada no livro.
+  await baixaFuturaDireta(db, c, t, 150, dBaixa);
+
+  await comoUsuario(db, c.dono, async () => {
     const { rows: pos } = await db.query<{ nome: string; saldo_efetivado: string; saldo_projetado: string }>(
       'select nome, saldo_efetivado, saldo_projetado from public.posicao_de_caixa($1)', [c.espaco],
     );
@@ -768,12 +805,29 @@ test('12.5 R1: CONSERVACAO -- caixa de hoje + fluxo das 13 semanas fecha com o q
   const dBaixa = await dia(db, c.espaco, 10);
   const dTransf = await dia(db, c.espaco, 20);
 
-  await comoUsuario(db, c.dono, async () => {
-    await db.query('select public.baixar_titulo($1, 150, $2::date, $3)', [t, dBaixa, c.conta]);
-    // Transferencia FUTURA do Banco (no caixa) para a Reserva (fora dele):
-    // dinheiro que sai do caixa de verdade.
-    await db.query(`select public.transferir_entre_contas($1, $2, 100, $3::date, 'reserva')`, [c.conta, c.fora, dTransf]);
+  // 🔴 ADAPTADO PELA 0069 (item 67): as DUAS semeaduras futuras deste teste
+  // passavam pelas portas, e as duas portas passaram a recusar data futura.
+  // Elas viram escrita DIRETA, como superusuario, pelo motivo do docblock de
+  // `baixaFuturaDireta`: o que se mede aqui sao as pernas (2) e (3) de
+  // `projecao_de_caixa`, que continuam certas e continuam tendo de valer para a
+  // linha gravada antes da 0069.
+  await baixaFuturaDireta(db, c, t, 150, dBaixa);
+  //  A TRANSFERENCIA FUTURA do Banco (no caixa) para a Reserva (fora dele):
+  // dinheiro que sai do caixa de verdade. As DUAS pernas nascem juntas e com o
+  // MESMO `transferencia_id`, como `transferir_entre_contas` as cria -- e
+  // `transacoes.transferencia_id` e coluna FECHADA para `authenticated`
+  // (0068:1923-1945), o que e mais uma razao de a semeadura ser superusuario.
+  const par = randomUUID();
+  for (const [conta, tipo] of [[c.conta, 'saida'], [c.fora, 'entrada']] as const) {
+    await db.query(
+      `insert into public.transacoes
+         (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, criado_por, transferencia_id)
+       values ($1, $2, 100, $3::public.tipo_transacao, 'reserva', $4::date, true, $5, $6)`,
+      [c.espaco, conta, tipo, dTransf, c.dono, par],
+    );
+  }
 
+  await comoUsuario(db, c.dono, async () => {
     const rows = await projecao(db, c.espaco);
     const { rows: pos } = await db.query<{ nome: string; saldo_efetivado: string; saldo_projetado: string }>(
       'select nome, saldo_efetivado, saldo_projetado from public.posicao_de_caixa($1)', [c.espaco],
@@ -837,8 +891,12 @@ test('12.5 R2: compra de cartao baixada pelo Banco com data FUTURA sai UMA vez, 
   await comoUsuario(db, c.dono, async () => {
     // ANCORA POSITIVA: sem baixa, os 300 saem uma vez.
     expect(somar(await projecao(db, c.espaco), 'saidas')).toBe(300);
+  });
 
-    await db.query('select public.baixar_titulo($1, 300, $2::date, $3)', [t, futuro, c.conta]);
+  // 🔴 ADAPTADO PELA 0069 (item 67): ver o docblock de `baixaFuturaDireta`.
+  await baixaFuturaDireta(db, c, t, 300, futuro);
+
+  await comoUsuario(db, c.dono, async () => {
     const rows = await projecao(db, c.espaco);
     expect(rows[0].saldo_acumulado).toBe('1000.00');   // ainda nao saiu
     expect(somar(rows, 'saidas')).toBe(300);            // pela baixa, e so por ela
@@ -880,12 +938,14 @@ test('12.5 R2: a perna da BAIXA FUTURA nao vaza -- setor A e sem setor ficam for
   const n = await titulo(db, c, { valor: 100, tipo: 'entrada', data: venc, setor: null });
   const b = await titulo(db, c, { valor: 1, tipo: 'entrada', data: venc, setor: c.setorB, autor: c.funcionario });
 
+  //  Baixa INTEGRAL e futura: o saldo zera, a perna (1) nao ve nada, e o
+  // dinheiro so aparece pela perna (3).
+  // 🔴 ADAPTADO PELA 0069 (item 67): ver o docblock de `baixaFuturaDireta`.
+  for (const [id, v] of [[a, 10], [n, 100], [b, 1]] as const) {
+    await baixaFuturaDireta(db, c, id, v, dBaixa);
+  }
+
   await comoUsuario(db, c.dono, async () => {
-    // Baixa INTEGRAL e futura: o saldo zera, a perna (1) nao ve nada, e o
-    // dinheiro so aparece pela perna (3).
-    for (const [id, v] of [[a, 10], [n, 100], [b, 1]] as const) {
-      await db.query('select public.baixar_titulo($1, $2, $3::date, $4)', [id, v, dBaixa, c.conta]);
-    }
     // ANCORA POSITIVA: o dono ve as tres baixas.
     expect(somar(await projecao(db, c.espaco), 'entradas')).toBe(111);
   });

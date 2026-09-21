@@ -37,7 +37,38 @@ async function duasContas(db: PGlite, nome: string): Promise<CenarioDeTransferen
      values ($1, 'Caixa', 'carteira', 1000) returning id`,
     [base.espaco],
   );
+  await fixarPagoEm(db, base.espaco);
   return { espaco: base.espaco, dono: base.dono, origem: base.conta, destino: rows[0].id };
+}
+
+/**
+ * 🔴 ADAPTADO PELA 0069. Os pagamentos deste arquivo usavam a data FIXA
+ * `2026-10-10`, e a 0069 (item 67 da lista do dono) passou a RECUSAR
+ * transferencia com data FUTURA -- guarda que `pagar_fatura_de_cartao` herda por
+ * delegar a `transferir_entre_contas` (0068:1092). Contra o relogio de hoje
+ * aquela data e futura, e os tres testes de pagamento passaram a morrer com "a
+ * transferencia nao pode ter data futura".
+ *
+ * 🔴 O COMPORTAMENTO ANTIGO ERA O ERRADO, e por isso a adaptacao NAO afrouxa
+ * nada: pagar uma fatura com data futura carimba `paga_em` sobre dinheiro que
+ * ainda nao saiu. O que este arquivo mede continua igual -- o par de pernas, o
+ * carimbo, a recusa do segundo pagamento, cartao que nao paga cartao --, so que
+ * numa data que EXISTE.
+ *
+ * 🔴 E ELA VEM DO BANCO, nunca de `new Date()` do Node: a guarda compara com
+ * `hoje_no_espaco`, que e o fuso do CALENDARIO do espaco. Ler o relogio do
+ * processo faria o teste piscar na virada do dia em UTC.
+ *  `hoje_no_espaco` esta REVOGADA de `authenticated` (0064:4912) -- por isso ela
+ * e lida aqui, como superusuario, antes de qualquer `comoUsuario`.
+ */
+let PAGO_EM = `'2026-01-01'`;
+
+async function fixarPagoEm(db: PGlite, espaco: string): Promise<void> {
+  const { rows } = await db.query<{ d: string }>(
+    'select public.hoje_no_espaco($1)::text as d',
+    [espaco],
+  );
+  PAGO_EM = `'${rows[0].d}'`;
 }
 
 const gastoNa = (db: PGlite, c: { espaco: string; dono: string }, conta: string, valor: number, data: string) =>
@@ -776,7 +807,7 @@ test('12.5: pagar a fatura do cartao E uma transferencia, e carimba a fatura', a
     expect(antes[0].total).toBe('300.00');
 
     const { rows: pg } = await db.query<{ r: { transferencia_id: string } }>(
-      `select public.pagar_fatura_de_cartao($1, $2, date '2026-10-10') as r`,
+      `select public.pagar_fatura_de_cartao($1, $2, date ${PAGO_EM}) as r`,
       [f[0].id, c.origem],
     );
     const { rows: depois } = await db.query<{ paga_em: string | null; transferencia_id: string }>(
@@ -827,12 +858,12 @@ test('12.5: a mesma fatura nao e paga DUAS vezes (55000), e a primeira continua 
       [cartao],
     );
     const { rows: pg } = await db.query<{ r: { transferencia_id: string } }>(
-      `select public.pagar_fatura_de_cartao($1, $2, date '2026-10-10') as r`,
+      `select public.pagar_fatura_de_cartao($1, $2, date ${PAGO_EM}) as r`,
       [f[0].id, c.origem],
     );
 
     const erro = await erroDe(() =>
-      db.query(`select public.pagar_fatura_de_cartao($1, $2, date '2026-10-11')`, [
+      db.query(`select public.pagar_fatura_de_cartao($1, $2, date ${PAGO_EM})`, [
         f[0].id,
         c.origem,
       ]),
@@ -880,7 +911,7 @@ test('12.5: a fatura de um cartao nao e paga com OUTRO cartao (22023)', async ()
     );
 
     const erro = await erroDe(() =>
-      db.query(`select public.pagar_fatura_de_cartao($1, $2, date '2026-10-10')`, [
+      db.query(`select public.pagar_fatura_de_cartao($1, $2, date ${PAGO_EM})`, [
         f[0].id,
         b[0].id,
       ]),
@@ -906,7 +937,7 @@ test('12.5: a fatura de um cartao nao e paga com OUTRO cartao (22023)', async ()
     // `v_tipo_origem` NULO, o `if` nao entra, e quem levanta e a guarda de
     // `transferir_entre_contas` -- com a mensagem DELA.
     const semConta = await erroDe(() =>
-      db.query(`select public.pagar_fatura_de_cartao($1, $2, date '2026-10-10')`, [
+      db.query(`select public.pagar_fatura_de_cartao($1, $2, date ${PAGO_EM})`, [
         f[0].id,
         randomUUID(),
       ]),
@@ -916,7 +947,7 @@ test('12.5: a fatura de um cartao nao e paga com OUTRO cartao (22023)', async ()
 
     // ANCORA POSITIVA: a MESMA fatura, paga pela conta de BANCO, passa.
     const { rows: pg } = await db.query<{ r: { transferencia_id: string } }>(
-      `select public.pagar_fatura_de_cartao($1, $2, date '2026-10-10') as r`,
+      `select public.pagar_fatura_de_cartao($1, $2, date ${PAGO_EM}) as r`,
       [f[0].id, c.origem],
     );
     expect(pg[0].r.transferencia_id).toMatch(/^[0-9a-f-]{36}$/);
@@ -932,7 +963,7 @@ test('12.5: pagar fatura inexistente ou sem valor e recusado (22023)', async () 
 
   await comoUsuario(db, c.dono, async () => {
     const nulo = await erroDe(() =>
-      db.query(`select public.pagar_fatura_de_cartao(null::uuid, $1, date '2026-10-10')`, [
+      db.query(`select public.pagar_fatura_de_cartao(null::uuid, $1, date ${PAGO_EM})`, [
         c.origem,
       ]),
     );
@@ -940,7 +971,7 @@ test('12.5: pagar fatura inexistente ou sem valor e recusado (22023)', async () 
     expect(nulo.message).toContain('fatura, conta de origem e data');
 
     const inexistente = await erroDe(() =>
-      db.query(`select public.pagar_fatura_de_cartao($1, $2, date '2026-10-10')`, [
+      db.query(`select public.pagar_fatura_de_cartao($1, $2, date ${PAGO_EM})`, [
         randomUUID(),
         c.origem,
       ]),
@@ -961,7 +992,7 @@ test('12.5: pagar fatura inexistente ou sem valor e recusado (22023)', async () 
     expect(zero[0].total).toBe('0.00');
 
     const semValor = await erroDe(() =>
-      db.query(`select public.pagar_fatura_de_cartao($1, $2, date '2026-10-10')`, [
+      db.query(`select public.pagar_fatura_de_cartao($1, $2, date ${PAGO_EM})`, [
         f[0].id,
         c.origem,
       ]),

@@ -28,6 +28,14 @@ const FORNECEDOR = readFileSync(new URL('../src/types/fornecedor.ts', import.met
 const BARRIL = readFileSync(new URL('../src/types/index.ts', import.meta.url), 'utf8');
 const SQL_0067 = readFileSync(new URL('../../supabase/migrations/0067_contas.sql', import.meta.url), 'utf8');
 const SQL_0068 = readFileSync(new URL('../../supabase/migrations/0068_contas_fase2.sql', import.meta.url), 'utf8');
+/**
+ * 🔴 A VIEW `titulos_em_aberto` E REPUBLICADA, e o teste tem de ler a definicao
+ * QUE VALE. A `0068` a cria; a `0069` (bloco 6) faz `create or replace`
+ * acrescentando `criado_por` no fim (item 72). Lendo so a `0068`, esta paridade
+ * mediria uma definicao MORTA e ficaria VERDE com o tipo divergindo da view --
+ * exatamente o falso verde que ela existe para impedir.
+ */
+const SQL_0069 = readFileSync(new URL('../../supabase/migrations/0069_contas_travas.sql', import.meta.url), 'utf8');
 const SQL_SCHEMA = readFileSync(new URL('../../supabase/schema.sql', import.meta.url), 'utf8');
 const SQL_0031 = readFileSync(
   new URL('../../supabase/migrations/0031_vinculo_e_setor_na_transacao.sql', import.meta.url),
@@ -210,9 +218,14 @@ test('12.3: `Fornecedor` bate em paridade simetrica com fornecedores (0068), com
 
 test('12.1: `TituloEmAberto`/`LinhaTituloEmAberto` sao COPIA da view titulos_em_aberto (0068, bloco 8C), coluna por coluna', () => {
   //  O `select` da view, entre o `create view` e o `from public.transacoes`.
-  const inicio = SQL_0068.indexOf('create view public.titulos_em_aberto');
-  expect(inicio, 'a 0068 cria a view titulos_em_aberto').toBeGreaterThan(-1);
-  const corpo = SQL_0068.slice(inicio, SQL_0068.indexOf('from public.transacoes t;', inicio))
+  //  A DEFINICAO QUE VALE e a da 0069 (`create or replace view`), nao a da
+  // 0068 -- ver o comentario de SQL_0069 no topo.
+  const inicio = SQL_0069.indexOf('create or replace view public.titulos_em_aberto');
+  expect(inicio, 'a 0069 republica a view titulos_em_aberto').toBeGreaterThan(-1);
+  //  ANCORA DA PREMISSA: a 0068 continua sendo quem a CRIA -- se um dia ela
+  // deixar de cria-la, esta leitura tem de ser revista junto.
+  expect(SQL_0068.indexOf('create view public.titulos_em_aberto'), 'a 0068 cria a view').toBeGreaterThan(-1);
+  const corpo = SQL_0069.slice(inicio, SQL_0069.indexOf('from public.transacoes t;', inicio))
     // A view tem linhas de comentario `--` entre as colunas projetadas; sem
     // tira-las, uma delas casaria com a perna `.*\bas\s+(\w+)` do regex abaixo
     // e o projetadas.size passaria de 12 -- falso positivo de coluna que a
@@ -241,7 +254,9 @@ test('12.1: `TituloEmAberto`/`LinhaTituloEmAberto` sao COPIA da view titulos_em_
   // ANCORA POSITIVA: a leitura achou as colunas que definem a view.
   expect(projetadas.has('saldo')).toBe(true);
   expect(projetadas.has('valor')).toBe(true);
-  expect(projetadas.size).toBe(12);
+  //  TREZE desde a 0069: as doze da 0068 mais `criado_por` (item 72).
+  expect(projetadas.has('criado_por')).toBe(true);
+  expect(projetadas.size).toBe(13);
 
   for (const [nomeTipo, sufixoNumerico] of [
     ['TituloEmAberto', false],

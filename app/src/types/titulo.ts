@@ -192,6 +192,8 @@ export interface LinhaTituloEmAberto {
   efetivada: boolean;
   fornecedor_id: UUID | null;
   transferencia_id: UUID | null;
+  /** O autor da linha (`0069`, item 72). Última coluna, como na view. */
+  criado_por: UUID | null;
 }
 
 /**
@@ -232,4 +234,15 @@ export interface TituloEmAberto {
   fornecedor_id: UUID | null;
   /** Preenchido = perna de transferência. A DRE, o fluxo e a apuração recortam. */
   transferencia_id: UUID | null;
+  /**
+   * O autor da linha (`transacoes.criado_por`), projetado pela view desde a
+   * `0069` (bloco 6, item 72 da lista do dono).
+   *
+   * 🔴 É ele que devolve a edição da PRÓPRIA linha a quem só tem
+   * `editar_proprio` sem `editar_alheio`: sem a coluna, o bloco "A pagar e a
+   * receber" da tela de Contas não tinha com o que comparar e fechava a edição
+   * para o autor (fail-closed). Nulo é estado possível — `transacoes.criado_por`
+   * é nulável desde a `0023`.
+   */
+  criado_por: UUID | null;
 }

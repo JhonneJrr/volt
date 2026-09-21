@@ -461,8 +461,24 @@ test('R2: a linha que o banco REAL devolve pela view e pelas agregacoes vira num
 
 test('R4: `baixar_titulo` resolve a data nula com hoje_no_espaco -- a baixa nunca fica sem data', async () => {
   const [real] = reais.get('baixar_titulo') ?? [];
-  // O corpo REAL faz o coalesce que torna `p_data: null` legitimo.
-  expect(real.corpo).toMatch(/coalesce\(p_data,\s*public\.hoje_no_espaco\(v_espaco\)\)/);
+  //  🔴 ADAPTADO PELA 0069 (item 67 da lista do dono). O corpo lia
+  // `coalesce(p_data, public.hoje_no_espaco(v_espaco))` numa linha so; a 0069
+  // guarda esse "hoje" numa VARIAVEL, porque a guarda nova de data futura
+  // compara contra ele -- e duas leituras separadas de uma funcao `stable`
+  // podiam divergir na virada do dia, aceitando como "hoje" uma data que a
+  // outra perna ja consideraria futura.
+  //  O QUE SE PROVA NAO AFROUXOU: virou DUAS pernas onde havia uma -- a leitura
+  // do `hoje_no_espaco` e o `coalesce` sobre ela --, mais a negativa de
+  // `current_date` logo abaixo, que antes nao existia neste teste.
+  expect(real.corpo).toMatch(/v_hoje\s*:=\s*public\.hoje_no_espaco\(v_espaco\)/);
+  expect(real.corpo).toMatch(/coalesce\(p_data,\s*v_hoje\)/);
+
+  //  E NUNCA `current_date` (o fuso da SESSAO). LINHA A LINHA e fora de
+  // comentario: o corpo tem a palavra num comentario, dizendo para nao usa-la.
+  const linhasDeCodigo = real.corpo.split('\n').filter((l) => !/^\s*--/.test(l));
+  expect(linhasDeCodigo.some((l) => l.includes('public.hoje_no_espaco('))).toBe(true); // ancora
+  expect(linhasDeCodigo.some((l) => l.includes('current_date'))).toBe(false);
+
   // E o `p_data` NAO tem default: o servico tem de manda-lo, mesmo nulo.
   expect(real.obrigatorias).toContain('p_data');
 

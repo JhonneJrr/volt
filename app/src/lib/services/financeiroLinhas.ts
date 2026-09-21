@@ -40,9 +40,13 @@ import { ErroDeTitulo, RETORNO_VAZIO } from './titulosErros';
 
 // ── As colunas dos `select` diretos ──────────────────────────────────────────
 
-/** `public.titulos_em_aberto` (0068, bloco 8C) — a view inteira, coluna por coluna. */
+/**
+ * `public.titulos_em_aberto` (0068, bloco 8C) — a view inteira, coluna por coluna.
+ * `criado_por` entrou na `0069` (bloco 6, item 72), no FIM — a ordem aqui
+ * espelha a da view de propósito.
+ */
 export const COLUNAS_TITULO_EM_ABERTO =
-  'id, espaco_id, setor_id, conta_id, tipo, data, descricao, valor, saldo, efetivada, fornecedor_id, transferencia_id' as const;
+  'id, espaco_id, setor_id, conta_id, tipo, data, descricao, valor, saldo, efetivada, fornecedor_id, transferencia_id, criado_por' as const;
 
 /** `public.titulo_baixas` (0067, bloco 1). */
 export const COLUNAS_BAIXA =
@@ -174,6 +178,7 @@ export function mapearTituloEmAberto(linha: LinhaTituloEmAberto): TituloEmAberto
     efetivada: linha.efetivada,
     fornecedor_id: linha.fornecedor_id,
     transferencia_id: linha.transferencia_id,
+    criado_por: linha.criado_por,
   };
 }
 

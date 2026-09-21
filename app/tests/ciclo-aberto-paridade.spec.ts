@@ -41,14 +41,36 @@ test('o ciclo aberto que a tela mostra e o que gerar_fatura_de_cartao grava, e c
   const db = await bancoComMigrationsReais();
   const e = await espacoDeEmpresa(db, 'Acme ciclo');
   let conferidos = 0;
-  for (const [diaFech, diaVenc] of COMBOS) {
+  /**
+   * 🔴 ADAPTADO PELA 0069 -- UM CARTAO NOVO POR CASO, e por COMANDO de geracao.
+   *
+   * Ate a 0068 este laco reusava UM cartao por combo e gerava fatura para
+   * NOVE `hoje` diferentes (de 2026 a 2028) nele, mais a do ultimo ciclo
+   * fechado de cada um -- dezoito faturas de ciclos soltos no mesmo cartao. A
+   * 0069 (item 68) fez `gerar_fatura_de_cartao` RECUSAR ciclo cujo intervalo se
+   * SOBREPOE ao de uma fatura ja emitida do mesmo cartao, espelhando
+   * `faturaSobrepostaAoCiclo` -- inclusive a perna CONSERVADORA `alcanca`, que
+   * barra gerar um ciclo ANTERIOR quando ja existe fatura do seguinte.
+   *
+   * 🔴 O QUE ESTE TESTE MEDE NAO MUDOU: a paridade entre a conta de ciclo da
+   * TELA e a do BANCO, caso a caso. O acumulo de faturas era ARTEFATO DA
+   * FIXTURE, nunca parte da regra -- nenhum cartao de verdade tem fatura de
+   * 2026, 2027 e 2028 abertas ao mesmo tempo. Cartao novo por comando devolve a
+   * cada caso o banco limpo que ele sempre presumiu, e a guarda nova da 0069
+   * continua provada, do lado positivo, em `migration-0069-fatura-cartao`.
+   */
+  const novoCartao = async (rotulo: string, diaFech: number, diaVenc: number) => {
     const { rows } = await db.query<{ id: string }>(
       `insert into public.contas (espaco_id, nome, tipo, dia_fechamento, dia_vencimento)
        values ($1, $2, 'cartao', $3, $4) returning id`,
-      [e.espaco, `Cartao ${diaFech}/${diaVenc}`, diaFech, diaVenc],
+      [e.espaco, `Cartao ${rotulo}`, diaFech, diaVenc],
     );
-    const cartao = rows[0].id;
+    return rows[0].id;
+  };
+
+  for (const [diaFech, diaVenc] of COMBOS) {
     for (const hoje of HOJES) {
+      const cartao = await novoCartao(`${diaFech}/${diaVenc} ${hoje}`, diaFech, diaVenc);
       const fechamento = escolherFechamento(
         hoje,
         await ciclo(db, diaFech, hoje),
@@ -90,10 +112,15 @@ test('o ciclo aberto que a tela mostra e o que gerar_fatura_de_cartao grava, e c
       );
       expect(ultimo, `${caso}: ultimo fechado`).toBe(ant[0].d);
       expect(ultimo < hoje, `${caso}: ultimo fechado e antes de hoje`).toBe(true);
+      //  CARTAO NOVO TAMBEM AQUI: gerar o ciclo ANTERIOR no cartao que ja tem a
+      // fatura do ciclo aberto e exatamente o caso que a perna `alcanca` da
+      // 0069 barra -- e o que se quer medir nesta linha e a conta do ultimo
+      // ciclo fechado, nao a guarda de sobreposicao.
+      const cartaoDoUltimo = await novoCartao(`${diaFech}/${diaVenc} ${hoje} U`, diaFech, diaVenc);
       const gravadaDoUltimo = await comoUsuario(db, e.dono, async () => {
         const { rows: f } = await db.query<{ id: string }>(
           'select public.gerar_fatura_de_cartao($1, $2::date) as id',
-          [cartao, ultimo],
+          [cartaoDoUltimo, ultimo],
         );
         const { rows: r } = await db.query<{ fechamento: string }>(
           'select fechamento::text as fechamento from public.fatura_de_cartao where id = $1',

@@ -364,18 +364,34 @@ test('12.5: gerar de novo ATUALIZA a mesma fatura, e a fatura ja PAGA nao e rees
   );
   expect(quantas[0].n).toBe(1);
 
-  // 🔴 FATURA PAGA E FOTOGRAFIA: o `where f.paga_em is null` do `do update` faz o
-  // `on conflict` casar ZERO linhas, e e o ramo de recuperacao que devolve o id.
-  // O carimbo vai como SUPERUSUARIO de proposito -- `pagar_fatura_de_cartao` e
-  // da T10, e a tabela e SELADA para `authenticated`.
+  // 🔴 FATURA PAGA E FOTOGRAFIA. O carimbo vai como SUPERUSUARIO de proposito --
+  // a tabela e SELADA para `authenticated`.
   await db.query(
     `update public.fatura_de_cartao set paga_em = now() where id = $1`,
     [primeira],
   );
   await gasto(7, '2026-09-10');
-  const terceira = await gerar();
-  expect(terceira).toBe(primeira); // o id ainda volta -- nao e NULL
-  expect(await totalDe(primeira)).toBe('140.00'); // e o total NAO mudou
+
+  // 🔴 ADAPTADO PELA 0069 (item 68 da lista do dono). ATE A 0068 esta chamada
+  // DEVOLVIA O ID da fatura paga -- o `do update ... where f.paga_em is null`
+  // casava ZERO linhas e o ramo de recuperacao recuperava o id. Do lado de fora
+  // isso era INDISTINGUIVEL de "gerei e atualizei": quem chamasse a RPC depois
+  // de pagar recebia sucesso e uma fatura que nao mudou.
+  //  O COMPORTAMENTO ANTIGO ERA O ERRADO, e a 0069 o troca por uma recusa de
+  // dominio. A assercao NAO afrouxou: ela ficou MAIS forte -- antes provava so
+  // que o total nao mudava, agora prova tambem que o chamador FICA SABENDO.
+  const erro = await erroDe(() => gerar());
+  expect(erro.code).toBe('55000');
+  expect(erro.message).toContain('ja foi paga');
+
+  // ANCORA POSITIVA, A MESMA DE ANTES: a fatura NAO foi reescrita -- o total
+  // continua o de quando foi paga, e continua existindo UMA fatura do ciclo.
+  expect(await totalDe(primeira)).toBe('140.00');
+  const { rows: aindaUma } = await db.query<{ n: number }>(
+    'select count(*)::int as n from public.fatura_de_cartao where conta_id = $1',
+    [c.cartao],
+  );
+  expect(aindaUma[0].n).toBe(1);
   await db.close();
 });
 
