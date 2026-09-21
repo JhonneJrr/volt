@@ -179,6 +179,15 @@ export const dia = (db: PGlite, n: number) => dataSql(db, `current_date + interv
 
 // ── as fabricas de contrato (os casos 2 a 9 da T4 partem daqui) ─────────────
 
+//  O INICIO PADRAO DO CONTRATO: 30 dias atras, MAS NUNCA DEPOIS DO ULTIMO DIA DO
+// MES PASSADO. A primeira competencia do plano e o mes passado, e
+// `gerar_plano_de_cobranca` recusa competencia anterior ao mes do inicio -- com
+// `current_date - 30` puro, no dia 31 de um mes de 31 dias o inicio cai no dia 1
+// do mes CORRENTE e a fabrica inteira quebra (medido com o relogio deslocado para
+// 31/10 e 31/12). O `least` e a IDENTIDADE em todo dia em que 30 dias atras ja
+// cai no mes passado, entao nenhuma outra data do spec muda.
+export const INICIO_PADRAO = `least(current_date - 30, date_trunc('month', current_date)::date - 1)`;
+
 type OpcoesContrato = {
   valor?: number;
   cliente?: string;
@@ -187,7 +196,7 @@ type OpcoesContrato = {
   ator?: string;
   /** `mensal` (padrao) | `trimestral` | `semestral` | `anual`. */
   periodicidade?: string;
-  /** Expressao SQL do `data_inicio`. Padrao: `current_date - interval '30 days'`. */
+  /** Expressao SQL do `data_inicio`. Padrao: `INICIO_PADRAO` (30 dias atras, sem passar do mes passado). */
   inicioExpr?: string;
   /** Expressao SQL do `vigente_desde`. Padrao: a mesma do inicio. */
   vigenteExpr?: string;
@@ -197,7 +206,7 @@ type OpcoesContrato = {
 
 async function novoRascunho(db: PGlite, c: Cenario, o: OpcoesContrato = {}): Promise<string> {
   const ator = o.ator ?? c.gestor;
-  const inicio = o.inicioExpr ?? `current_date - interval '30 days'`;
+  const inicio = o.inicioExpr ?? INICIO_PADRAO;
   return comoUsuario(db, ator, async () => {
     const { rows } = await db.query<{ id: string }>(
       `insert into public.contratos
@@ -251,7 +260,7 @@ export async function contratoVigenteComPlano(
   await comoUsuario(db, ator, () =>
     db.query(`select public.analisar_contrato($1, true, $2)`, [id, 'aprovado pela diretoria']),
   );
-  await vigorar(db, id, o.vigenteExpr ?? o.inicioExpr ?? `current_date - interval '30 days'`);
+  await vigorar(db, id, o.vigenteExpr ?? o.inicioExpr ?? INICIO_PADRAO);
   const competencia = o.primeiraCompetencia ?? (await mes(db, -1));
   await comoUsuario(db, ator, () =>
     db.query(`select public.gerar_plano_de_cobranca($1, $2::date)`, [id, competencia]),
@@ -1002,11 +1011,27 @@ test('caso 3: a alcada e o estado — o verbo separado, a alcada multi-setor com
   const e2 = await erroDe(() => emitir(db, c, c.gestor, { cobrancas: [cbAprovado[1].id] }));
   expect(e2.code).toBe('42501');
 
+  //  O CONTRATO FUTURO NAO PODE DEPENDER DO DIA EM QUE O TESTE RODA. A versao
+  // antiga fazia `vigente_desde = current_date + 10 dias` e emitia a cobranca do
+  // MES CORRENTE (`cbFuturo[1]`): de dia 21 em diante (mes de 30 dias) essa data
+  // cai no mes SEGUINTE, o `dias` do pro rata da cobranca vira zero e a guarda
+  // 10 (`c_competencia_fora`, 22023) dispara na montagem ANTES da guarda 5 --
+  // que e a que este caso quer medir. Medido com o relogio deslocado: 01/09 e
+  // 01/10 passavam; 21/09 e 30/09 davam 22023.
+  //  A FIXACAO: `vigente_desde` e o dia 1 do PROXIMO mes (futuro em qualquer dia
+  // do mes, inclusive no ultimo) e a cobranca emitida e a DESSE mes
+  // (`cbFuturo[2]`, competencia = o mesmo dia 1). O periodo inteiro esta dentro
+  // da vigencia, `dias > 0` em qualquer data, e so a guarda 5 pode recusar.
   const futuro = await contratoVigenteComPlano(db, c);
   const cbFuturo = await cobrancas(db, futuro);
-  await forcarContrato(db, futuro, `vigente_desde = current_date + interval '10 days'`);
-  const e3 = await erroDe(() => emitir(db, c, c.gestor, { cobrancas: [cbFuturo[1].id] }));
+  const proximoMes = await mes(db, 1);
+  expect(cbFuturo[2].competencia).toBe(proximoMes);
+  await forcarContrato(db, futuro, `vigente_desde = '${proximoMes}'::date`);
+  const e3 = await erroDe(() => emitir(db, c, c.gestor, { cobrancas: [cbFuturo[2].id] }));
   expect(e3.code).toBe('42501');
+  //  A ANCORA DE MENSAGEM: 42501 tambem e o codigo da alcada (guarda 4). Esta e a
+  // frase da guarda 5 -- prova que a recusa foi a do ESTADO do contrato.
+  expect(e3.message).toContain('não está em curso nem encerrado');
 
   const cancelado = await contratoVigenteComPlano(db, c);
   const cbCancelado = await cobrancas(db, cancelado);
