@@ -4,46 +4,47 @@
 
 ## ✅ FASE CONTAS (setor 12) — FECHADA, APLICADA E PUBLICADA (18–21/09)
 
-Migrations – **em produção** ( aplicada 21/09: as travas de dinheiro que só
-existiam no app foram para o banco).  @  (docs) sobre .
+Migrations `0066`–`0069` **em produção** (`0069` aplicada 21/09: as travas de dinheiro que só
+existiam no app foram para o banco). `origin/master` @ `e954eb3` (docs) sobre `fcdb130`.
 Revisão final do branch + segunda opinião do Codex feitas. O que sobra é decisão de
-produto do dono, tudo em  (itens 69, 70, 71, 73, 75–78).
+produto do dono, tudo em `docs/PENDENTE-DO-DONO.md` (itens 69, 70, 71, 73, 75–78).
 
 ## 🟡 RECOLHER/EXPANDIR BLOCOS DA EMPRESA — FASE 1 PRONTA LOCAL, NÃO PUBLICADA
 
 O dono pediu (21/09): blocos que recolhem para ganhar espaço, só no lado Empresa,
 lembrando o estado por tela e bloco. Aprovou o desenho e disse **"considere tudo aceito,
-apenas sem dar merge"**. Spec: .
-Plano (7 tarefas): .
+apenas sem dar merge"**. Spec: `docs/superpowers/specs/2026-09-21-recolher-expandir-design.md`.
+Plano (7 tarefas): `docs/superpowers/plans/2026-09-21-recolher-expandir-fase1.md`.
 
-**Estado:** 21 commits locais em , ... As 7 tarefas
-executadas e revisadas; portão completo VERDE em  (unit 1543, visual 220, visual-empresa
-702, zero falha). Depois disso, revisão externa do **Codex** sobre  achou **3 críticos**
-(resumo divergindo do corpo aberto em erro/severidade; semana zerada chamada de "positiva"),
-todos confirmados no código e consertados em , , , mais um 4º da
-mesma família em .
+**Estado:** 21 commits locais em `worktree-contas`, `ab49eeb`..`97ef69c` (mais este commit de
+documentação). As 7 tarefas executadas e revisadas; portão completo VERDE em `de108e4` (unit 1543,
+visual 220, visual-empresa 702, zero falha). Depois disso, revisão externa do **Codex** sobre
+`app/src` achou **3 críticos** (resumo divergindo do corpo aberto em erro/severidade ARIA; semana
+com saldo exatamente zero chamada de "positiva"), todos confirmados no código e consertados em
+`f07711a`, `8f007f3`, `340868d`, mais um 4º da mesma família em `97ef69c`.
 
 🔴 **SEM PUSH, SEM MERGE** — ordem do dono. 🔴 Nenhuma migration tocada nesta frente.
 
 **Para retomar, nesta ordem:**
 1. Ler a saída da re-revisão do Codex sobre os 4 consertos, que ficou rodando em background:
-    (log ao lado, ). Conferir
-   cada achado NO CÓDIGO antes de agir (todo achado dele é hipótese).
-2. Se "achado nenhum" ou só menores: rodar o portão completo no HEAD  com o executor
-   retomável  (ou reconstruí-lo: lista de
-   arquivos por , browser 1 arquivo por fatia com , nunca
-   dois Playwright ao mesmo tempo). Se crítico real: uma rodada de conserto em Sonnet e re-revisão.
-3. Portão verde → perguntar ao dono se publica (push do  para ).
-4. **Dívida 258 é decisão dele:** a tela tem SETE seções recolhíveis, não seis (   empilha  e ) — confirmar ou mandar fundir.
+   `~/.claude/scripts/saidas/codex-recolher-fix-rereview.md` (log ao lado, `.log`). Conferir cada
+   achado NO CÓDIGO antes de agir — todo achado dele é hipótese, não veredito.
+2. Se "achado nenhum" ou só menores: rodar o portão completo no HEAD com o executor retomável
+   `scratchpad/portao/portao.mjs` (lista de arquivos por `playwright test --list`, browser um
+   arquivo por fatia com `--workers=1`, nunca dois Playwright ao mesmo tempo). Se crítico real:
+   uma rodada de conserto em Sonnet e re-revisão.
+3. Portão verde → perguntar ao dono se publica (push do `worktree-contas` para `master`).
+4. **Dívida 258 é decisão dele:** a tela tem SETE seções recolhíveis, não seis (`#bloco-contas`
+   empilha `CadastroDeContas` e `CartaoDeCredito`) — confirmar ou mandar fundir.
 5. Fase 2 (Painel, DRE, Lançamentos, Faturamento, Fiscal, Hierarquia…) ainda SEM plano (dívida 260).
 
 **Ledger completo (todos os rulings, achados e verdes falsos):**
- (git-ignored; confie nele e no ).
+`.superpowers/sdd/2026-09-16-contas-fase1/progress.md` (git-ignored; confie nele e no `git log`).
 
 **Modelos:** política normal restaurada em 22/09 (opus para spec/plano/revisão final, sonnet
 para mecânico). Fable liberado como orquestrador — **Fable só orquestra**, execução/teste/portão
 em Agent sonnet/opus, nunca fork. Codex/Gemini seguem como revisores de segunda opinião
-(molde do Codex por fase: ).
+(molde do Codex por fase: `~/.claude/scripts/moldes/codex-revisao-branch-recolher.txt`).
 
 ---
 
