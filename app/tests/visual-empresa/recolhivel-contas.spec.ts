@@ -623,19 +623,57 @@ test('12.4: extrato que parou no limite de 1.000 linhas -- o resumo recolhido di
   await expect(resumo).not.toContainText('1.000 movimentos');
 });
 
-test('12.4: cadastro sem nenhuma conta -- o corpo diz "nao consegui carregar" e o resumo NAO diz "0 contas ativas"', async ({ page }) => {
+// 🔴 Rodada de conserto (achado de revisao): lista vazia SEM erro real e um
+// estado NEUTRO, nao um erro. Antes desta correcao, `CadastroDeContas.tsx`
+// mandava `erro: true` para os dois casos (vazio e falha de rede) e o resumo
+// recolhido virava `role="alert"` / "nao consegui apurar agora" mesmo quando o
+// corpo aberto mostrava a MESMA frase em tom neutro, sem papel nenhum -- o
+// resumo escalava a severidade alem do que a tela aberta comunicava.
+test('12.4: cadastro sem nenhuma conta e SEM erro -- o resumo mostra a MESMA frase do corpo, em tom NEUTRO, sem role="alert"', async ({ page }) => {
   await montar(page, { contas: [] });
   await page.goto('/empresa/contas');
-  //  ANCORA POSITIVA: o corpo aberto do cadastro diz que nao conseguiu carregar.
-  await expect(
-    page.locator('[data-bloco="contas"]').getByText('Não consegui carregar suas contas agora. Recarregue a página.'),
-  ).toBeVisible();
+  const FRASE = 'Não consegui carregar suas contas agora. Recarregue a página.';
+  //  ANCORA POSITIVA: o corpo aberto do cadastro mostra a frase, SEM role="alert"
+  //  (e' o padrao ja existente: nenhum `role` no `<p>` do corpo para esse caso).
+  const corpo = page.locator('[data-bloco="contas"]').getByText(FRASE);
+  await expect(corpo).toBeVisible();
+  await expect(page.locator('[data-bloco="contas"]').getByRole('alert')).toHaveCount(0);
+
+  await page.locator('[data-recolher="contas"]').focus();
+  await page.keyboard.press('Enter');
+  const resumo = page.locator('[data-resumo="contas"]');
+  //  O resumo recolhido diz a MESMA frase do corpo, no MESMO tom -- nunca "0
+  //  contas ativas" (inventaria numero) e nunca "nao consegui apurar agora"
+  //  (a frase de ERRO DE REDE de verdade, reservada para `erro: true`).
+  await expect(resumo).toHaveText(FRASE);
+  await expect(resumo).not.toContainText('0 contas');
+  await expect(resumo).not.toHaveText('não consegui apurar agora');
+  //  E, por PAPEL: nenhum `role="alert"` no bloco inteiro -- nem no corpo
+  //  (ja provado acima), nem no resumo recolhido.
+  await expect(page.locator('[data-bloco="contas"]').getByRole('alert')).toHaveCount(0);
+});
+
+//  A SONDA do achado: erro de rede de VERDADE (a consulta `contas` falhando)
+//  continua indo para `role="alert"` -- e' a mesma cobertura de
+//  `DEPENDENCIAS` (bloco 'contas', consulta 'contas') logo acima, repetida
+//  aqui como contraste direto com o teste de cima, lado a lado com a lista
+//  VAZIA sem erro. Reverter o codigo para `erro: erro || lista vazia` faria o
+//  teste ACIMA (vazio, sem erro) ficar vermelho: o resumo voltaria a dizer
+//  "nao consegui apurar agora" com `role="alert"`, que e exatamente a
+//  asercao que este teste (erro de verdade) tambem faz -- so que para o caso
+//  errado.
+test('12.4: cadastro com ERRO DE REDE de verdade -- esse sim continua role="alert" e "nao consegui apurar agora"', async ({ page }) => {
+  await montar(page, { contas: [] });
+  await page.route('**/rest/v1/contas?*', (r) =>
+    r.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"falhou"}' }),
+  );
+  await page.goto('/empresa/contas');
 
   await page.locator('[data-recolher="contas"]').focus();
   await page.keyboard.press('Enter');
   const resumo = page.locator('[data-resumo="contas"]');
   await expect(resumo).toHaveText('não consegui apurar agora');
-  await expect(resumo).not.toContainText('0 contas');
+  await expect(page.locator('[data-bloco="contas"]').getByRole('alert')).toHaveText('não consegui apurar agora');
 });
 
 // ── Rodada de conserto: o Tab, o fuso que falha e os estados da conciliacao ──

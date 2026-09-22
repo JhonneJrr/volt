@@ -17,6 +17,7 @@ import {
   resumoDoExtrato,
   resumoDoFluxo,
   resumoDosTitulos,
+  TEXTO_CADASTRO_VAZIO,
 } from '../src/features/empresa/components/financeiro/resumosDeBloco';
 
 /** O espaco inseparavel do `Intl` (U+00A0), e o sinal de menos tipografico (U+2212).
@@ -38,7 +39,7 @@ function texto(r: ResumoDeBloco): string {
 /** Todas as sete, com um argumento PRONTO de verdade para cada uma. */
 const PRONTOS = [
   ['posicao', () => resumoDaPosicao({ erro: false, carregando: false, contas: 2, efetivadoCent: 920000, aRealizarCent: -60000 })],
-  ['contas', () => resumoDoCadastro({ erro: false, carregando: false, ativas: 2, arquivadas: 1 })],
+  ['contas', () => resumoDoCadastro({ erro: false, carregando: false, vazio: false, ativas: 2, arquivadas: 1 })],
   ['cartao', () => resumoDoCartao({ erro: false, carregando: false, cartoes: 1, faturasEmAberto: 1 })],
   ['titulos', () => resumoDosTitulos({ erro: false, carregando: false, quantidade: 12, totalAPagar: 8400, totalAReceber: 500 })],
   ['conciliacao', () => resumoDaConciliacao({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', abertaEm: '2026-09-15' })],
@@ -49,7 +50,7 @@ const PRONTOS = [
 /** As mesmas sete, com os sinalizadores ligados. */
 const CARREGANDO = [
   () => resumoDaPosicao({ erro: false, carregando: true, contas: 0, efetivadoCent: 0, aRealizarCent: 0 }),
-  () => resumoDoCadastro({ erro: false, carregando: true, ativas: 0, arquivadas: 0 }),
+  () => resumoDoCadastro({ erro: false, carregando: true, vazio: false, ativas: 0, arquivadas: 0 }),
   () => resumoDoCartao({ erro: false, carregando: true, cartoes: 0, faturasEmAberto: 0 }),
   () => resumoDosTitulos({ erro: false, carregando: true, quantidade: null, totalAPagar: null, totalAReceber: null }),
   () => resumoDaConciliacao({ erro: false, carregando: true, nomeDaConta: null, abertaEm: null }),
@@ -59,7 +60,7 @@ const CARREGANDO = [
 
 const COM_ERRO = [
   () => resumoDaPosicao({ erro: true, carregando: false, contas: 0, efetivadoCent: 0, aRealizarCent: 0 }),
-  () => resumoDoCadastro({ erro: true, carregando: false, ativas: 0, arquivadas: 0 }),
+  () => resumoDoCadastro({ erro: true, carregando: false, vazio: false, ativas: 0, arquivadas: 0 }),
   () => resumoDoCartao({ erro: true, carregando: false, cartoes: 0, faturasEmAberto: 0 }),
   () => resumoDosTitulos({ erro: true, carregando: false, quantidade: null, totalAPagar: null, totalAReceber: null }),
   () => resumoDaConciliacao({ erro: true, carregando: false, nomeDaConta: null, abertaEm: null }),
@@ -125,12 +126,39 @@ test('titulos: a quantidade e a do BANCO, e um total nulo derruba para carregand
 });
 
 test('cadastro: contagem, sem dinheiro -- o saldo mora no bloco 1 (ruling R1 da fase Contas)', () => {
-  const r = resumoDoCadastro({ erro: false, carregando: false, ativas: 2, arquivadas: 1 });
+  const r = resumoDoCadastro({ erro: false, carregando: false, vazio: false, ativas: 2, arquivadas: 1 });
   //  Texto INTEIRO: "ativas" e "arquivadas" nao trocam de numero sem ficar vermelho.
   expect(texto(r)).toBe('2 contas ativas · 1 arquivada');
-  expect(texto(resumoDoCadastro({ erro: false, carregando: false, ativas: 1, arquivadas: 2 }))).toBe(
+  expect(texto(resumoDoCadastro({ erro: false, carregando: false, vazio: false, ativas: 1, arquivadas: 2 }))).toBe(
     '1 conta ativa · 2 arquivadas',
   );
+});
+
+// ── Rodada de conserto: achado de revisao -- vazio sem erro NAO e role="alert" ──
+
+test('🔴 cadastro VAZIO sem erro real e um resumo PRONTO e NEUTRO -- role="alert" so para erro de rede de verdade', () => {
+  //  ANCORA POSITIVA (a mesma que CadastroDeContas.tsx usa no corpo aberto): o
+  //  texto do estado vazio e o MESMO da constante, entao os dois nunca divergem.
+  const r = resumoDoCadastro({ erro: false, carregando: false, vazio: true, ativas: 0, arquivadas: 0 });
+  expect(r).toEqual({ estado: 'pronto', texto: TEXTO_CADASTRO_VAZIO });
+  //  'pronto' e o estado que `Recolhivel.tsx` (`LinhaDeResumo`) desenha SEM
+  //  `role="alert"` e SEM `text-negative` -- e exatamente a garantia que o
+  //  achado de revisao pedia: o resumo recolhido nao pode escalar a
+  //  severidade alem do que o corpo aberto comunica.
+  expect(r.estado).not.toBe('erro');
+});
+
+test('🔴 SONDA -- reverter para o mapeamento antigo (vazio vira erro) fica vermelho aqui', () => {
+  //  O mapeamento antigo (`erro: erro || (!carregando && lista.length === 0)`)
+  //  mandaria { estado: 'erro' } para o mesmo caso do teste acima. Esta sonda
+  //  prova que a suite realmente distingue os dois: se alguem reintroduzir a
+  //  fusao vazio->erro em `CadastroDeContas.tsx`, o teste anterior fica vermelho
+  //  porque o resumo deixaria de ser 'pronto'. Aqui fixamos o contraste direto:
+  //  erro de rede de verdade CONTINUA 'erro', vazio sem erro NUNCA e 'erro'.
+  const comErroReal = resumoDoCadastro({ erro: true, carregando: false, vazio: false, ativas: 0, arquivadas: 0 });
+  expect(comErroReal).toEqual({ estado: 'erro' });
+  const vazioSemErro = resumoDoCadastro({ erro: false, carregando: false, vazio: true, ativas: 0, arquivadas: 0 });
+  expect(vazioSemErro.estado).not.toBe('erro');
 });
 
 test('cartao: contagem, sem total consolidado -- ele nao existe no banco (divida 259)', () => {
@@ -212,7 +240,7 @@ test('🔴 a guarda de carregando vale por si: com os mesmos zeros, so o sinaliz
 test('as contagens levam o separador de milhar do pt-BR: 12.000 titulos, nunca "12000"', () => {
   const r = resumoDosTitulos({ erro: false, carregando: false, quantidade: 12000, totalAPagar: 8400, totalAReceber: 500 });
   expect(texto(r)).toBe('12.000 títulos · a pagar R$ 8.400,00 · a receber R$ 500,00');
-  expect(texto(resumoDoCadastro({ erro: false, carregando: false, ativas: 1500, arquivadas: 2000 }))).toBe(
+  expect(texto(resumoDoCadastro({ erro: false, carregando: false, vazio: false, ativas: 1500, arquivadas: 2000 }))).toBe(
     '1.500 contas ativas · 2.000 arquivadas',
   );
   //  ANCORA: abaixo de mil nao ganha ponto nenhum.

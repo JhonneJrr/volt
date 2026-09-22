@@ -5,7 +5,7 @@ import { formatBRL } from '../../../../lib/format';
 import type { Conta } from '../../../../types';
 import { TELA_CONTAS } from '../../blocosDeContas';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
-import { resumoDoCadastro } from './resumosDeBloco';
+import { resumoDoCadastro, TEXTO_CADASTRO_VAZIO } from './resumosDeBloco';
 
 const ICONE_PADRAO: Record<Conta['tipo'], string> = {
   carteira: 'wallet',
@@ -41,7 +41,9 @@ const NOME_DO_TIPO: Record<Conta['tipo'], string> = {
  *
  * Estados honestos: carregando é esqueleto; erro e lista vazia dizem "não
  * consegui carregar" — toda empresa nasce com a conta "Caixa" do seed, então
- * vazio aqui nunca é "você não tem contas".
+ * vazio aqui nunca é "você não tem contas". Erro de rede de verdade é
+ * `role="alert"`; lista vazia sem erro é tom NEUTRO, no corpo E no resumo
+ * recolhido (achado de revisão — o resumo não escala a severidade sozinho).
  */
 export function CadastroDeContas({
   contas,
@@ -64,12 +66,18 @@ export function CadastroDeContas({
 }) {
   //  O resumo sai da MESMA lista que o bloco desenha aberto: só contagem, sem
   //  dinheiro (o saldo mora no bloco 1). Erro e carregando nunca viram "0 contas".
-  //  🔴 Lista VAZIA sem erro também é falha aqui: toda empresa nasce com a conta
-  //  "Caixa" do seed, e o corpo aberto diz "Não consegui carregar suas contas" —
-  //  o resumo não pode dizer "0 contas ativas · 0 arquivadas" para o mesmo estado.
+  //  🔴 Lista VAZIA sem erro real é NEUTRA, não erro: toda empresa nasce com a
+  //  conta "Caixa" do seed, e o corpo aberto diz `TEXTO_CADASTRO_VAZIO` em tom
+  //  neutro (`text-text-secondary`, sem `role`). Mandar `erro: true` para esse
+  //  caso escalava a severidade do resumo recolhido (`role="alert"`,
+  //  `text-negative`) além do que a tela aberta comunica — achado de revisão.
+  //  `vazio` é o sinalizador distinto que resolve isso: mesma frase, mesmo tom,
+  //  nos dois lugares (`resumoDoCadastro`, `resumosDeBloco.ts`).
+  const vazio = !erro && !carregando && (contas?.length ?? 0) === 0;
   const resumo = resumoDoCadastro({
-    erro: erro || (!carregando && (contas?.length ?? 0) === 0),
+    erro,
     carregando,
+    vazio,
     ativas: (contas ?? []).filter((c) => !c.arquivada).length,
     arquivadas: (contas ?? []).filter((c) => c.arquivada).length,
   });
@@ -109,7 +117,7 @@ export function CadastroDeContas({
           </div>
         ) : (contas?.length ?? 0) === 0 ? (
           <GlassCard padding="sm">
-            <p className="text-sm text-text-secondary">Não consegui carregar suas contas agora. Recarregue a página.</p>
+            <p className="text-sm text-text-secondary">{TEXTO_CADASTRO_VAZIO}</p>
           </GlassCard>
         ) : (
           <ul aria-label="Contas cadastradas" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">

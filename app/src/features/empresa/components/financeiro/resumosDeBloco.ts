@@ -104,15 +104,32 @@ export function resumoDaPosicao(e: {
   return pronto(`Consolidado ${reais(e.efetivadoCent / 100)}${SEPARADOR}a realizar ${reais(e.aRealizarCent / 100)}`);
 }
 
-/** Bloco 2 — contagem, sem dinheiro: o saldo mora no bloco 1 (ruling R1 da fase Contas). */
+/** A MESMA frase do corpo aberto de `CadastroDeContas` para a lista vazia SEM
+ *  erro real (`CadastroDeContas.tsx`) -- uma constante e não dois literais, para
+ *  o resumo recolhido e o corpo aberto nunca divergirem em texto. */
+export const TEXTO_CADASTRO_VAZIO = 'Não consegui carregar suas contas agora. Recarregue a página.';
+
+/**
+ * Bloco 2 — contagem, sem dinheiro: o saldo mora no bloco 1 (ruling R1 da fase Contas).
+ *
+ * 🔴 `vazio` é DISTINTO de `erro`. Lista vazia sem falha de rede é um estado
+ * NEUTRO — mesma frase e mesmo tom do corpo aberto, resumo `pronto` (sem
+ * `role="alert"`). Erro de rede de verdade continua pela guarda `erro`, que
+ * `LinhaDeResumo` (`Recolhivel.tsx`) desenha com `role="alert"`. Antes desta
+ * correção, `CadastroDeContas` mandava `erro: true` para os dois casos: o
+ * resumo recolhido escalava a severidade além do que o corpo aberto comunicava
+ * (achado de revisão).
+ */
 export function resumoDoCadastro(e: {
   erro: boolean;
   carregando: boolean;
+  vazio: boolean;
   ativas: number;
   arquivadas: number;
 }): ResumoDeBloco {
   const g = guardas(e);
   if (g) return g;
+  if (e.vazio) return pronto(TEXTO_CADASTRO_VAZIO);
   return pronto(
     `${contagem(e.ativas, 'conta ativa', 'contas ativas')}${SEPARADOR}${contagem(e.arquivadas, 'arquivada', 'arquivadas')}`,
   );
