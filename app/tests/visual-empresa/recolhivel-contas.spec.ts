@@ -480,7 +480,7 @@ test('12.1: a contagem de titulos do resumo e a do BANCO, nao a das linhas da vi
   await page.locator('[data-recolher="titulos"]').focus();
   await page.keyboard.press('Enter');
   const resumo = page.locator('[data-resumo="titulos"]');
-  await expect(resumo).toContainText('1500 títulos');
+  await expect(resumo).toContainText('1.500 títulos');
   await expect(resumo).toContainText('a pagar R$ 48.000,00');
   await expect(resumo).toContainText('a receber R$ 9.000,00');
 });

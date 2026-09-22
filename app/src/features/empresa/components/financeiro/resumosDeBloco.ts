@@ -51,10 +51,17 @@ function reais(valor: number): string {
   return formatBRL(valor).replace('-', MENOS);
 }
 
-/** `1 conta` / `2 contas`. */
+/** Inteiro com o separador de milhar do pt-BR: `12.000`, nunca `12000`. */
+const INTEIRO = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+
+/** `1 conta` / `2 contas` / `12.000 títulos`. */
 function contagem(n: number, singular: string, plural: string): string {
-  return `${n} ${n === 1 ? singular : plural}`;
+  return `${INTEIRO.format(n)} ${n === 1 ? singular : plural}`;
 }
+
+/** O teto de linhas que o PostgREST devolve por consulta (`max_rows`). É o
+ *  mesmo número do aviso "parou no limite" que o extrato desenha aberto. */
+const TETO_DE_LINHAS = 1000;
 
 /**
  * `2026-09-15` → `15/09`, por fatiamento do TEXTO. Nunca `new Date(...)`:
@@ -122,7 +129,7 @@ export function resumoDoCartao(e: {
   if (g) return g;
   if (e.cartoes === 0) return pronto('nenhum cartão cadastrado');
   return pronto(
-    `${contagem(e.cartoes, 'cartão', 'cartões')}${SEPARADOR}${e.faturasEmAberto} com fatura em aberto`,
+    `${contagem(e.cartoes, 'cartão', 'cartões')}${SEPARADOR}${INTEIRO.format(e.faturasEmAberto)} com fatura em aberto`,
   );
 }
 
@@ -172,6 +179,13 @@ export function resumoDaConciliacao(e: {
  * Bloco 6 — `Conta X · N movimentos · saldo final R$ Y`. Saldo final `null` é
  * "ainda não chegou" — nunca vira zero. Mesma leitura de `nomeDaConta === null`
  * que a conciliação.
+ *
+ * 🔴 `parouNoLimite`: alguma das duas fontes do extrato (as baixas e os
+ * lançamentos diretos) devolveu o teto de 1.000 linhas do PostgREST. Aí
+ * `movimentos` é uma AMOSTRA, e o resumo NÃO afirma número nenhum: o corpo
+ * aberto avisa "parou no limite" pela mesma condição, e o resumo diz a mesma
+ * coisa em vez de "1000 movimentos" calado. O saldo final segue sendo o do
+ * banco, que não depende do teto.
  */
 export function resumoDoExtrato(e: {
   erro: boolean;
@@ -179,11 +193,17 @@ export function resumoDoExtrato(e: {
   nomeDaConta: string | null;
   movimentos: number;
   saldoFinal: number | null;
+  parouNoLimite: boolean;
 }): ResumoDeBloco {
   const g = guardas(e);
   if (g) return g;
   if (e.nomeDaConta === null) return pronto('nenhuma conta ativa para mostrar o extrato');
   if (e.saldoFinal === null) return { estado: 'carregando' };
+  if (e.parouNoLimite) {
+    return pronto(
+      `${e.nomeDaConta}${SEPARADOR}movimentos incompletos (parou no limite de ${INTEIRO.format(TETO_DE_LINHAS)} linhas)${SEPARADOR}saldo final ${reais(e.saldoFinal)}`,
+    );
+  }
   if (e.movimentos === 0) return pronto(`${e.nomeDaConta}${SEPARADOR}nenhum movimento no período`);
   return pronto(
     `${e.nomeDaConta}${SEPARADOR}${contagem(e.movimentos, 'movimento', 'movimentos')}${SEPARADOR}saldo final ${reais(e.saldoFinal)}`,
@@ -205,6 +225,7 @@ export function resumoDoFluxo(e: {
   if (g) return g;
   if (e.semanas === 0) return pronto('projeção sem nenhuma semana');
   const semanas = contagem(e.semanas, 'semana', 'semanas');
-  if (e.primeiraNegativa === null) return pronto(`positivo ${e.semanas === 1 ? 'na' : 'nas'} ${semanas}`);
+  //  "positivo em 1 semana" / "positivo nas 13 semanas".
+  if (e.primeiraNegativa === null) return pronto(e.semanas === 1 ? `positivo em ${semanas}` : `positivo nas ${semanas}`);
   return pronto(`${semanas}${SEPARADOR}negativo a partir de ${dataCurta(e.primeiraNegativa)}`);
 }

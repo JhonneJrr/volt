@@ -220,6 +220,9 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
     nomeDaConta: contaAtual === null ? null : nomeDaConta || null,
     movimentos: movimentos.length,
     saldoFinal: saldoFinal.data ?? null,
+    //  As duas fontes dos movimentos, e só elas: o aviso "parou no limite" do
+    //  corpo aberto nasce da MESMA condição (`tetoNosMovimentos`).
+    parouNoLimite: tetoNosMovimentos,
   });
 
   const cabecalho = (

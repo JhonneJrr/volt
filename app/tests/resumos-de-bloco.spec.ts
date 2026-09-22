@@ -42,7 +42,7 @@ const PRONTOS = [
   ['cartao', () => resumoDoCartao({ erro: false, carregando: false, cartoes: 1, faturasEmAberto: 1 })],
   ['titulos', () => resumoDosTitulos({ erro: false, carregando: false, quantidade: 12, totalAPagar: 8400, totalAReceber: 500 })],
   ['conciliacao', () => resumoDaConciliacao({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', abertaEm: '2026-09-15' })],
-  ['extrato', () => resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 9, saldoFinal: 8000 })],
+  ['extrato', () => resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 9, saldoFinal: 8000, parouNoLimite: false })],
   ['fluxo', () => resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: '2026-11-02' })],
 ] as const;
 
@@ -53,7 +53,7 @@ const CARREGANDO = [
   () => resumoDoCartao({ erro: false, carregando: true, cartoes: 0, faturasEmAberto: 0 }),
   () => resumoDosTitulos({ erro: false, carregando: true, quantidade: null, totalAPagar: null, totalAReceber: null }),
   () => resumoDaConciliacao({ erro: false, carregando: true, nomeDaConta: null, abertaEm: null }),
-  () => resumoDoExtrato({ erro: false, carregando: true, nomeDaConta: null, movimentos: 0, saldoFinal: null }),
+  () => resumoDoExtrato({ erro: false, carregando: true, nomeDaConta: null, movimentos: 0, saldoFinal: null, parouNoLimite: false }),
   () => resumoDoFluxo({ erro: false, carregando: true, semanas: 0, primeiraNegativa: null }),
 ];
 
@@ -63,7 +63,7 @@ const COM_ERRO = [
   () => resumoDoCartao({ erro: true, carregando: false, cartoes: 0, faturasEmAberto: 0 }),
   () => resumoDosTitulos({ erro: true, carregando: false, quantidade: null, totalAPagar: null, totalAReceber: null }),
   () => resumoDaConciliacao({ erro: true, carregando: false, nomeDaConta: null, abertaEm: null }),
-  () => resumoDoExtrato({ erro: true, carregando: false, nomeDaConta: null, movimentos: 0, saldoFinal: null }),
+  () => resumoDoExtrato({ erro: true, carregando: false, nomeDaConta: null, movimentos: 0, saldoFinal: null, parouNoLimite: false }),
   () => resumoDoFluxo({ erro: true, carregando: false, semanas: 0, primeiraNegativa: null }),
 ];
 
@@ -97,27 +97,27 @@ test('o erro vence o carregando: uma consulta que falhou nao diz "apurando"', ()
 
 test('posicao: o consolidado e o a realizar, nos mesmos numeros que o bloco ja mostra', () => {
   const r = resumoDaPosicao({ erro: false, carregando: false, contas: 2, efetivadoCent: 920000, aRealizarCent: -60000 });
-  expect(r.estado).toBe('pronto');
-  expect(texto(r)).toContain('R$ 9.200,00');
-  expect(texto(r)).toContain('a realizar');
+  //  O texto INTEIRO, na ordem: trocar o consolidado pelo a realizar fica vermelho.
   //  O a realizar NEGATIVO usa o sinal de menos tipografico, que nao
   //  aceita quebra de linha entre o sinal e o valor -- em 360px o hifen aceita.
-  expect(texto(r)).toContain(`${MENOS}R$ 600,00`);
+  expect(texto(r)).toBe(`Consolidado R$ 9.200,00 · a realizar ${MENOS}R$ 600,00`);
   expect(texto(r)).not.toContain('-R$');
+  //  E com os valores trocados, para provar QUAL campo vai para QUAL lugar.
+  const outra = resumoDaPosicao({ erro: false, carregando: false, contas: 2, efetivadoCent: 60000, aRealizarCent: 920000 });
+  expect(texto(outra)).toBe('Consolidado R$ 600,00 · a realizar R$ 9.200,00');
 });
 
 test('posicao VAZIA e um resumo PRONTO, nao um erro: vazio e informacao', () => {
   const r = resumoDaPosicao({ erro: false, carregando: false, contas: 0, efetivadoCent: 0, aRealizarCent: 0 });
-  expect(r.estado).toBe('pronto');
-  expect(texto(r)).toContain('nenhuma conta');
-  expect(texto(r)).not.toContain('R$');   // vazio nao inventa cifra
+  expect(texto(r)).toBe('nenhuma conta na apuração');   // vazio nao inventa cifra
 });
 
 test('titulos: a quantidade e a do BANCO, e um total nulo derruba para carregando', () => {
   const r = resumoDosTitulos({ erro: false, carregando: false, quantidade: 12, totalAPagar: 8400, totalAReceber: 500 });
-  expect(texto(r)).toContain('12');
-  expect(texto(r)).toContain('R$ 8.400,00');
-  expect(texto(r)).toContain('R$ 500,00');
+  //  Texto INTEIRO: "a pagar" e "a receber" nao trocam de valor sem ficar vermelho.
+  expect(texto(r)).toBe('12 títulos · a pagar R$ 8.400,00 · a receber R$ 500,00');
+  const invertido = resumoDosTitulos({ erro: false, carregando: false, quantidade: 12, totalAPagar: 500, totalAReceber: 8400 });
+  expect(texto(invertido)).toBe('12 títulos · a pagar R$ 500,00 · a receber R$ 8.400,00');
   //  🔴 `totalAPagar` null significa que `titulos_por_faixa` ainda nao voltou.
   //  Mostrar "R$ 0,00" ali seria dizer que a empresa nao deve nada.
   expect(resumoDosTitulos({ erro: false, carregando: false, quantidade: null, totalAPagar: null, totalAReceber: 500 }))
@@ -126,84 +126,120 @@ test('titulos: a quantidade e a do BANCO, e um total nulo derruba para carregand
 
 test('cadastro: contagem, sem dinheiro -- o saldo mora no bloco 1 (ruling R1 da fase Contas)', () => {
   const r = resumoDoCadastro({ erro: false, carregando: false, ativas: 2, arquivadas: 1 });
-  expect(texto(r)).toContain('2');
-  expect(texto(r)).toContain('1');
-  expect(texto(r)).not.toContain('R$');
+  //  Texto INTEIRO: "ativas" e "arquivadas" nao trocam de numero sem ficar vermelho.
+  expect(texto(r)).toBe('2 contas ativas · 1 arquivada');
+  expect(texto(resumoDoCadastro({ erro: false, carregando: false, ativas: 1, arquivadas: 2 }))).toBe(
+    '1 conta ativa · 2 arquivadas',
+  );
 });
 
 test('cartao: contagem, sem total consolidado -- ele nao existe no banco (divida 259)', () => {
   const r = resumoDoCartao({ erro: false, carregando: false, cartoes: 1, faturasEmAberto: 1 });
-  expect(texto(r)).toContain('1');
-  expect(texto(r)).not.toContain('R$');
+  expect(texto(r)).toBe('1 cartão · 1 com fatura em aberto');
+  expect(texto(resumoDoCartao({ erro: false, carregando: false, cartoes: 3, faturasEmAberto: 2 }))).toBe(
+    '3 cartões · 2 com fatura em aberto',
+  );
   const semCartao = resumoDoCartao({ erro: false, carregando: false, cartoes: 0, faturasEmAberto: 0 });
   expect(semCartao.estado).toBe('pronto');
 });
 
 test('conciliacao: a conta e a data da aberta; sem aberta, diz isso', () => {
   const comAberta = resumoDaConciliacao({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', abertaEm: '2026-09-15' });
-  expect(texto(comAberta)).toContain('Itaú PJ');
-  expect(texto(comAberta)).toContain('15/09');
+  expect(texto(comAberta)).toBe('Itaú PJ · conciliação aberta em 15/09');
   const semAberta = resumoDaConciliacao({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', abertaEm: null });
-  expect(texto(semAberta)).toContain('nenhuma conciliação aberta');
+  expect(texto(semAberta)).toBe('Itaú PJ · nenhuma conciliação aberta');
 });
 
 test('extrato: conta, contagem e saldo final; saldo ausente nao vira zero', () => {
-  const r = resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 9, saldoFinal: 8000 });
-  expect(texto(r)).toContain('Itaú PJ');
-  expect(texto(r)).toContain('9');
-  expect(texto(r)).toContain('R$ 8.000,00');
-  expect(resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 9, saldoFinal: null }))
+  const r = resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 9, saldoFinal: 8000, parouNoLimite: false });
+  expect(texto(r)).toBe('Itaú PJ · 9 movimentos · saldo final R$ 8.000,00');
+  //  Trocar o numero de movimentos pelo saldo (ou o contrario) fica vermelho.
+  expect(texto(resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 8000, saldoFinal: 9, parouNoLimite: false })))
+    .toBe('Itaú PJ · 8.000 movimentos · saldo final R$ 9,00');
+  expect(resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 9, saldoFinal: null, parouNoLimite: false }))
     .toEqual({ estado: 'carregando' });
 });
 
 test('fluxo: diz a semana da virada, ou que nao ha virada', () => {
   const negativa = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: '2026-11-02' });
-  expect(texto(negativa)).toContain('13');
-  expect(texto(negativa)).toContain('02/11');
+  expect(texto(negativa)).toBe('13 semanas · negativo a partir de 02/11');
   const positiva = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: null });
-  expect(texto(positiva)).toContain('positivo');
+  expect(texto(positiva)).toBe('positivo nas 13 semanas');
   //  ⚠️ Zero semanas e o estado VAZIO do bloco 6, e a frase dele diz que isso
   //  NAO e "caixa zerado".
   const vazio = resumoDoFluxo({ erro: false, carregando: false, semanas: 0, primeiraNegativa: null });
-  expect(texto(vazio)).not.toContain('R$');
+  expect(texto(vazio)).toBe('projeção sem nenhuma semana');
 });
 
 // ── Decisoes desta tarefa que o plano deixou em aberto, agora presas ─────────
 
 test('sem conta para mostrar (extrato e conciliacao) e resumo PRONTO, sem cifra e sem "apurando"', () => {
-  for (const r of [
-    resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: null, movimentos: 0, saldoFinal: null }),
-    resumoDaConciliacao({ erro: false, carregando: false, nomeDaConta: null, abertaEm: null }),
-  ]) {
-    expect(texto(r)).toContain('nenhuma conta');
-    expect(texto(r)).not.toContain('R$');
-  }
+  expect(texto(resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: null, movimentos: 0, saldoFinal: null, parouNoLimite: false })))
+    .toBe('nenhuma conta ativa para mostrar o extrato');
+  expect(texto(resumoDaConciliacao({ erro: false, carregando: false, nomeDaConta: null, abertaEm: null })))
+    .toBe('nenhuma conta ativa para conciliar');
 });
 
 test('vazio dos demais blocos e pronto e sem cifra: titulos, extrato e cartao', () => {
   const semTitulos = resumoDosTitulos({ erro: false, carregando: false, quantidade: 0, totalAPagar: 0, totalAReceber: 0 });
-  expect(texto(semTitulos)).toContain('nenhum título');
-  expect(texto(semTitulos)).not.toContain('R$');
-  const semMovimento = resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 0, saldoFinal: 8000 });
-  expect(texto(semMovimento)).toContain('nenhum movimento');
+  expect(texto(semTitulos)).toBe('nenhum título em aberto');
+  const semMovimento = resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 0, saldoFinal: 8000, parouNoLimite: false });
+  expect(texto(semMovimento)).toBe('Itaú PJ · nenhum movimento no período');
   const semCartao = resumoDoCartao({ erro: false, carregando: false, cartoes: 0, faturasEmAberto: 0 });
-  expect(texto(semCartao)).toContain('nenhum cartão');
+  expect(texto(semCartao)).toBe('nenhum cartão cadastrado');
 });
 
 test('a data curta sai do TEXTO da data, sem `new Date` (que volta um dia em Sao Paulo)', () => {
   const r = resumoDaConciliacao({ erro: false, carregando: false, nomeDaConta: 'Caixa', abertaEm: '2026-01-01' });
-  expect(texto(r)).toContain('01/01');
+  expect(texto(r)).toBe('Caixa · conciliação aberta em 01/01');
   const f = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: '2026-03-01' });
-  expect(texto(f)).toContain('01/03');
+  expect(texto(f)).toBe('13 semanas · negativo a partir de 01/03');
 });
 
 test('🔴 a guarda de carregando vale por si: com os mesmos zeros, so o sinalizador separa "apurando" de "R$ 0,00"', () => {
   //  ANCORA POSITIVA: sem o sinalizador, esses MESMOS argumentos produzem a
   //  cifra zero -- e e exatamente ela que a guarda existe para impedir.
   const pronta = resumoDaPosicao({ erro: false, carregando: false, contas: 2, efetivadoCent: 0, aRealizarCent: 0 });
-  expect(texto(pronta)).toContain('R$ 0,00');
+  expect(texto(pronta)).toBe('Consolidado R$ 0,00 · a realizar R$ 0,00');
   expect(resumoDaPosicao({ erro: false, carregando: true, contas: 2, efetivadoCent: 0, aRealizarCent: 0 }))
     .toEqual({ estado: 'carregando' });
   expect(resumoDaPosicao({ erro: true, carregando: false, contas: 2, efetivadoCent: 0, aRealizarCent: 0 }))
     .toEqual({ estado: 'erro' });
+});
+
+// ── Rodada de conserto: milhar, singular e o limite de 1.000 linhas ─────────
+
+test('as contagens levam o separador de milhar do pt-BR: 12.000 titulos, nunca "12000"', () => {
+  const r = resumoDosTitulos({ erro: false, carregando: false, quantidade: 12000, totalAPagar: 8400, totalAReceber: 500 });
+  expect(texto(r)).toBe('12.000 títulos · a pagar R$ 8.400,00 · a receber R$ 500,00');
+  expect(texto(resumoDoCadastro({ erro: false, carregando: false, ativas: 1500, arquivadas: 2000 }))).toBe(
+    '1.500 contas ativas · 2.000 arquivadas',
+  );
+  //  ANCORA: abaixo de mil nao ganha ponto nenhum.
+  expect(texto(resumoDosTitulos({ erro: false, carregando: false, quantidade: 999, totalAPagar: 0, totalAReceber: 0 }))).toContain('999 títulos');
+});
+
+test('fluxo no SINGULAR: "positivo em 1 semana", nunca "positivo na 1 semana"', () => {
+  expect(texto(resumoDoFluxo({ erro: false, carregando: false, semanas: 1, primeiraNegativa: null }))).toBe(
+    'positivo em 1 semana',
+  );
+  expect(texto(resumoDoFluxo({ erro: false, carregando: false, semanas: 1, primeiraNegativa: '2026-11-02' }))).toBe(
+    '1 semana · negativo a partir de 02/11',
+  );
+  //  ANCORA: o plural segue como estava.
+  expect(texto(resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: null }))).toBe(
+    'positivo nas 13 semanas',
+  );
+});
+
+test('🔴 extrato que parou no limite de 1.000 linhas NAO afirma numero de movimentos', () => {
+  const cortado = resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 1000, saldoFinal: 8000, parouNoLimite: true });
+  expect(texto(cortado)).toBe('Itaú PJ · movimentos incompletos (parou no limite de 1.000 linhas) · saldo final R$ 8.000,00');
+  expect(texto(cortado)).not.toContain('1000');
+  //  ANCORA: o MESMO argumento, sem o limite, e a contagem exata.
+  const exato = resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 1000, saldoFinal: 8000, parouNoLimite: false });
+  expect(texto(exato)).toBe('Itaú PJ · 1.000 movimentos · saldo final R$ 8.000,00');
+  //  O limite nao ganha da guarda de carregando: saldo ausente segue "apurando".
+  expect(resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 1000, saldoFinal: null, parouNoLimite: true }))
+    .toEqual({ estado: 'carregando' });
 });
