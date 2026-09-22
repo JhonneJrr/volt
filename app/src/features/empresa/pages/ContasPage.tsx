@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import { ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
 import {
   useAtualizarConta,
   useContas,
@@ -32,8 +33,9 @@ import { DialogoDeTransferencia } from '../components/financeiro/DialogoDeTransf
 import { DialogoDePagamentoDeFatura } from '../components/financeiro/DialogoDePagamentoDeFatura';
 import { ANCORA_DOS_TITULOS, ehAbaDeTitulos } from '../destinoDeTitulo';
 import type { AbaDeTitulos } from '../destinoDeTitulo';
-import { expandirBloco } from '../../../components/ui/useBlocosRecolhidos';
-import { RECOLHIVEIS_POR_ANCORA, TELA_CONTAS } from '../blocosDeContas';
+import { Button } from '../../../components/ui/Button';
+import { expandirBloco, useControleDeBlocos } from '../../../components/ui/useBlocosRecolhidos';
+import { BLOCOS_DE_CONTAS, RECOLHIVEIS_POR_ANCORA, TELA_CONTAS } from '../blocosDeContas';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
 import type { Conta, ContaInput, TipoTransacao } from '../../../types';
 
@@ -308,14 +310,38 @@ export function ContasPage() {
     setContaParaRemover(null);
   }
 
+  //  🔴 spec 2026-09-21 §10: um controle SÓ, cujo rótulo é o estado — nunca
+  //  dois botões, onde um deles fica sempre sem efeito.
+  const { todosRecolhidos, alternarTudo } = useControleDeBlocos(TELA_CONTAS, BLOCOS_DE_CONTAS);
+
   return (
     <div className="flex flex-col gap-8 p-6 lg:p-8">
       {/* h1 vem da Topbar (AppShellEmpresa), com o LED de "em desenvolvimento"
-          de `itensDeNavegacao.ts`. Aqui fica o rótulo da tela inteira e o
-          índice dos blocos. */}
+          de `itensDeNavegacao.ts`. Aqui fica o rótulo da tela inteira, o
+          índice dos blocos e o controle "Recolher tudo / Expandir tudo".
+          🔴 Decisão `impeccable` (Operate): o controle fica FORA do <nav> do
+          índice, como IRMÃO dele — variante `ghost` (a borda já é do índice;
+          dois vocabulários de botão bordado na mesma linha seriam ruído, a
+          mesma razão documentada em `Recolhivel.tsx` para a seta de cada
+          bloco), tamanho `md` (44px de alvo, sem ajuste). O ícone
+          (`ChevronsDownUp`/`ChevronsUpDown`) ecoa o `ChevronRight` de cada
+          seta sem repeti-lo, e marca "isto afeta os SETE". Em 360px o índice
+          já quase enche a linha: `flex-wrap` deixa o controle cair para a
+          linha de baixo sozinho, sem media query — é o que mantém a caixa do
+          `<nav>` dentro dos 361px que `contas-tela-unica.spec.ts` mede. */}
       <div className="flex flex-col gap-3">
         <RotuloDeMicroprocesso codigo="12.1–12.5" texto="contas" />
-        <IndiceDeBlocos />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <IndiceDeBlocos />
+          <Button type="button" variant="ghost" size="md" onClick={alternarTudo}>
+            {todosRecolhidos ? (
+              <ChevronsUpDown size={16} aria-hidden />
+            ) : (
+              <ChevronsDownUp size={16} aria-hidden />
+            )}
+            {todosRecolhidos ? 'Expandir tudo' : 'Recolher tudo'}
+          </Button>
+        </div>
       </div>
 
       <Bloco id="bloco-posicao">

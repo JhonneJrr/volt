@@ -829,3 +829,58 @@ test('T5: com bloco recolhido, a rolagem continua sendo UMA so, e respeita reduc
     await contexto.close();
   }
 });
+
+// ── T6: Recolher tudo / Expandir tudo ────────────────────────────────────────
+
+test('T6: "Recolher tudo" recolhe as sete, e o rotulo vira "Expandir tudo"', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas');
+  await expect(page.locator('[data-bloco="posicao"] [data-valor]').first()).toBeVisible(); // ancora
+
+  const controle = page.getByRole('button', { name: 'Recolher tudo' });
+  await expect(controle).toBeVisible();
+  await controle.click();
+
+  for (const bloco of SETE) {
+    await expect(page.locator(`[data-recolher="${bloco}"]`), bloco).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator(`[data-resumo="${bloco}"]`), bloco).toBeVisible();
+  }
+  await expect(page.getByRole('button', { name: 'Recolher tudo' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Expandir tudo' })).toBeVisible();
+});
+
+test('T6: "Expandir tudo" abre as sete, inclusive as que ja estavam abertas', async ({ browser }) => {
+  const contexto = await browser.newContext();
+  const page = await contexto.newPage();
+  await semearRecolhidos(page, ['posicao', 'contas', 'cartao', 'titulos', 'conciliacao', 'extrato', 'fluxo']);
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas');
+  await expect(page.locator('[data-bloco="posicao"] h2')).toBeVisible(); // ancora
+
+  await page.getByRole('button', { name: 'Expandir tudo' }).click();
+  for (const bloco of SETE) {
+    await expect(page.locator(`[data-recolher="${bloco}"]`), bloco).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator(`#regiao-contas-${bloco}`), bloco).not.toHaveCSS('display', 'none');
+  }
+  await contexto.close();
+});
+
+test('T6: com um aberto e seis recolhidos, o controle ainda oferece RECOLHER tudo', async ({ browser }) => {
+  const contexto = await browser.newContext();
+  const page = await contexto.newPage();
+  await semearRecolhidos(page, ['posicao', 'contas', 'cartao', 'titulos', 'conciliacao', 'extrato']);
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas');
+  await expect(page.locator('[data-recolher="fluxo"]')).toHaveAttribute('aria-expanded', 'true'); // ancora
+  await expect(page.getByRole('button', { name: 'Recolher tudo' })).toBeVisible();
+});
+
+test('T6: o estado do controle sobrevive ao reload', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas');
+  await expect(page.locator('[data-bloco="posicao"] [data-valor]').first()).toBeVisible(); // ancora
+  await page.getByRole('button', { name: 'Recolher tudo' }).click();
+  await expect(page.getByRole('button', { name: 'Expandir tudo' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Expandir tudo' })).toBeVisible();
+});
