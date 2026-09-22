@@ -442,6 +442,10 @@ for (const c of DEPENDENCIAS) {
       await expect(page.locator(`[data-recolher="${c.bloco}"]`)).toHaveAttribute('aria-expanded', 'false');
       await expect(page.locator(`[data-resumo="${c.bloco}"]`)).toHaveText('apurando…');
       await expect(page.locator(`[data-resumo="${c.bloco}"]`)).not.toContainText('R$');
+      //  Por PAPEL: o leitor de tela anuncia "apurando" (`status`, educado). O corpo
+      //  escondido tambem tem um `role="status"` (o esqueleto), mas em display:none --
+      //  se aparecesse aqui o `getByRole` acharia DOIS e o modo estrito falharia.
+      await expect(page.locator(`[data-bloco="${c.bloco}"]`).getByRole('status')).toHaveText('apurando…');
     } finally {
       soltar();
     }
@@ -459,6 +463,10 @@ for (const c of DEPENDENCIAS) {
     await expect(page.locator(`[data-recolher="${c.bloco}"]`)).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator(`[data-resumo="${c.bloco}"]`)).toHaveText('não consegui apurar agora');
     await expect(page.locator(`[data-resumo="${c.bloco}"]`)).not.toContainText('R$');
+    //  Por PAPEL: o erro e ANUNCIADO. O `role="alert"` do corpo esta em display:none
+    //  (bloco recolhido) e fora da arvore de acessibilidade; sem papel no resumo o
+    //  erro ficaria mudo. Um so alerta no bloco: o do resumo.
+    await expect(page.locator(`[data-bloco="${c.bloco}"]`).getByRole('alert')).toHaveText('não consegui apurar agora');
   });
 }
 

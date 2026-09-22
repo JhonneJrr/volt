@@ -116,13 +116,20 @@ export function Recolhivel({ tela, bloco, idDoCabecalho, cabecalho, resumo, chil
 }
 
 /** As duas frases fixas moram AQUI, e não nas sete funções de resumo: são a
- *  mesma promessa em sete lugares. */
+ *  mesma promessa em sete lugares.
+ *
+ *  🔴 O papel ARIA acompanha o estado. Recolhido, o corpo do bloco fica em
+ *  `display: none` e o `role="alert"` dele sai da árvore de acessibilidade:
+ *  sem papel aqui, um erro ficaria MUDO para o leitor de tela justamente
+ *  quando o bloco está fechado. Erro é `alert`; "apurando…" é `status`
+ *  (educado, sem interromper); o resumo pronto é dado, sem papel. */
 function LinhaDeResumo({ bloco, resumo }: { bloco: string; resumo: ResumoDeBloco }) {
   const texto =
     resumo.estado === 'pronto' ? resumo.texto : resumo.estado === 'erro' ? 'não consegui apurar agora' : 'apurando…';
   return (
     <p
       data-resumo={bloco}
+      role={resumo.estado === 'erro' ? 'alert' : resumo.estado === 'carregando' ? 'status' : undefined}
       className={cn(
         'num font-dado mt-2 text-xs leading-snug',
         resumo.estado === 'erro' ? 'text-negative' : resumo.estado === 'carregando' ? 'text-text-muted' : 'text-text-secondary',
