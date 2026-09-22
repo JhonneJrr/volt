@@ -1,5 +1,54 @@
 # RETOMAR AQUI
 
+**O estado de hoje, 22/09 (PAUSA a pedido do dono para uma melhoria urgente fora desta frente).**
+
+## ✅ FASE CONTAS (setor 12) — FECHADA, APLICADA E PUBLICADA (18–21/09)
+
+Migrations – **em produção** ( aplicada 21/09: as travas de dinheiro que só
+existiam no app foram para o banco).  @  (docs) sobre .
+Revisão final do branch + segunda opinião do Codex feitas. O que sobra é decisão de
+produto do dono, tudo em  (itens 69, 70, 71, 73, 75–78).
+
+## 🟡 RECOLHER/EXPANDIR BLOCOS DA EMPRESA — FASE 1 PRONTA LOCAL, NÃO PUBLICADA
+
+O dono pediu (21/09): blocos que recolhem para ganhar espaço, só no lado Empresa,
+lembrando o estado por tela e bloco. Aprovou o desenho e disse **"considere tudo aceito,
+apenas sem dar merge"**. Spec: .
+Plano (7 tarefas): .
+
+**Estado:** 21 commits locais em , ... As 7 tarefas
+executadas e revisadas; portão completo VERDE em  (unit 1543, visual 220, visual-empresa
+702, zero falha). Depois disso, revisão externa do **Codex** sobre  achou **3 críticos**
+(resumo divergindo do corpo aberto em erro/severidade; semana zerada chamada de "positiva"),
+todos confirmados no código e consertados em , , , mais um 4º da
+mesma família em .
+
+🔴 **SEM PUSH, SEM MERGE** — ordem do dono. 🔴 Nenhuma migration tocada nesta frente.
+
+**Para retomar, nesta ordem:**
+1. Ler a saída da re-revisão do Codex sobre os 4 consertos, que ficou rodando em background:
+    (log ao lado, ). Conferir
+   cada achado NO CÓDIGO antes de agir (todo achado dele é hipótese).
+2. Se "achado nenhum" ou só menores: rodar o portão completo no HEAD  com o executor
+   retomável  (ou reconstruí-lo: lista de
+   arquivos por , browser 1 arquivo por fatia com , nunca
+   dois Playwright ao mesmo tempo). Se crítico real: uma rodada de conserto em Sonnet e re-revisão.
+3. Portão verde → perguntar ao dono se publica (push do  para ).
+4. **Dívida 258 é decisão dele:** a tela tem SETE seções recolhíveis, não seis (   empilha  e ) — confirmar ou mandar fundir.
+5. Fase 2 (Painel, DRE, Lançamentos, Faturamento, Fiscal, Hierarquia…) ainda SEM plano (dívida 260).
+
+**Ledger completo (todos os rulings, achados e verdes falsos):**
+ (git-ignored; confie nele e no ).
+
+**Modelos:** política normal restaurada em 22/09 (opus para spec/plano/revisão final, sonnet
+para mecânico). Fable liberado como orquestrador — **Fable só orquestra**, execução/teste/portão
+em Agent sonnet/opus, nunca fork. Codex/Gemini seguem como revisores de segunda opinião
+(molde do Codex por fase: ).
+
+---
+
+# (histórico) RETOMAR AQUI — estado de 15/09
+
 **O estado de hoje, 15/09:** a fase **Fiscal está NO AR** — `0061`/`0062`
 aplicadas em produção e publicadas no `master` em 14/09. A fase **Suporte 1
 está PRONTA e NÃO PUBLICADA** — `0063`/`0064` não aplicadas, código só neste
