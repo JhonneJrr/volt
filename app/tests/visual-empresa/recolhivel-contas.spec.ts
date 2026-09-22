@@ -986,7 +986,32 @@ test('T6: o estado do controle sobrevive ao reload', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Expandir tudo' })).toBeVisible();
 });
 
-// ── Rodada de conserto: achado 3 de revisao externa (Codex), 2026-09-22 ─────
+// ── Rodada de conserto: achados de revisao externa (Codex), 2026-09-22 ──────
+
+test('🔴 achado 1 (Codex): a LISTA da aba ativa falhando (titulosAPagar) com as faixas OK -- o resumo diz "nao consegui apurar", nao numeros', async ({ page }) => {
+  await montar(page);
+  //  So a LISTA (a view `titulos_em_aberto`) da aba ATIVA (pagar, a padrao) falha;
+  //  os totalizadores (`titulos_por_faixa`) seguem normais -- o bug do achado era
+  //  o resumo so olhar as faixas e ignorar a lista.
+  await page.route('**/rest/v1/titulos_em_aberto*', (r) => {
+    const url = new URL(r.request().url());
+    if (url.searchParams.get('tipo') === 'eq.saida') {
+      return r.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"falhou"}' });
+    }
+    return r.fallback();
+  });
+  await page.goto('/empresa/contas');
+  //  ANCORA POSITIVA: a tela ABERTA (aba "pagar") ja mostra o alerta -- e o
+  //  MESMO estado que o resumo recolhido tem de repetir, nunca mais otimista.
+  await expect(page.locator('#painel-pagar').getByRole('alert')).toContainText('Não consegui carregar agora');
+
+  await page.locator('[data-recolher="titulos"]').focus();
+  await page.keyboard.press('Enter');
+  const resumo = page.locator('[data-resumo="titulos"]');
+  await expect(resumo).toHaveText('não consegui apurar agora');
+  await expect(resumo).toHaveAttribute('role', 'alert');
+  await expect(resumo).not.toContainText('R$');
+});
 
 test('🔴 achado 3 (Codex): fluxo SEM semana negativa mas com uma EXATAMENTE ZERADA -- o resumo recolhido nao diz "positivo"', async ({ page }) => {
   await montar(page);

@@ -177,6 +177,41 @@ export function TitulosPorFaixa({
   const titulosAPagar = useTitulosEmAberto('saida');
   const titulosAReceber = useTitulosEmAberto('entrada');
 
+  //  🔴 I2 da revisão final: o HOJE DO ESPAÇO, como no bloco 1 e no extrato —
+  //  nunca `hojeBrasilISO()`. Os TOTAIS de cada faixa vêm da RPC, que classifica
+  //  por `hoje_no_espaco` (`0068`); classificar as LINHAS pelo hoje de São Paulo
+  //  punha, num espaço fora de SP, a linha numa faixa e o total do banco noutra.
+  const { hoje, isPending: hojePendente, isError: hojeFalhou } = useHojeDoEspaco();
+  const hojeISO = hoje ?? '1970-01-01';
+
+  //  Sem o hoje do espaço não dá para dizer em que faixa uma linha cai: o bloco
+  //  fica CARREGANDO (e ERRO se o fuso não resolve), nunca com a faixa de 1970.
+  //  🔴 Achado 1 (revisão externa): é a MESMA fonte que a tela aberta usa em
+  //  `EstadoDaBusca` — o resumo recolhido não pode ficar mais otimista do que
+  //  o corpo aberto. `estado.pagar`/`estado.receber` já somam as duas faixas,
+  //  as duas listas E o fuso; nada disso pode ficar de fora do resumo.
+  const estado = {
+    pagar: {
+      carregando: faixasAPagar.isPending || titulosAPagar.isPending || hojePendente,
+      erro: faixasAPagar.isError || titulosAPagar.isError || hojeFalhou,
+    },
+    receber: {
+      carregando: faixasAReceber.isPending || titulosAReceber.isPending || hojePendente,
+      erro: faixasAReceber.isError || titulosAReceber.isError || hojeFalhou,
+    },
+  };
+  //  O RESUMO olha as DUAS abas juntas (pagar e receber, com OR): qualquer uma
+  //  que falhar ou estiver pendente conta -- é o que faz o achado 1 valer para
+  //  os dois lados, não só para a aba ativa.
+  const estadoDoResumo = {
+    carregando: estado.pagar.carregando || estado.receber.carregando,
+    erro: estado.pagar.erro || estado.receber.erro,
+  };
+  //  O CORPO aberto (o painel da sub-aba, mais abaixo) já era aba-aware antes
+  //  destes achados: só a aba ATIVA decide o alerta do painel.
+  const estadoDaAba =
+    aba === 'pagar' ? estado.pagar : aba === 'receber' ? estado.receber : estadoDoResumo;
+
   const totalAPagar = faixasAPagar.data ? somaDosBaldes(faixasAPagar.data) : null;
   const totalAReceber = faixasAReceber.data ? somaDosBaldes(faixasAReceber.data) : null;
   const liquido =
@@ -184,15 +219,14 @@ export function TitulosPorFaixa({
       ? (Math.round(totalAReceber * 100) - Math.round(totalAPagar * 100)) / 100
       : null;
 
-  //  O RESUMO do bloco recolhido sai SÓ das duas RPCs de faixa (as mesmas dos
-  //  totalizadores): a quantidade é a soma de `faixa.quantidade`, apurada pelo
-  //  BANCO — nunca `titulosAPagar.data.length`, que o `max_rows` de 1.000 do
-  //  PostgREST corta calado (R2 da spec). Pendente se qualquer das duas estiver
-  //  pendente, erro se qualquer uma falhar: um total `null` nunca vira zero.
+  //  O RESUMO do bloco recolhido: a quantidade é a soma de `faixa.quantidade`,
+  //  apurada pelo BANCO — nunca `titulosAPagar.data.length`, que o `max_rows`
+  //  de 1.000 do PostgREST corta calado (R2 da spec). `erro`/`carregando` vêm
+  //  de `estadoDoResumo`, acima — não são recalculados à parte.
   const somaDasQuantidades = (f: readonly BaldeDoBanco[]) => f.reduce((s, x) => s + x.quantidade, 0);
   const resumo = resumoDosTitulos({
-    erro: faixasAPagar.isError || faixasAReceber.isError,
-    carregando: faixasAPagar.isPending || faixasAReceber.isPending,
+    erro: estadoDoResumo.erro,
+    carregando: estadoDoResumo.carregando,
     quantidade:
       faixasAPagar.data && faixasAReceber.data
         ? somaDasQuantidades(faixasAPagar.data) + somaDasQuantidades(faixasAReceber.data)
@@ -254,12 +288,8 @@ export function TitulosPorFaixa({
     },
   };
 
-  //  🔴 I2 da revisão final: o HOJE DO ESPAÇO, como no bloco 1 e no extrato —
-  //  nunca `hojeBrasilISO()`. Os TOTAIS de cada faixa vêm da RPC, que classifica
-  //  por `hoje_no_espaco` (`0068`); classificar as LINHAS pelo hoje de São Paulo
-  //  punha, num espaço fora de SP, a linha numa faixa e o total do banco noutra.
-  const { hoje, isPending: hojePendente, isError: hojeFalhou } = useHojeDoEspaco();
-  const hojeISO = hoje ?? '1970-01-01';
+  //  `hoje`/`hojeISO` já foram lidos acima (junto de `estado`/`estadoDaAba`, de
+  //  que o resumo recolhido também precisa).
   const paineis = useMemo(() => {
     const pagar = titulosAPagar.data ?? [];
     const receber = titulosAReceber.data ?? [];
@@ -277,28 +307,6 @@ export function TitulosPorFaixa({
       conferir: distribuirNasFaixasDoBanco([...baldesPagar, ...baldesReceber], conferir, hojeISO),
     };
   }, [titulosAPagar.data, titulosAReceber.data, faixasAPagar.data, faixasAReceber.data, hojeISO]);
-
-  //  Sem o hoje do espaço não dá para dizer em que faixa uma linha cai: o bloco
-  //  fica CARREGANDO (e ERRO se o fuso não resolve), nunca com a faixa de 1970.
-  const estado = {
-    pagar: {
-      carregando: faixasAPagar.isPending || titulosAPagar.isPending || hojePendente,
-      erro: faixasAPagar.isError || titulosAPagar.isError || hojeFalhou,
-    },
-    receber: {
-      carregando: faixasAReceber.isPending || titulosAReceber.isPending || hojePendente,
-      erro: faixasAReceber.isError || titulosAReceber.isError || hojeFalhou,
-    },
-  };
-  const estadoDaAba =
-    aba === 'pagar'
-      ? estado.pagar
-      : aba === 'receber'
-        ? estado.receber
-        : {
-            carregando: estado.pagar.carregando || estado.receber.carregando,
-            erro: estado.pagar.erro || estado.receber.erro,
-          };
 
   const configDaAba: Record<AbaId, { vazio: string; idDoTotalBase: string }> = {
     pagar: {
