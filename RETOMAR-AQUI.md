@@ -25,6 +25,8 @@ com saldo exatamente zero chamada de "positiva"), todos confirmados no código e
 
 🔴 **SEM PUSH, SEM MERGE** — ordem do dono. 🔴 Nenhuma migration tocada nesta frente.
 
+⚠️ **Atualização (22/09, ainda na pausa): o passo 1 abaixo JÁ FOI FEITO.** A re-revisão do Codex foi lida e conferida no código: achados 1, 3 e 4 fechados; o conserto do achado 2 tirou o alerta falso mas criou um **carregando eterno** — com a aba ativa ok e só a faixa da aba inativa em erro, o resumo fica em "apurando…" para sempre enquanto o corpo aberto mostra "indisponível" (TitulosPorFaixa.tsx, resumo por volta da linha 232; resumoDosTitulos exige as duas faixas). O teste desse achado codifica o bug (exige "apurando…"). **Novo passo 1: uma rodada Sonnet consertando isso** (resumo mostra os números da aba ativa e "indisponível" para a outra, sem alert e sem carregando eterno; teste passa a exigir "indisponível"), re-revisão escopada pelo Codex, e só então o portão.
+
 **Para retomar, nesta ordem:**
 1. Ler a saída da re-revisão do Codex sobre os 4 consertos, que ficou rodando em background:
    `~/.claude/scripts/saidas/codex-recolher-fix-rereview.md` (log ao lado, `.log`). Conferir cada
