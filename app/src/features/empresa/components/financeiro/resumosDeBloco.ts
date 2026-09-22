@@ -231,18 +231,29 @@ export function resumoDoExtrato(e: {
  * Bloco 7 — a semana da virada, ou que não há virada. Zero semanas é o estado
  * VAZIO do bloco, cuja frase diz que isso NÃO é "caixa zerado": o resumo não
  * inventa cifra nem sugere que o caixa está bem.
+ *
+ * 🔴 Achado 3 (revisão externa): `primeiraNegativa === null` NÃO é o mesmo que
+ * "positivo" — uma semana pode ter `saldoAcumulado === 0`, que não é negativa
+ * mas também não é positiva. Dizer "positivo nas 13 semanas" ali seria mentira
+ * de domínio (zero não sobra dinheiro nenhum). `primeiraZerada` distingue esse
+ * terceiro caso; `FluxoDeCaixa.tsx` (`ler()`) só a apura quando NÃO há semana
+ * negativa (a negativa já conta a história sozinha).
  */
 export function resumoDoFluxo(e: {
   erro: boolean;
   carregando: boolean;
   semanas: number;
   primeiraNegativa: string | null;
+  primeiraZerada: string | null;
 }): ResumoDeBloco {
   const g = guardas(e);
   if (g) return g;
   if (e.semanas === 0) return pronto('projeção sem nenhuma semana');
   const semanas = contagem(e.semanas, 'semana', 'semanas');
+  if (e.primeiraNegativa !== null) return pronto(`${semanas}${SEPARADOR}negativo a partir de ${dataCurta(e.primeiraNegativa)}`);
+  //  Nenhuma semana negativa, mas uma exatamente zerada: nem "positivo", nem
+  //  "negativo" -- diz o que aconteceu, sem inventar sobra.
+  if (e.primeiraZerada !== null) return pronto(`${semanas}${SEPARADOR}zerado em ${dataCurta(e.primeiraZerada)}, sem semana negativa`);
   //  "positivo em 1 semana" / "positivo nas 13 semanas".
-  if (e.primeiraNegativa === null) return pronto(e.semanas === 1 ? `positivo em ${semanas}` : `positivo nas ${semanas}`);
-  return pronto(`${semanas}${SEPARADOR}negativo a partir de ${dataCurta(e.primeiraNegativa)}`);
+  return pronto(e.semanas === 1 ? `positivo em ${semanas}` : `positivo nas ${semanas}`);
 }

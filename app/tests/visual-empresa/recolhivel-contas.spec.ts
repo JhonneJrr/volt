@@ -985,3 +985,32 @@ test('T6: o estado do controle sobrevive ao reload', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('button', { name: 'Expandir tudo' })).toBeVisible();
 });
+
+// ── Rodada de conserto: achado 3 de revisao externa (Codex), 2026-09-22 ─────
+
+test('🔴 achado 3 (Codex): fluxo SEM semana negativa mas com uma EXATAMENTE ZERADA -- o resumo recolhido nao diz "positivo"', async ({ page }) => {
+  await montar(page);
+  //  13 semanas, nenhuma negativa, e a semana de indice 5 (19/10) zera em CHEIO
+  //  -- nem sobra, nem falta. `find(s => s.saldoAcumulado < 0)` nunca acha essa
+  //  semana, e o resumo antigo diria "positivo nas 13 semanas": mentira de
+  //  dominio (zero nao e sobra nenhuma).
+  const semanas = Array.from({ length: 13 }, (_, i) => {
+    const inicio = new Date(Date.UTC(2026, 8, 14 + i * 7)).toISOString().slice(0, 10);
+    const saldo = i === 5 ? 0 : 500 + i * 100;
+    return { semana_inicio: inicio, entradas: '1000.00', saidas: '500.00', saldo_acumulado: saldo.toFixed(2) };
+  });
+  await page.route('**/rest/v1/rpc/projecao_de_caixa*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(semanas) }),
+  );
+  await page.goto('/empresa/contas');
+  const bloco = page.locator('[data-bloco="fluxo"]');
+  //  ANCORA POSITIVA: as 13 semanas montaram, nenhuma marcada como negativa.
+  await expect(bloco.locator('[data-semana]')).toHaveCount(13);
+  await expect(bloco.locator('[data-semana][data-negativa]')).toHaveCount(0);
+
+  await page.locator('[data-recolher="fluxo"]').focus();
+  await page.keyboard.press('Enter');
+  const resumo = page.locator('[data-resumo="fluxo"]');
+  await expect(resumo).toHaveText('13 semanas · zerado em 19/10, sem semana negativa');
+  await expect(resumo).not.toContainText('positivo');
+});

@@ -44,7 +44,7 @@ const PRONTOS = [
   ['titulos', () => resumoDosTitulos({ erro: false, carregando: false, quantidade: 12, totalAPagar: 8400, totalAReceber: 500 })],
   ['conciliacao', () => resumoDaConciliacao({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', abertaEm: '2026-09-15' })],
   ['extrato', () => resumoDoExtrato({ erro: false, carregando: false, nomeDaConta: 'Itaú PJ', movimentos: 9, saldoFinal: 8000, parouNoLimite: false })],
-  ['fluxo', () => resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: '2026-11-02' })],
+  ['fluxo', () => resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: '2026-11-02', primeiraZerada: null })],
 ] as const;
 
 /** As mesmas sete, com os sinalizadores ligados. */
@@ -55,7 +55,7 @@ const CARREGANDO = [
   () => resumoDosTitulos({ erro: false, carregando: true, quantidade: null, totalAPagar: null, totalAReceber: null }),
   () => resumoDaConciliacao({ erro: false, carregando: true, nomeDaConta: null, abertaEm: null }),
   () => resumoDoExtrato({ erro: false, carregando: true, nomeDaConta: null, movimentos: 0, saldoFinal: null, parouNoLimite: false }),
-  () => resumoDoFluxo({ erro: false, carregando: true, semanas: 0, primeiraNegativa: null }),
+  () => resumoDoFluxo({ erro: false, carregando: true, semanas: 0, primeiraNegativa: null, primeiraZerada: null }),
 ];
 
 const COM_ERRO = [
@@ -65,7 +65,7 @@ const COM_ERRO = [
   () => resumoDosTitulos({ erro: true, carregando: false, quantidade: null, totalAPagar: null, totalAReceber: null }),
   () => resumoDaConciliacao({ erro: true, carregando: false, nomeDaConta: null, abertaEm: null }),
   () => resumoDoExtrato({ erro: true, carregando: false, nomeDaConta: null, movimentos: 0, saldoFinal: null, parouNoLimite: false }),
-  () => resumoDoFluxo({ erro: true, carregando: false, semanas: 0, primeiraNegativa: null }),
+  () => resumoDoFluxo({ erro: true, carregando: false, semanas: 0, primeiraNegativa: null, primeiraZerada: null }),
 ];
 
 test('as sete funcoes existem e, PRONTAS, devolvem texto com conteudo (ancora positiva)', () => {
@@ -189,14 +189,46 @@ test('extrato: conta, contagem e saldo final; saldo ausente nao vira zero', () =
 });
 
 test('fluxo: diz a semana da virada, ou que nao ha virada', () => {
-  const negativa = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: '2026-11-02' });
+  const negativa = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: '2026-11-02', primeiraZerada: null });
   expect(texto(negativa)).toBe('13 semanas · negativo a partir de 02/11');
-  const positiva = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: null });
+  const positiva = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: null, primeiraZerada: null });
   expect(texto(positiva)).toBe('positivo nas 13 semanas');
   //  ⚠️ Zero semanas e o estado VAZIO do bloco 6, e a frase dele diz que isso
   //  NAO e "caixa zerado".
-  const vazio = resumoDoFluxo({ erro: false, carregando: false, semanas: 0, primeiraNegativa: null });
+  const vazio = resumoDoFluxo({ erro: false, carregando: false, semanas: 0, primeiraNegativa: null, primeiraZerada: null });
   expect(texto(vazio)).toBe('projeção sem nenhuma semana');
+});
+
+// ── Rodada de conserto: achado de revisao (Codex) -- zero nao e positivo ────
+
+test('🔴 fluxo SEM semana negativa mas com uma EXATAMENTE ZERADA nao diz "positivo"', () => {
+  //  ANCORA POSITIVA: sem nenhuma zerada, 13 semanas seguem "positivo" (o
+  //  mesmo caso do teste anterior).
+  const semZero = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: null, primeiraZerada: null });
+  expect(texto(semZero)).toBe('positivo nas 13 semanas');
+  //  O caso do achado: nenhuma negativa, uma exatamente zero -- "positivo" e
+  //  MENTIRA de dominio (zero nao e sobra nenhuma). O texto novo nomeia a
+  //  semana zerada, no mesmo formato de data curta das outras (`dd/mm`).
+  const comZero = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: null, primeiraZerada: '2026-10-05' });
+  expect(texto(comZero)).toBe('13 semanas · zerado em 05/10, sem semana negativa');
+  expect(texto(comZero)).not.toContain('positivo');
+  //  ANCORA: se HOUVER negativa, ela vence -- o texto de zerado nao aparece
+  //  mesmo com `primeiraZerada` preenchida (o `ler()` real nunca manda os
+  //  dois juntos, mas a funcao pura tem de tratar a prioridade certa).
+  const negativaEZerada = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: '2026-09-20', primeiraZerada: '2026-10-05' });
+  expect(texto(negativaEZerada)).toBe('13 semanas · negativo a partir de 20/09');
+});
+
+test('🔴 SONDA -- reverter para `find(s => s.saldoAcumulado < 0)` puro, sem o terceiro caso, fica vermelho aqui', () => {
+  //  O `ler()` antigo so achava a primeira NEGATIVA; uma semana zerada sem
+  //  nenhuma negativa nunca entrava no `find`, e `resumoDoFluxo` recebia
+  //  `primeiraNegativa: null` -- caindo direto no texto "positivo". Esta
+  //  sonda fixa que, com o dado de uma semana zerada, o texto NUNCA pode ser
+  //  "positivo nas 13 semanas": se alguem reverter e tirar `primeiraZerada`
+  //  do calculo, o teste acima (`nao diz "positivo"`) fica vermelho porque
+  //  o texto voltaria a ser exatamente esse.
+  const comZero = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: null, primeiraZerada: '2026-10-05' });
+  expect(texto(comZero)).not.toBe('positivo nas 13 semanas');
 });
 
 // ── Decisoes desta tarefa que o plano deixou em aberto, agora presas ─────────
@@ -220,7 +252,7 @@ test('vazio dos demais blocos e pronto e sem cifra: titulos, extrato e cartao', 
 test('a data curta sai do TEXTO da data, sem `new Date` (que volta um dia em Sao Paulo)', () => {
   const r = resumoDaConciliacao({ erro: false, carregando: false, nomeDaConta: 'Caixa', abertaEm: '2026-01-01' });
   expect(texto(r)).toBe('Caixa · conciliação aberta em 01/01');
-  const f = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: '2026-03-01' });
+  const f = resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: '2026-03-01', primeiraZerada: null });
   expect(texto(f)).toBe('13 semanas · negativo a partir de 01/03');
 });
 
@@ -248,14 +280,14 @@ test('as contagens levam o separador de milhar do pt-BR: 12.000 titulos, nunca "
 });
 
 test('fluxo no SINGULAR: "positivo em 1 semana", nunca "positivo na 1 semana"', () => {
-  expect(texto(resumoDoFluxo({ erro: false, carregando: false, semanas: 1, primeiraNegativa: null }))).toBe(
+  expect(texto(resumoDoFluxo({ erro: false, carregando: false, semanas: 1, primeiraNegativa: null, primeiraZerada: null }))).toBe(
     'positivo em 1 semana',
   );
-  expect(texto(resumoDoFluxo({ erro: false, carregando: false, semanas: 1, primeiraNegativa: '2026-11-02' }))).toBe(
+  expect(texto(resumoDoFluxo({ erro: false, carregando: false, semanas: 1, primeiraNegativa: '2026-11-02', primeiraZerada: null }))).toBe(
     '1 semana · negativo a partir de 02/11',
   );
   //  ANCORA: o plural segue como estava.
-  expect(texto(resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: null }))).toBe(
+  expect(texto(resumoDoFluxo({ erro: false, carregando: false, semanas: 13, primeiraNegativa: null, primeiraZerada: null }))).toBe(
     'positivo nas 13 semanas',
   );
 });

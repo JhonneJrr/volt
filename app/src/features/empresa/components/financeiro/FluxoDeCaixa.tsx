@@ -68,6 +68,13 @@ function reduzMovimento(): boolean {
 
 interface Leitura {
   primeiraNegativa: SemanaDeCaixa | null;
+  /** 🔴 Achado 3 (revisão externa): zero NÃO é negativo, mas também não é
+   *  "positivo" — `find(s => s.saldoAcumulado < 0)` nunca acha uma semana
+   *  exatamente zerada, e o resumo (`resumoDoFluxo`) dizia "positivo nas 13
+   *  semanas" para uma projeção que zera numa delas. Só faz sentido quando
+   *  `primeiraNegativa` é `null`: se alguma semana já é negativa, ela já conta
+   *  a história (o texto de domínio não muda por causa de um zero depois). */
+  primeiraZerada: SemanaDeCaixa | null;
   menor: SemanaDeCaixa;
   ultima: SemanaDeCaixa;
   primeira: SemanaDeCaixa;
@@ -76,8 +83,10 @@ interface Leitura {
 function ler(semanas: SemanaDeCaixa[]): Leitura {
   let menor = semanas[0];
   for (const s of semanas) if (s.saldoAcumulado < menor.saldoAcumulado) menor = s;
+  const primeiraNegativa = semanas.find((s) => s.saldoAcumulado < 0) ?? null;
   return {
-    primeiraNegativa: semanas.find((s) => s.saldoAcumulado < 0) ?? null,
+    primeiraNegativa,
+    primeiraZerada: primeiraNegativa === null ? (semanas.find((s) => s.saldoAcumulado === 0) ?? null) : null,
     menor,
     primeira: semanas[0],
     ultima: semanas[semanas.length - 1],
@@ -102,12 +111,14 @@ export function FluxoDeCaixa() {
   );
 
   //  O resumo sai da MESMA projeção que o bloco desenha aberto: o número de
-  //  semanas e a primeira semana negativa (`ler`), nada recalculado.
+  //  semanas, a primeira semana negativa e a primeira zerada (`ler`), nada
+  //  recalculado.
   const resumo = resumoDoFluxo({
     erro: projecao.isError,
     carregando: projecao.isPending,
     semanas: semanas?.length ?? 0,
     primeiraNegativa: leitura?.primeiraNegativa?.semanaInicio ?? null,
+    primeiraZerada: leitura?.primeiraZerada?.semanaInicio ?? null,
   });
 
   let corpo: ReactNode;
