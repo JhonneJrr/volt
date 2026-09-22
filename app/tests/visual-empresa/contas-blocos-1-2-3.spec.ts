@@ -526,7 +526,11 @@ test('12.4: o extrato mostra o dinheiro que andou -- a baixa na data dela, com j
   await expect(extrato.locator('[data-contagem-pendentes]')).toContainText('Pendentes: 2 de 2');
 
   // Os controles do mockup (e), pelo nome acessivel, e o nome da conta na legenda.
-  await expect(extrato.getByLabel('Conta')).toBeVisible();
+  //  `exact`: o bloco agora tem a SETA de recolher, e ela se anuncia pelo titulo
+  //  ("Extrato por conta", via aria-labelledby) -- que CONTEM "Conta". O rotulo
+  //  do seletor continua sendo so "Conta"; a asserção segue a mesma, sobre o mesmo
+  //  <select>, e a ancora positiva e ele estar visivel.
+  await expect(extrato.getByLabel('Conta', { exact: true })).toBeVisible();
   await expect(extrato.getByLabel('Período')).toBeVisible();
   await expect(extrato.getByLabel('Situação')).toBeVisible();
   await expect(extrato.getByLabel('Buscar no extrato')).toBeVisible();

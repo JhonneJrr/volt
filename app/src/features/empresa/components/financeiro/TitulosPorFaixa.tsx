@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
-import { GlassCard, cn } from '../../../../components/ui';
+import { GlassCard, Recolhivel, cn } from '../../../../components/ui';
 import { distribuirNasFaixasDoBanco } from '../../../../lib/aging';
 import type { BaldeDoBanco, FaixaApurada } from '../../../../lib/aging';
 import { formatBRL } from '../../../../lib/format';
@@ -18,7 +18,9 @@ import type { NovoGastoInput } from '../../../gastos/useGastosData';
 import { FaixaDeAging } from '../FaixaDeAging';
 import { ListaDeLancamentos } from '../ListaDeLancamentos';
 import type { AbaDeTitulos } from '../../destinoDeTitulo';
+import { TELA_CONTAS } from '../../blocosDeContas';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
+import { resumoDosTitulos } from './resumosDeBloco';
 
 /**
  * Bloco 2 — A pagar e a receber (`12.1`/`12.3`). É `PendenciasPage` inteira,
@@ -182,6 +184,23 @@ export function TitulosPorFaixa({
       ? (Math.round(totalAReceber * 100) - Math.round(totalAPagar * 100)) / 100
       : null;
 
+  //  O RESUMO do bloco recolhido sai SÓ das duas RPCs de faixa (as mesmas dos
+  //  totalizadores): a quantidade é a soma de `faixa.quantidade`, apurada pelo
+  //  BANCO — nunca `titulosAPagar.data.length`, que o `max_rows` de 1.000 do
+  //  PostgREST corta calado (R2 da spec). Pendente se qualquer das duas estiver
+  //  pendente, erro se qualquer uma falhar: um total `null` nunca vira zero.
+  const somaDasQuantidades = (f: readonly BaldeDoBanco[]) => f.reduce((s, x) => s + x.quantidade, 0);
+  const resumo = resumoDosTitulos({
+    erro: faixasAPagar.isError || faixasAReceber.isError,
+    carregando: faixasAPagar.isPending || faixasAReceber.isPending,
+    quantidade:
+      faixasAPagar.data && faixasAReceber.data
+        ? somaDasQuantidades(faixasAPagar.data) + somaDasQuantidades(faixasAReceber.data)
+        : null,
+    totalAPagar,
+    totalAReceber,
+  });
+
   //  Achar a linha da VIEW a partir do id que a lista devolve: é dela que
   //  saem `conta_id` e `saldo` (nunca de uma soma de baixas no cliente).
   const tituloPorId = useMemo(() => {
@@ -290,62 +309,72 @@ export function TitulosPorFaixa({
     conferir: { vazio: 'Nada pendente de conferência.', idDoTotalBase: 'total-a-conferir' },
   };
 
+  const cabecalho = (
+    <CabecalhoDeBloco
+      id="t-titulos"
+      titulo="A pagar e a receber"
+      legenda="saldo em aberto por vencimento"
+      codigo="12.1–12.3"
+      texto="contas a receber e a pagar"
+    />
+  );
+
+  //  A seta envolve o bloco INTEIRO — totalizadores, sub-abas e painel —, que
+  //  continua montado quando recolhido: a sub-aba (`?aba=`) e as consultas não
+  //  se perdem. O `gap-4` interno é o que a seção já tinha (o painel do
+  //  `Recolhivel` é `gap-3`).
   return (
     <section data-bloco="titulos" data-pendencias aria-labelledby="t-titulos" className="flex flex-col gap-4">
-      <CabecalhoDeBloco
-        id="t-titulos"
-        titulo="A pagar e a receber"
-        legenda="saldo em aberto por vencimento"
-        codigo="12.1–12.3"
-        texto="contas a receber e a pagar"
-      />
+      <Recolhivel tela={TELA_CONTAS} bloco="titulos" idDoCabecalho="t-titulos" cabecalho={cabecalho} resumo={resumo}>
+        <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Totalizador
+              rotulo="a pagar"
+              valor={totalAPagar}
+              carregando={faixasAPagar.isPending}
+              tom="negativo"
+              testId="pendencias-total-a-pagar"
+            />
+            <Totalizador
+              rotulo="a receber"
+              valor={totalAReceber}
+              carregando={faixasAReceber.isPending}
+              tom="positivo"
+              testId="pendencias-total-a-receber"
+            />
+            <Totalizador
+              rotulo="líquido"
+              valor={liquido}
+              carregando={faixasAPagar.isPending || faixasAReceber.isPending}
+              tom={liquido !== null && liquido < 0 ? 'negativo' : 'positivo'}
+              testId="pendencias-total-liquido"
+            />
+          </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Totalizador
-          rotulo="a pagar"
-          valor={totalAPagar}
-          carregando={faixasAPagar.isPending}
-          tom="negativo"
-          testId="pendencias-total-a-pagar"
-        />
-        <Totalizador
-          rotulo="a receber"
-          valor={totalAReceber}
-          carregando={faixasAReceber.isPending}
-          tom="positivo"
-          testId="pendencias-total-a-receber"
-        />
-        <Totalizador
-          rotulo="líquido"
-          valor={liquido}
-          carregando={faixasAPagar.isPending || faixasAReceber.isPending}
-          tom={liquido !== null && liquido < 0 ? 'negativo' : 'positivo'}
-          testId="pendencias-total-liquido"
-        />
-      </div>
+          <BarraDeSubAbas ativa={aba} aoTrocar={aoTrocarAba} />
 
-      <BarraDeSubAbas ativa={aba} aoTrocar={aoTrocarAba} />
-
-      {/* Só o painel ativo é MONTADO, como em `PendenciasPage`. */}
-      <div id={`painel-${aba}`} role="tabpanel" aria-labelledby={`aba-${aba}`}>
-        <EstadoDaBusca carregando={estadoDaAba.carregando} erro={estadoDaAba.erro}>
-          <PainelPorFaixas
-            faixas={paineis[aba].faixas}
-            semFaixa={paineis[aba].semFaixa}
-            vazio={configDaAba[aba].vazio}
-            idDoTotalBase={configDaAba[aba].idDoTotalBase}
-            acao={acaoConferir}
-            setores={setores}
-            edicaoInline={edicaoInline}
-            podeEditar={podeEditar}
-            podeBaixar={podeBaixar}
-            acaoDetalhada={acaoDetalhada}
-            ocupado={(t: Transacao) => tituloOcupado?.(t.id) ?? false}
-            saldoDe={saldoDe}
-            guardaDoFace={guardaDoFace}
-          />
-        </EstadoDaBusca>
-      </div>
+          {/* Só o painel ativo é MONTADO, como em `PendenciasPage`. */}
+          <div id={`painel-${aba}`} role="tabpanel" aria-labelledby={`aba-${aba}`}>
+            <EstadoDaBusca carregando={estadoDaAba.carregando} erro={estadoDaAba.erro}>
+              <PainelPorFaixas
+                faixas={paineis[aba].faixas}
+                semFaixa={paineis[aba].semFaixa}
+                vazio={configDaAba[aba].vazio}
+                idDoTotalBase={configDaAba[aba].idDoTotalBase}
+                acao={acaoConferir}
+                setores={setores}
+                edicaoInline={edicaoInline}
+                podeEditar={podeEditar}
+                podeBaixar={podeBaixar}
+                acaoDetalhada={acaoDetalhada}
+                ocupado={(t: Transacao) => tituloOcupado?.(t.id) ?? false}
+                saldoDe={saldoDe}
+                guardaDoFace={guardaDoFace}
+              />
+            </EstadoDaBusca>
+          </div>
+        </div>
+      </Recolhivel>
     </section>
   );
 }

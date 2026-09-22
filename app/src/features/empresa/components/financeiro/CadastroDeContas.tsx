@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
-import { Button, GlassCard, Icone, cn } from '../../../../components/ui';
+import { Button, GlassCard, Icone, Recolhivel, cn } from '../../../../components/ui';
 import { formatBRL } from '../../../../lib/format';
 import type { Conta } from '../../../../types';
+import { TELA_CONTAS } from '../../blocosDeContas';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
+import { resumoDoCadastro } from './resumosDeBloco';
 
 const ICONE_PADRAO: Record<Conta['tipo'], string> = {
   carteira: 'wallet',
@@ -60,53 +62,68 @@ export function CadastroDeContas({
   aoEditar: (conta: Conta) => void;
   aoRemover: (conta: Conta) => void;
 }) {
+  //  O resumo sai da MESMA lista que o bloco desenha aberto: só contagem, sem
+  //  dinheiro (o saldo mora no bloco 1). Erro e carregando nunca viram "0 contas".
+  const resumo = resumoDoCadastro({
+    erro,
+    carregando,
+    ativas: (contas ?? []).filter((c) => !c.arquivada).length,
+    arquivadas: (contas ?? []).filter((c) => c.arquivada).length,
+  });
+
+  const cabecalho = (
+    <CabecalhoDeBloco
+      id="t-contas"
+      titulo="Contas e cartão"
+      legenda="cadastro"
+      codigo="12.4–12.5"
+      texto="cadastro de contas"
+      acoes={
+        <Button type="button" size="md" onClick={aoCriar}>
+          Nova conta
+        </Button>
+      }
+    />
+  );
+
+  //  A seta envolve TODOS os estados (risco R9 da spec): nenhuma frase mudou, e
+  //  o `role="alert"`/`role="status"` ficou onde estava.
   return (
     <section data-bloco="contas" aria-labelledby="t-contas" className="flex flex-col gap-3">
-      <CabecalhoDeBloco
-        id="t-contas"
-        titulo="Contas e cartão"
-        legenda="cadastro"
-        codigo="12.4–12.5"
-        texto="cadastro de contas"
-        acoes={
-          <Button type="button" size="md" onClick={aoCriar}>
-            Nova conta
-          </Button>
-        }
-      />
-
-      {erro ? (
-        <GlassCard padding="sm">
-          <p role="alert" className="text-sm text-negative">
-            Não consegui carregar as contas agora. Recarregue a página.
-          </p>
-        </GlassCard>
-      ) : carregando ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-live="polite">
-          <span className="sr-only">Carregando contas…</span>
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-28 animate-pulse rounded-glass bg-surface motion-reduce:animate-none" />
-          ))}
-        </div>
-      ) : (contas?.length ?? 0) === 0 ? (
-        <GlassCard padding="sm">
-          <p className="text-sm text-text-secondary">Não consegui carregar suas contas agora. Recarregue a página.</p>
-        </GlassCard>
-      ) : (
-        <ul aria-label="Contas cadastradas" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {contas?.map((conta) => (
-            <li key={conta.id} data-conta={conta.id}>
-              <FichaDaConta
-                conta={conta}
-                souDono={souDono}
-                removendo={removendo}
-                aoEditar={() => aoEditar(conta)}
-                aoRemover={() => aoRemover(conta)}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
+      <Recolhivel tela={TELA_CONTAS} bloco="contas" idDoCabecalho="t-contas" cabecalho={cabecalho} resumo={resumo}>
+        {erro ? (
+          <GlassCard padding="sm">
+            <p role="alert" className="text-sm text-negative">
+              Não consegui carregar as contas agora. Recarregue a página.
+            </p>
+          </GlassCard>
+        ) : carregando ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-live="polite">
+            <span className="sr-only">Carregando contas…</span>
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-28 animate-pulse rounded-glass bg-surface motion-reduce:animate-none" />
+            ))}
+          </div>
+        ) : (contas?.length ?? 0) === 0 ? (
+          <GlassCard padding="sm">
+            <p className="text-sm text-text-secondary">Não consegui carregar suas contas agora. Recarregue a página.</p>
+          </GlassCard>
+        ) : (
+          <ul aria-label="Contas cadastradas" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {contas?.map((conta) => (
+              <li key={conta.id} data-conta={conta.id}>
+                <FichaDaConta
+                  conta={conta}
+                  souDono={souDono}
+                  removendo={removendo}
+                  aoEditar={() => aoEditar(conta)}
+                  aoRemover={() => aoRemover(conta)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Recolhivel>
     </section>
   );
 }

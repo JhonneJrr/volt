@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { CalendarClock, CheckCircle2, Clock } from 'lucide-react';
-import { CLASSE_SELECT_VIDRO, GlassCard, Input, cn } from '../../../../components/ui';
+import { CLASSE_SELECT_VIDRO, GlassCard, Input, Recolhivel, cn } from '../../../../components/ui';
 import { formatBRL, formatDiaMes } from '../../../../lib/format';
 import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
 import {
@@ -25,7 +25,9 @@ import {
 } from '../../../../lib/hooks';
 import { OPCOES_DE_PERIODO, janelaDoPeriodo } from '../../../../lib/periodoDoExtrato';
 import type { PeriodoDoExtrato } from '../../../../lib/periodoDoExtrato';
+import { TELA_CONTAS } from '../../blocosDeContas';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
+import { resumoDoExtrato } from './resumosDeBloco';
 
 /**
  * Bloco 3 — Extrato da conta selecionada (`12.4`). Mockup aprovado, bloco (e)
@@ -203,213 +205,234 @@ export function ExtratoDaConta({ contaId }: { contaId: string | null }) {
       .filter(Boolean)
       .join(' · ') || '—';
 
+  //  O RESUMO do bloco recolhido sai do que o extrato JÁ tem em mãos, e depende
+  //  de TODAS as consultas dele: `erro` e `carregando` são os mesmos do corpo
+  //  (contas, fuso, as duas pernas do extrato, as duas leituras de pendentes e os
+  //  dois saldos do banco). Sem isso "0 movimentos" apareceria enquanto uma perna
+  //  ainda carrega.
+  //  ⚠️ Os movimentos contados são os do PERÍODO (`movimentos`), não os
+  //  `visiveisMovimentos` filtrados pela busca e pela situação: o saldo final ao
+  //  lado é o do período inteiro, e "nenhum movimento" por causa de uma busca
+  //  digitada seria uma frase falsa com o bloco fechado.
+  const resumo = resumoDoExtrato({
+    erro,
+    carregando,
+    nomeDaConta: contaAtual === null ? null : nomeDaConta || null,
+    movimentos: movimentos.length,
+    saldoFinal: saldoFinal.data ?? null,
+  });
+
+  const cabecalho = (
+    <CabecalhoDeBloco
+      id="t-extrato"
+      titulo="Extrato por conta"
+      legenda={nomeDaConta || 'movimento com procedência'}
+      codigo="12.4"
+      texto="conciliação bancária"
+    />
+  );
+
   return (
     <section data-bloco="extrato" aria-labelledby="t-extrato" className="flex flex-col gap-3">
-      <CabecalhoDeBloco
-        id="t-extrato"
-        titulo="Extrato por conta"
-        legenda={nomeDaConta || 'movimento com procedência'}
-        codigo="12.4"
-        texto="conciliação bancária"
-      />
+      <Recolhivel tela={TELA_CONTAS} bloco="extrato" idDoCabecalho="t-extrato" cabecalho={cabecalho} resumo={resumo}>
+        <GlassCard padding="sm" className="flex flex-col gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={idBusca} className={CLASSE_ROTULO}>
+                Buscar no extrato
+              </label>
+              <Input
+                id={idBusca}
+                type="search"
+                placeholder="Descrição, categoria, setor ou origem"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={idConta} className={CLASSE_ROTULO}>
+                Conta
+              </label>
+              <select
+                id={idConta}
+                value={contaAtual ?? ''}
+                onChange={(e) => setEscolhida(e.target.value || null)}
+                disabled={contasAtivas.length === 0}
+                className={CLASSE_SELECT_VIDRO}
+              >
+                {contasAtivas.length === 0 ? <option value="">Nenhuma conta</option> : null}
+                {contasAtivas.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nome}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={idPeriodo} className={CLASSE_ROTULO}>
+                Período
+              </label>
+              <select
+                id={idPeriodo}
+                value={periodo}
+                onChange={(e) => setPeriodo(e.target.value as PeriodoDoExtrato)}
+                className={CLASSE_SELECT_VIDRO}
+              >
+                {OPCOES_DE_PERIODO.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.rotulo}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={idSituacao} className={CLASSE_ROTULO}>
+                Situação
+              </label>
+              <select
+                id={idSituacao}
+                value={situacao}
+                onChange={(e) => setSituacao(e.target.value as Situacao)}
+                className={CLASSE_SELECT_VIDRO}
+              >
+                {OPCOES_DE_SITUACAO.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.rotulo}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
 
-      <GlassCard padding="sm" className="flex flex-col gap-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={idBusca} className={CLASSE_ROTULO}>
-              Buscar no extrato
-            </label>
-            <Input
-              id={idBusca}
-              type="search"
-              placeholder="Descrição, categoria, setor ou origem"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={idConta} className={CLASSE_ROTULO}>
-              Conta
-            </label>
-            <select
-              id={idConta}
-              value={contaAtual ?? ''}
-              onChange={(e) => setEscolhida(e.target.value || null)}
-              disabled={contasAtivas.length === 0}
-              className={CLASSE_SELECT_VIDRO}
-            >
-              {contasAtivas.length === 0 ? <option value="">Nenhuma conta</option> : null}
-              {contasAtivas.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nome}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={idPeriodo} className={CLASSE_ROTULO}>
-              Período
-            </label>
-            <select
-              id={idPeriodo}
-              value={periodo}
-              onChange={(e) => setPeriodo(e.target.value as PeriodoDoExtrato)}
-              className={CLASSE_SELECT_VIDRO}
-            >
-              {OPCOES_DE_PERIODO.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.rotulo}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={idSituacao} className={CLASSE_ROTULO}>
-              Situação
-            </label>
-            <select
-              id={idSituacao}
-              value={situacao}
-              onChange={(e) => setSituacao(e.target.value as Situacao)}
-              className={CLASSE_SELECT_VIDRO}
-            >
-              {OPCOES_DE_SITUACAO.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.rotulo}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {erro ? (
-          <p role="alert" className="text-sm text-negative">
-            Não consegui carregar o extrato agora. Recarregue a página.
-          </p>
-        ) : carregando ? (
-          <div role="status" aria-live="polite" className="h-40 animate-pulse rounded-glass-sm bg-surface motion-reduce:animate-none">
-            <span className="sr-only">Carregando o extrato…</span>
-          </div>
-        ) : contaAtual === null ? (
-          <p className="text-sm text-text-secondary">Nenhuma conta ativa para mostrar o extrato.</p>
-        ) : (
-          <div data-rolagem-x className="overflow-x-auto">
-            <table className="w-full min-w-[720px] border-collapse text-sm">
-              <caption className="sr-only">
-                Extrato da conta {nomeDaConta}: saldo anterior, movimentos com a origem de cada um e saldo final;
-                depois os agendados e os títulos pendentes pelo saldo em aberto
-              </caption>
-              <thead>
-                <tr>
-                  {['Data', 'Movimento', 'Categoria · setor', 'Nasceu de', 'Valor', 'Situação'].map((c) => (
-                    <th
-                      key={c}
-                      scope="col"
-                      className={cn(
-                        'border-b border-border-glass-strong bg-surface-sunken px-2.5 py-2 font-dado text-[10px] font-semibold tracking-[0.12em] whitespace-nowrap text-text-secondary uppercase',
-                        c === 'Valor' ? 'text-right' : 'text-left',
-                      )}
-                    >
-                      {c}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              {mostra('efetivadas') ? (
-                <tbody>
-                  <LinhaDeSaldo marca="data-saldo-anterior" rotulo="Saldo anterior" data={vespera} valor={saldoAnterior.data} />
-                  {visiveisMovimentos.length > 0 ? (
-                    visiveisMovimentos.map((l) => (
+          {erro ? (
+            <p role="alert" className="text-sm text-negative">
+              Não consegui carregar o extrato agora. Recarregue a página.
+            </p>
+          ) : carregando ? (
+            <div role="status" aria-live="polite" className="h-40 animate-pulse rounded-glass-sm bg-surface motion-reduce:animate-none">
+              <span className="sr-only">Carregando o extrato…</span>
+            </div>
+          ) : contaAtual === null ? (
+            <p className="text-sm text-text-secondary">Nenhuma conta ativa para mostrar o extrato.</p>
+          ) : (
+            <div data-rolagem-x className="overflow-x-auto">
+              <table className="w-full min-w-[720px] border-collapse text-sm">
+                <caption className="sr-only">
+                  Extrato da conta {nomeDaConta}: saldo anterior, movimentos com a origem de cada um e saldo final;
+                  depois os agendados e os títulos pendentes pelo saldo em aberto
+                </caption>
+                <thead>
+                  <tr>
+                    {['Data', 'Movimento', 'Categoria · setor', 'Nasceu de', 'Valor', 'Situação'].map((c) => (
+                      <th
+                        key={c}
+                        scope="col"
+                        className={cn(
+                          'border-b border-border-glass-strong bg-surface-sunken px-2.5 py-2 font-dado text-[10px] font-semibold tracking-[0.12em] whitespace-nowrap text-text-secondary uppercase',
+                          c === 'Valor' ? 'text-right' : 'text-left',
+                        )}
+                      >
+                        {c}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                {mostra('efetivadas') ? (
+                  <tbody>
+                    <LinhaDeSaldo marca="data-saldo-anterior" rotulo="Saldo anterior" data={vespera} valor={saldoAnterior.data} />
+                    {visiveisMovimentos.length > 0 ? (
+                      visiveisMovimentos.map((l) => (
+                        <Linha key={l.chave} linha={l} categoriaESetor={nomeDaCategoriaESetor(l)} />
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={6} className="px-2.5 py-3 text-sm text-text-secondary">
+                          {movimentos.length === 0
+                            ? 'Nenhum movimento efetivado nesta conta no período.'
+                            : 'Nada no extrato bate com a busca.'}
+                        </td>
+                      </tr>
+                    )}
+                    <LinhaDeSaldo marca="data-saldo-final" rotulo="Saldo final" data={corte} valor={saldoFinal.data} />
+                    {busca.trim() ? (
+                      <tr>
+                        <td colSpan={6} className="px-2.5 py-1.5 text-xs text-text-muted">
+                          Com a busca ativa, as linhas visíveis são parte do período; os dois saldos são do período inteiro.
+                        </td>
+                      </tr>
+                    ) : null}
+                    {divergeDoBloco1 ? (
+                      <tr>
+                        <td data-extrato-diverge-do-bloco-1 colSpan={6} className="px-2.5 py-2 text-xs text-negative">
+                          O saldo final deste extrato ({formatBRL(saldoFinal.data)}) não bate com o saldo efetivado da
+                          mesma conta na posição de caixa ({formatBRL(efetivadoNoBloco1)}). Recarregue a página antes de
+                          usar qualquer um dos dois.
+                        </td>
+                      </tr>
+                    ) : null}
+                    {conferencia && !conferencia.fecha ? (
+                      <tr>
+                        <td data-extrato-nao-fecha colSpan={6} className="px-2.5 py-2 text-xs text-negative">
+                          As linhas deste período não fecham com o saldo do banco (falta alguma linha na consulta).
+                          Os dois saldos acima são os do banco; encurte o período para ver todos os movimentos.
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                ) : null}
+                {visiveisAgendados.length > 0 ? (
+                  <tbody data-secao-agendados>
+                    <tr>
+                      <th
+                        colSpan={6}
+                        scope="colgroup"
+                        className="border-b border-border-glass bg-surface-sunken px-2.5 py-1.5 text-left font-dado text-[10px] font-semibold tracking-[0.12em] text-text-secondary uppercase"
+                      >
+                        Agendado · efetivado com data depois de hoje, fora do saldo final
+                      </th>
+                    </tr>
+                    {visiveisAgendados.map((l) => (
                       <Linha key={l.chave} linha={l} categoriaESetor={nomeDaCategoriaESetor(l)} />
-                    ))
-                  ) : (
+                    ))}
+                  </tbody>
+                ) : null}
+                {visiveisPendentes.length > 0 ? (
+                  <tbody data-secao-pendentes>
                     <tr>
-                      <td colSpan={6} className="px-2.5 py-3 text-sm text-text-secondary">
-                        {movimentos.length === 0
-                          ? 'Nenhum movimento efetivado nesta conta no período.'
-                          : 'Nada no extrato bate com a busca.'}
-                      </td>
+                      <th
+                        colSpan={6}
+                        scope="colgroup"
+                        className="border-b border-border-glass bg-surface-sunken px-2.5 py-1.5 text-left font-dado text-[10px] font-semibold tracking-[0.12em] text-alerta uppercase"
+                      >
+                        A realizar · títulos pendentes pelo saldo em aberto
+                      </th>
                     </tr>
-                  )}
-                  <LinhaDeSaldo marca="data-saldo-final" rotulo="Saldo final" data={corte} valor={saldoFinal.data} />
-                  {busca.trim() ? (
-                    <tr>
-                      <td colSpan={6} className="px-2.5 py-1.5 text-xs text-text-muted">
-                        Com a busca ativa, as linhas visíveis são parte do período; os dois saldos são do período inteiro.
-                      </td>
-                    </tr>
-                  ) : null}
-                  {divergeDoBloco1 ? (
-                    <tr>
-                      <td data-extrato-diverge-do-bloco-1 colSpan={6} className="px-2.5 py-2 text-xs text-negative">
-                        O saldo final deste extrato ({formatBRL(saldoFinal.data)}) não bate com o saldo efetivado da
-                        mesma conta na posição de caixa ({formatBRL(efetivadoNoBloco1)}). Recarregue a página antes de
-                        usar qualquer um dos dois.
-                      </td>
-                    </tr>
-                  ) : null}
-                  {conferencia && !conferencia.fecha ? (
-                    <tr>
-                      <td data-extrato-nao-fecha colSpan={6} className="px-2.5 py-2 text-xs text-negative">
-                        As linhas deste período não fecham com o saldo do banco (falta alguma linha na consulta).
-                        Os dois saldos acima são os do banco; encurte o período para ver todos os movimentos.
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              ) : null}
-              {visiveisAgendados.length > 0 ? (
-                <tbody data-secao-agendados>
-                  <tr>
-                    <th
-                      colSpan={6}
-                      scope="colgroup"
-                      className="border-b border-border-glass bg-surface-sunken px-2.5 py-1.5 text-left font-dado text-[10px] font-semibold tracking-[0.12em] text-text-secondary uppercase"
-                    >
-                      Agendado · efetivado com data depois de hoje, fora do saldo final
-                    </th>
-                  </tr>
-                  {visiveisAgendados.map((l) => (
-                    <Linha key={l.chave} linha={l} categoriaESetor={nomeDaCategoriaESetor(l)} />
-                  ))}
-                </tbody>
-              ) : null}
-              {visiveisPendentes.length > 0 ? (
-                <tbody data-secao-pendentes>
-                  <tr>
-                    <th
-                      colSpan={6}
-                      scope="colgroup"
-                      className="border-b border-border-glass bg-surface-sunken px-2.5 py-1.5 text-left font-dado text-[10px] font-semibold tracking-[0.12em] text-alerta uppercase"
-                    >
-                      A realizar · títulos pendentes pelo saldo em aberto
-                    </th>
-                  </tr>
-                  {visiveisPendentes.map((l) => (
-                    <Linha key={l.chave} linha={l} categoriaESetor={nomeDaCategoriaESetor(l)} />
-                  ))}
-                </tbody>
-              ) : null}
-            </table>
-          </div>
-        )}
+                    {visiveisPendentes.map((l) => (
+                      <Linha key={l.chave} linha={l} categoriaESetor={nomeDaCategoriaESetor(l)} />
+                    ))}
+                  </tbody>
+                ) : null}
+              </table>
+            </div>
+          )}
 
-        {!erro && !carregando && contaAtual !== null ? (
-          <div className="flex flex-col gap-0.5 font-dado text-[11px] text-text-muted">
-            <p data-contagem-movimentos>
-              Movimentos: {visiveisMovimentos.length} de {movimentos.length} · agendados: {visiveisAgendados.length} de{' '}
-              {agendados.length}
-              {tetoNosMovimentos ? ' — a consulta de movimentos parou no limite de 1.000 linhas; encurte o período' : ''}
-            </p>
-            <p data-contagem-pendentes>
-              Pendentes: {visiveisPendentes.length} de {pendentes.length}
-              {tetoNosPendentes
-                ? ' — a consulta de pendentes parou no limite de 1.000 linhas; parte deles pode não estar aqui'
-                : ''}
-            </p>
-          </div>
-        ) : null}
-      </GlassCard>
+          {!erro && !carregando && contaAtual !== null ? (
+            <div className="flex flex-col gap-0.5 font-dado text-[11px] text-text-muted">
+              <p data-contagem-movimentos>
+                Movimentos: {visiveisMovimentos.length} de {movimentos.length} · agendados: {visiveisAgendados.length} de{' '}
+                {agendados.length}
+                {tetoNosMovimentos ? ' — a consulta de movimentos parou no limite de 1.000 linhas; encurte o período' : ''}
+              </p>
+              <p data-contagem-pendentes>
+                Pendentes: {visiveisPendentes.length} de {pendentes.length}
+                {tetoNosPendentes
+                  ? ' — a consulta de pendentes parou no limite de 1.000 linhas; parte deles pode não estar aqui'
+                  : ''}
+              </p>
+            </div>
+          ) : null}
+        </GlassCard>
+      </Recolhivel>
     </section>
   );
 }

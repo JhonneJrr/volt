@@ -13,7 +13,8 @@
  * teste de FUMACA (`contas-fumaca.spec.ts`), que continua intocado.
  */
 import { expect, test } from 'playwright/test';
-import { CAIXA, ITAU, montar } from '../helpers/contasMock';
+import type { Page } from 'playwright/test';
+import { CAIXA, CARTAO, ITAU, montar } from '../helpers/contasMock';
 
 const BOTAO_POSICAO = '[data-recolher="posicao"]';
 
@@ -161,4 +162,376 @@ test('12.5: o alvo da seta tem 44px e em 360px a secao nao transborda, aberta ou
   const recolhida = await medir();
   expect(recolhida.direita).toBeLessThanOrEqual(361);
   expect(recolhida.transborda).toBeLessThanOrEqual(1);
+});
+
+// ── T4: as outras seis secoes ────────────────────────────────────────────────
+
+/** Os SETE recolhiveis, na ordem em que a tela os empilha. */
+const SETE = ['posicao', 'contas', 'cartao', 'titulos', 'conciliacao', 'extrato', 'fluxo'];
+
+test('12.1-12.5: as SETE secoes recolhem, e cada seta controla uma regiao que existe', async ({ page }) => {
+  const escapou = await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/empresa/contas');
+  await expect(page.locator('[data-bloco="posicao"] [data-valor]').first()).toBeVisible(); // ancora
+
+  const ordem = await page
+    .locator('[data-recolher]')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('data-recolher')));
+  expect(ordem).toEqual(SETE);
+
+  for (const bloco of SETE) {
+    const botao = page.locator(`[data-recolher="${bloco}"]`);
+    await expect(botao, bloco).toHaveAttribute('aria-expanded', 'true');
+    const id = await botao.getAttribute('aria-controls');
+    expect(id, `aria-controls de ${bloco}`).toBe(`regiao-contas-${bloco}`);
+    await expect(page.locator(`#${id}`), `regiao de ${bloco}`).toHaveCount(1);
+  }
+  expect(escapou).toEqual([]);
+});
+
+/**
+ * Um marcador do CORPO de cada bloco, para provar que recolher ESCONDE e nao
+ * DESMONTA (spec 6.4): visivel aberto, presente-e-invisivel recolhido.
+ */
+const MARCADOR_DO_CORPO: Record<string, string> = {
+  posicao: '[data-bloco="posicao"] [data-valor]',
+  contas: '[data-conta]',
+  cartao: '[data-cartao]',
+  titulos: '[data-testid="pendencias-total-a-pagar"]',
+  conciliacao: '[data-bloco="conciliacao"] select',
+  extrato: '[data-bloco="extrato"] table',
+  fluxo: '[data-bloco="fluxo"] [data-virada]',
+};
+
+test('12.1-12.5: recolher os SETE deixa os sete titulos e os sete resumos na tela, cada um com o seu numero', async ({ page }) => {
+  const escapou = await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas');
+  await expect(page.locator('[data-bloco="posicao"] [data-valor]').first()).toBeVisible(); // ancora
+
+  //  ANCORA POSITIVA do "montado e escondido": aberto, o corpo de cada bloco esta VISIVEL.
+  for (const bloco of SETE) {
+    await expect(page.locator(MARCADOR_DO_CORPO[bloco]).first(), `${bloco} aberto`).toBeVisible();
+  }
+
+  for (const bloco of SETE) {
+    await page.locator(`[data-recolher="${bloco}"]`).focus();
+    await page.keyboard.press('Enter');
+  }
+
+  for (const bloco of SETE) {
+    await expect(page.locator(`#regiao-contas-${bloco}`), bloco).toHaveCSS('display', 'none');
+    await expect(page.locator(`[data-bloco="${bloco}"] h2`), bloco).toBeVisible();
+    const resumo = page.locator(`[data-resumo="${bloco}"]`);
+    await expect(resumo, bloco).toBeVisible();
+    //  Nenhum dos sete inventa cifra zero com o bloco fechado, e nenhum ficou
+    //  preso em "apurando" (a ancora positiva e o texto do DADO que o mock deu,
+    //  conferido logo abaixo).
+    await expect(resumo, bloco).not.toContainText('R$ 0,00');
+    await expect(resumo, bloco).not.toContainText('apurando');
+    await expect(resumo, bloco).not.toContainText('não consegui apurar');
+  }
+
+  //  O texto EXATO de cada um, do mock: e o que prova que o resumo sai do dado
+  //  que o bloco ja tem em maos.
+  await expect(page.locator('[data-resumo="posicao"]')).toContainText('Consolidado R$ 9.200,00');
+  await expect(page.locator('[data-resumo="contas"]')).toHaveText('3 contas ativas · 0 arquivadas');
+  await expect(page.locator('[data-resumo="cartao"]')).toHaveText('1 cartão · 0 com fatura em aberto');
+  await expect(page.locator('[data-resumo="titulos"]')).toHaveText('nenhum título em aberto');
+  await expect(page.locator('[data-resumo="conciliacao"]')).toHaveText('Caixa · nenhuma conciliação aberta');
+  await expect(page.locator('[data-resumo="extrato"]')).toHaveText('Caixa · nenhum movimento no período');
+  await expect(page.locator('[data-resumo="fluxo"]')).toHaveText('13 semanas · negativo a partir de 16/11');
+
+  //  Os sete `data-bloco` continuam existindo uma vez cada -- recolher esconde,
+  //  nao desmonta (spec 6.4): o corpo segue NO DOM, so que invisivel.
+  for (const bloco of SETE) {
+    await expect(page.locator(`[data-bloco="${bloco}"]`), bloco).toHaveCount(1);
+    await expect(page.locator(MARCADOR_DO_CORPO[bloco]).first(), `${bloco} recolhido`).toBeAttached();
+    await expect(page.locator(MARCADOR_DO_CORPO[bloco]).first(), `${bloco} recolhido`).toBeHidden();
+  }
+  expect(escapou).toEqual([]);
+});
+
+test('12.1-12.5: a ancora #bloco-contas tem DUAS setas, porque empilha duas secoes', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas');
+  await expect(page.locator('[data-bloco="contas"] h2')).toHaveText('Contas e cartão'); // ancora
+  const setas = await page
+    .locator('#bloco-contas [data-recolher]')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('data-recolher')));
+  expect(setas).toEqual(['contas', 'cartao']);
+  //  As demais ancoras tem UMA cada.
+  for (const ancora of ['bloco-posicao', 'bloco-titulos', 'bloco-conciliacao', 'bloco-extrato', 'bloco-fluxo']) {
+    await expect(page.locator(`#${ancora} [data-recolher]`), ancora).toHaveCount(1);
+  }
+
+  //  Cada uma das duas recolhe SOZINHA: recolher o cadastro nao leva o cartao.
+  await page.locator('[data-recolher="contas"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-resumo="contas"]')).toBeVisible(); // ancora do estado recolhido
+  await expect(page.locator('[data-recolher="cartao"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('[data-resumo="cartao"]')).toHaveCount(0);
+  await expect(page.locator('[data-cartao]')).toBeVisible();
+});
+
+test('12.1-12.5: o bloco recolhido NAO perde a consulta -- o resumo continua com numero', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas');
+  const porConta = page.getByRole('list', { name: 'Saldo efetivado por conta' });
+  await expect(porConta.getByRole('listitem').filter({ hasText: 'Itaú PJ' })).toContainText('R$ 8.000,00'); // ancora
+
+  await page.locator('[data-recolher="posicao"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-resumo="posicao"]')).toContainText('R$ 9.200,00');
+
+  //  Expandir de volta: o corpo estava la o tempo todo.
+  await page.keyboard.press('Enter');
+  await expect(porConta.getByRole('listitem').filter({ hasText: 'Itaú PJ' })).toContainText('R$ 8.000,00');
+});
+
+test('12.1-12.5: em 360px nenhuma secao transborda com a seta no cabecalho, aberta ou recolhida', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas');
+  await expect(page.locator('[data-bloco="contas"] h2')).toBeVisible(); // ancora
+
+  const medirTodas = async (quando: string) => {
+    for (const bloco of SETE) {
+      const medida = await page.locator(`[data-bloco="${bloco}"]`).evaluate((el) => ({
+        direita: el.getBoundingClientRect().right,
+        transborda: el.scrollWidth - el.clientWidth,
+      }));
+      expect(medida.direita, `${bloco} cabe na janela (${quando})`).toBeLessThanOrEqual(361);
+      expect(medida.transborda, `${bloco} nao transborda (${quando})`).toBeLessThanOrEqual(1);
+    }
+  };
+  await medirTodas('aberta');
+  //  E o alvo da seta tem 44px de altura.
+  for (const bloco of SETE) {
+    const caixa = await page.locator(`[data-recolher="${bloco}"]`).boundingBox();
+    expect(caixa?.height ?? 0, `alvo de ${bloco}`).toBeGreaterThanOrEqual(44);
+  }
+
+  for (const bloco of SETE) {
+    await page.locator(`[data-recolher="${bloco}"]`).focus();
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.locator('[data-resumo="fluxo"]')).toBeVisible(); // ancora do estado recolhido
+  await medirTodas('recolhida');
+});
+
+/**
+ * Tudo recolhido DESDE O INICIO (memoria gravada antes da pagina existir) e as
+ * consultas seguradas: e o momento em que um resumo por concatenacao diria
+ * "Consolidado R$ 0,00" para uma empresa com R$ 9.200,00 em caixa.
+ */
+test('12.1-12.5: enquanto as consultas correm, os sete resumos dizem "apurando" -- nunca R$ 0,00 -- e depois o numero', async ({ page }) => {
+  await page.addInitScript((blocos) => {
+    for (const b of blocos) localStorage.setItem(`volt.blocos.contas.${b}`, '1');
+  }, SETE);
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+
+  let soltar!: () => void;
+  const portao = new Promise<void>((resolve) => {
+    soltar = resolve;
+  });
+  //  Registrada DEPOIS de `montar` (a ultima rota vence) e devolvendo o pedido
+  //  ao mock de baixo com `fallback()` quando o portao abre.
+  await page.route(
+    /\/rest\/v1\/(contas|fatura_de_cartao|conciliacoes|titulos_em_aberto|titulo_baixas|transacoes|calendarios_expediente|rpc\/(posicao_de_caixa|titulos_por_faixa|projecao_de_caixa|saldo_efetivado_da_conta|ciclo_do_cartao))/,
+    async (r) => {
+      await portao;
+      await r.fallback();
+    },
+  );
+  await page.goto('/empresa/contas');
+
+  for (const bloco of SETE) {
+    const resumo = page.locator(`[data-resumo="${bloco}"]`);
+    //  ANCORA POSITIVA: o resumo existe e diz que esta apurando; so depois o negativo.
+    await expect(resumo, bloco).toHaveText('apurando…');
+    await expect(resumo, bloco).not.toContainText('R$');
+    await expect(page.locator(`[data-recolher="${bloco}"]`), bloco).toHaveAttribute('aria-expanded', 'false');
+  }
+
+  soltar();
+  await expect(page.locator('[data-resumo="posicao"]')).toContainText('Consolidado R$ 9.200,00');
+  await expect(page.locator('[data-resumo="fluxo"]')).toHaveText('13 semanas · negativo a partir de 16/11');
+  for (const bloco of SETE) {
+    await expect(page.locator(`[data-resumo="${bloco}"]`), bloco).not.toContainText('apurando');
+  }
+});
+
+test('12.1-12.5: a consulta que falha vira "nao consegui apurar agora", nunca R$ 0,00 -- e as outras seguem com numero', async ({ page }) => {
+  await page.addInitScript((blocos) => {
+    for (const b of blocos) localStorage.setItem(`volt.blocos.contas.${b}`, '1');
+  }, SETE);
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.route('**/rest/v1/rpc/posicao_de_caixa*', (r) =>
+    r.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"falhou"}' }),
+  );
+  await page.goto('/empresa/contas');
+
+  const resumo = page.locator('[data-resumo="posicao"]');
+  await expect(resumo).toHaveText('não consegui apurar agora');
+  await expect(resumo).not.toContainText('R$');
+  //  ANCORA POSITIVA de que so ESTE bloco falhou: o cadastro segue com numero.
+  await expect(page.locator('[data-resumo="contas"]')).toHaveText('3 contas ativas · 0 arquivadas');
+});
+
+/**
+ * A TABELA das dependencias: para cada bloco, CADA consulta de que o resumo
+ * depende, uma por vez. E o que pega o resumo que so olha o estado de UMA das
+ * consultas: "0 com fatura em aberto" com as faturas ainda carregando,
+ * "nenhuma conciliacao aberta" com as conciliacoes ainda carregando.
+ * `apurar: false` = so o caso pendente (o fuso do espaco falhando nao e "erro
+ * de consulta" com o mesmo desfecho em todos os blocos).
+ */
+type Consulta = { bloco: string; nome: string; casa: (url: string, corpo: unknown) => boolean; apurar?: boolean };
+const REST = '/rest/v1/';
+const DEPENDENCIAS: Consulta[] = [
+  { bloco: 'posicao', nome: 'posicao_de_caixa', casa: (u) => u.includes(`${REST}rpc/posicao_de_caixa`) },
+  { bloco: 'contas', nome: 'contas', casa: (u) => u.includes(`${REST}contas?`) },
+  { bloco: 'cartao', nome: 'contas', casa: (u) => u.includes(`${REST}contas?`) },
+  { bloco: 'cartao', nome: 'fatura_de_cartao', casa: (u) => u.includes(`${REST}fatura_de_cartao`) },
+  {
+    bloco: 'titulos',
+    nome: 'titulos_por_faixa (a pagar)',
+    casa: (u, c) => u.includes(`${REST}rpc/titulos_por_faixa`) && (c as { p_tipo?: string } | null)?.p_tipo === 'saida',
+  },
+  {
+    bloco: 'titulos',
+    nome: 'titulos_por_faixa (a receber)',
+    casa: (u, c) => u.includes(`${REST}rpc/titulos_por_faixa`) && (c as { p_tipo?: string } | null)?.p_tipo === 'entrada',
+  },
+  { bloco: 'conciliacao', nome: 'contas', casa: (u) => u.includes(`${REST}contas?`) },
+  { bloco: 'conciliacao', nome: 'conciliacoes', casa: (u) => u.includes(`${REST}conciliacoes`) },
+  { bloco: 'conciliacao', nome: 'calendarios_expediente', casa: (u) => u.includes(`${REST}calendarios_expediente`), apurar: false },
+  { bloco: 'extrato', nome: 'contas', casa: (u) => u.includes(`${REST}contas?`) },
+  { bloco: 'extrato', nome: 'calendarios_expediente', casa: (u) => u.includes(`${REST}calendarios_expediente`), apurar: false },
+  { bloco: 'extrato', nome: 'titulo_baixas', casa: (u) => u.includes(`${REST}titulo_baixas`) },
+  { bloco: 'extrato', nome: 'transacoes', casa: (u) => u.includes(`${REST}transacoes`) },
+  { bloco: 'extrato', nome: 'saldo_efetivado_da_conta', casa: (u) => u.includes(`${REST}rpc/saldo_efetivado_da_conta`) },
+  { bloco: 'extrato', nome: 'titulos_em_aberto', casa: (u) => u.includes(`${REST}titulos_em_aberto`) },
+  { bloco: 'fluxo', nome: 'projecao_de_caixa', casa: (u) => u.includes(`${REST}rpc/projecao_de_caixa`) },
+];
+
+async function abrirTudoRecolhido(page: Page) {
+  await page.addInitScript((blocos) => {
+    for (const b of blocos) localStorage.setItem(`volt.blocos.contas.${b}`, '1');
+  }, SETE);
+  return montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+}
+
+for (const c of DEPENDENCIAS) {
+  test(`12.1-12.5: ${c.bloco}: com "${c.nome}" pendente o resumo diz "apurando", nunca R$ 0,00 nem 0`, async ({ page }) => {
+    await abrirTudoRecolhido(page);
+    let soltar!: () => void;
+    const portao = new Promise<void>((resolve) => {
+      soltar = resolve;
+    });
+    await page.route('**/rest/v1/**', async (r) => {
+      const corpo = r.request().method() === 'POST' ? r.request().postDataJSON() : null;
+      if (!c.casa(r.request().url(), corpo)) return r.fallback();
+      await portao;
+      return r.fallback();
+    });
+    try {
+      await page.goto('/empresa/contas');
+      //  ANCORA POSITIVA: a seta do bloco esta na tela, recolhida -- so entao o texto.
+      await expect(page.locator(`[data-recolher="${c.bloco}"]`)).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.locator(`[data-resumo="${c.bloco}"]`)).toHaveText('apurando…');
+      await expect(page.locator(`[data-resumo="${c.bloco}"]`)).not.toContainText('R$');
+    } finally {
+      soltar();
+    }
+  });
+
+  if (c.apurar === false) continue;
+  test(`12.1-12.5: ${c.bloco}: com "${c.nome}" falhando o resumo diz "nao consegui apurar agora", nunca R$ 0,00 nem 0`, async ({ page }) => {
+    await abrirTudoRecolhido(page);
+    await page.route('**/rest/v1/**', (r) => {
+      const corpo = r.request().method() === 'POST' ? r.request().postDataJSON() : null;
+      if (!c.casa(r.request().url(), corpo)) return r.fallback();
+      return r.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"falhou"}' });
+    });
+    await page.goto('/empresa/contas');
+    await expect(page.locator(`[data-recolher="${c.bloco}"]`)).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator(`[data-resumo="${c.bloco}"]`)).toHaveText('não consegui apurar agora');
+    await expect(page.locator(`[data-resumo="${c.bloco}"]`)).not.toContainText('R$');
+  });
+}
+
+test('12.1: a contagem de titulos do resumo e a do BANCO, nao a das linhas da view', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] }); // a view devolve 2 linhas
+  //  O banco diz que ha 1.200 a pagar e 300 a receber: `max_rows` de 1.000 corta
+  //  a view calada, e a contagem que vale e a de `faixa.quantidade`.
+  await page.route('**/rest/v1/rpc/titulos_por_faixa*', (r) => {
+    const { p_tipo } = r.request().postDataJSON() as { p_tipo: string };
+    const corpo =
+      p_tipo === 'saida'
+        ? [{ faixa: 'vencido_30', quantidade: 1200, total: '48000.00' }]
+        : [{ faixa: 'vence_em_5', quantidade: 300, total: '9000.00' }];
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(corpo) });
+  });
+  await page.goto('/empresa/contas');
+  await expect(page.getByTestId('pendencias-total-a-pagar')).toContainText('R$ 48.000,00'); // ancora
+
+  await page.locator('[data-recolher="titulos"]').focus();
+  await page.keyboard.press('Enter');
+  const resumo = page.locator('[data-resumo="titulos"]');
+  await expect(resumo).toContainText('1500 títulos');
+  await expect(resumo).toContainText('a pagar R$ 48.000,00');
+  await expect(resumo).toContainText('a receber R$ 9.000,00');
+});
+
+const DIRETO_DO_EXTRATO = [
+  {
+    id: 'd1', conta_id: 'c1', tipo: 'entrada', data: '2026-09-05', descricao: 'Venda balcao', valor: '305.00',
+    setor_id: null, categoria_id: null, origem: 'manual', transferencia_id: null, titulo_baixas: [],
+  },
+];
+
+test('12.4: extrato recolhido: a busca digitada fica, e o resumo nao segue o filtro', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.route('**/rest/v1/transacoes*', (r) => {
+    const u = r.request().url();
+    const ehPernaB = u.includes('conta_id=eq.c1') && u.includes('titulo_baixas=is.null');
+    return r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(ehPernaB ? DIRETO_DO_EXTRATO : []),
+    });
+  });
+  await page.goto('/empresa/contas');
+  const busca = page.getByRole('searchbox', { name: 'Buscar no extrato' });
+  await expect(page.getByText('Venda balcao')).toBeVisible(); // ancora: o movimento montou
+
+  await busca.fill('zzz-nada-bate');
+  await expect(page.getByText('Nada no extrato bate com a busca.')).toBeVisible(); // o filtro esconde a linha
+
+  await page.locator('[data-recolher="extrato"]').focus();
+  await page.keyboard.press('Enter');
+  //  O filtro escondeu a linha, mas o extrato TEM 1 movimento: o resumo diz a
+  //  verdade do periodo, nunca "nenhum movimento" por causa de uma busca.
+  const resumo = page.locator('[data-resumo="extrato"]');
+  await expect(resumo).toContainText('1 movimento');
+  await expect(resumo).not.toContainText('nenhum movimento');
+  await expect(resumo).toContainText('saldo final R$ 9.200,00');
+
+  await page.keyboard.press('Enter');
+  await expect(busca).toHaveValue('zzz-nada-bate');
+  await expect(page.getByText('Nada no extrato bate com a busca.')).toBeVisible();
+});
+
+test('12.1: a sub-aba de titulos sobrevive a recolher e expandir', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas?aba=receber');
+  await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true'); // ancora
+
+  await page.locator('[data-recolher="titulos"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-resumo="titulos"]')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true');
 });

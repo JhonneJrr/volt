@@ -12,12 +12,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { GlassCard, cn } from '../../../../components/ui';
+import { GlassCard, Recolhivel, cn } from '../../../../components/ui';
 import { formatBRL, formatBRLCompacto } from '../../../../lib/format';
 import { carimbarApuracao } from '../../../../lib/carimbo';
 import { useProjecaoDeCaixa } from '../../../../lib/hooks';
 import type { SemanaDeCaixa } from '../../../../lib/services/financeiro';
+import { TELA_CONTAS } from '../../blocosDeContas';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
+import { resumoDoFluxo } from './resumosDeBloco';
 
 /**
  * Bloco 5 — Fluxo de caixa de 13 semanas (`12.5`). Mockup aprovado, bloco (f)
@@ -99,6 +101,15 @@ export function FluxoDeCaixa() {
     />
   );
 
+  //  O resumo sai da MESMA projeção que o bloco desenha aberto: o número de
+  //  semanas e a primeira semana negativa (`ler`), nada recalculado.
+  const resumo = resumoDoFluxo({
+    erro: projecao.isError,
+    carregando: projecao.isPending,
+    semanas: semanas?.length ?? 0,
+    primeiraNegativa: leitura?.primeiraNegativa?.semanaInicio ?? null,
+  });
+
   let corpo: ReactNode;
   if (projecao.isError) {
     corpo = (
@@ -124,10 +135,11 @@ export function FluxoDeCaixa() {
 
   return (
     <section data-bloco="fluxo" aria-labelledby="t-fluxo" className="flex flex-col gap-3">
-      {cabecalho}
-      <GlassCard padding="sm" className="flex flex-col gap-3">
-        {corpo}
-      </GlassCard>
+      <Recolhivel tela={TELA_CONTAS} bloco="fluxo" idDoCabecalho="t-fluxo" cabecalho={cabecalho} resumo={resumo}>
+        <GlassCard padding="sm" className="flex flex-col gap-3">
+          {corpo}
+        </GlassCard>
+      </Recolhivel>
     </section>
   );
 }

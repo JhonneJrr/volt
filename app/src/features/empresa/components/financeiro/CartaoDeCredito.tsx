@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2, CreditCard } from 'lucide-react';
-import { Button, GlassCard, cn } from '../../../../components/ui';
+import { Button, GlassCard, Recolhivel, cn } from '../../../../components/ui';
 import { formatBRL } from '../../../../lib/format';
 import { carimbarApuracao } from '../../../../lib/carimbo';
 import { podeMoverEntreContas } from '../../../../lib/permissoes';
@@ -14,7 +14,9 @@ import {
   useMeuVinculo,
 } from '../../../../lib/hooks';
 import type { Conta, FaturaDeCartao } from '../../../../types';
+import { TELA_CONTAS } from '../../blocosDeContas';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
+import { resumoDoCartao } from './resumosDeBloco';
 
 /**
  * Bloco 6 — Cartão de crédito com fatura (`12.5`, spec §10). Mockup aprovado,
@@ -64,6 +66,17 @@ export function CartaoDeCredito({ aoPagar }: { aoPagar?: (faturaId: string) => v
     />
   );
 
+  //  O resumo depende das DUAS consultas (cartões vêm de `contas`, faturas em
+  //  aberto de `fatura_de_cartao`): pendente se qualquer uma estiver, erro se
+  //  qualquer uma falhar. Passar só uma diria "0 com fatura em aberto" com a outra
+  //  ainda carregando.
+  const resumo = resumoDoCartao({
+    erro: contas.isError || faturas.isError,
+    carregando: contas.isPending || faturas.isPending,
+    cartoes: cartoes.length,
+    faturasEmAberto: (faturas.data ?? []).filter((f) => f.paga_em === null).length,
+  });
+
   let corpo;
   if (contas.isError || faturas.isError) {
     corpo = (
@@ -106,8 +119,9 @@ export function CartaoDeCredito({ aoPagar }: { aoPagar?: (faturaId: string) => v
 
   return (
     <section data-bloco="cartao" aria-labelledby="t-cartao" className="flex flex-col gap-3">
-      {cabecalho}
-      {corpo}
+      <Recolhivel tela={TELA_CONTAS} bloco="cartao" idDoCabecalho="t-cartao" cabecalho={cabecalho} resumo={resumo}>
+        {corpo}
+      </Recolhivel>
     </section>
   );
 }

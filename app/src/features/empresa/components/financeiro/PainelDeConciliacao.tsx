@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { ChangeEvent, FormEvent, ReactNode } from 'react';
 import { CheckCircle2, Link2, Lock } from 'lucide-react';
-import { Button, CLASSE_SELECT_VIDRO, GlassCard, Input, InputMoeda, cn } from '../../../../components/ui';
+import { Button, CLASSE_SELECT_VIDRO, GlassCard, Input, InputMoeda, Recolhivel, cn } from '../../../../components/ui';
 import { ConfirmDialog } from '../../../gastos/components/ConfirmDialog';
 import { formatBRL, parseValorBRL } from '../../../../lib/format';
 import { carimbarApuracao } from '../../../../lib/carimbo';
@@ -26,7 +26,9 @@ import {
   useTitulosEmAberto,
 } from '../../../../lib/hooks';
 import type { TituloEmAberto } from '../../../../types';
+import { TELA_CONTAS } from '../../blocosDeContas';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
+import { resumoDaConciliacao } from './resumosDeBloco';
 
 /**
  * Bloco 4 — Conciliação bancária (`12.4`). Mockup aprovado, bloco (c)
@@ -232,36 +234,56 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
     />
   );
 
+  //  O RESUMO depende de TODAS as consultas de que sai: as contas (o nome), o
+  //  hoje do espaço (o bloco só monta com ele) e, havendo conta, a lista de
+  //  conciliações (é dela que sai "aberta em DD/MM"). Pendente se QUALQUER uma
+  //  está pendente, erro se QUALQUER uma falhou: com só as contas, o resumo diria
+  //  "nenhuma conciliação aberta" enquanto as conciliações ainda carregam. Sem
+  //  conta a consulta de conciliações fica desligada (pendente para sempre no
+  //  React Query), por isso só entra na conta quando há conta.
+  const resumo = resumoDaConciliacao({
+    erro: contas.isError || hojeFalhou || (conta !== null && conciliacoes.isError),
+    carregando: contas.isPending || hoje === null || (conta !== null && conciliacoes.isPending),
+    nomeDaConta: conta === null ? null : nomeDaConta || null,
+    abertaEm: aberta?.data_referencia ?? null,
+  });
+
+  //  A moldura é UMA só para os quatro estados (erro, carregando, sem conta e o
+  //  bloco cheio): a seta aparece justamente quando o resumo diz "apurando…"
+  //  (risco R9 da spec). Nenhuma frase mudou de lugar.
+  //  `foraDoPainel` é o que NÃO pode ir para dentro do painel escondido: o
+  //  diálogo de confirmação é `position: fixed`, e um ancestral com
+  //  `display: none` o esconderia junto.
+  const moldura = (corpo: ReactNode, foraDoPainel?: ReactNode) => (
+    <section data-bloco="conciliacao" aria-labelledby="t-conciliacao" className="flex flex-col gap-3">
+      <Recolhivel tela={TELA_CONTAS} bloco="conciliacao" idDoCabecalho="t-conciliacao" cabecalho={cabecalho} resumo={resumo}>
+        {corpo}
+      </Recolhivel>
+      {foraDoPainel}
+    </section>
+  );
+
   if (contas.isError || hojeFalhou) {
-    return (
-      <section data-bloco="conciliacao" aria-labelledby="t-conciliacao" className="flex flex-col gap-3">
-        {cabecalho}
-        <GlassCard padding="sm">
-          <p role="alert" className="text-sm text-negative">
-            Não consegui carregar as contas para conciliar agora. Recarregue a página.
-          </p>
-        </GlassCard>
-      </section>
+    return moldura(
+      <GlassCard padding="sm">
+        <p role="alert" className="text-sm text-negative">
+          Não consegui carregar as contas para conciliar agora. Recarregue a página.
+        </p>
+      </GlassCard>,
     );
   }
   if (contas.isPending || hoje === null) {
-    return (
-      <section data-bloco="conciliacao" aria-labelledby="t-conciliacao" className="flex flex-col gap-3">
-        {cabecalho}
-        <div role="status" aria-live="polite" className="h-48 animate-pulse rounded-glass bg-surface motion-reduce:animate-none">
-          <span className="sr-only">Carregando a conciliação…</span>
-        </div>
-      </section>
+    return moldura(
+      <div role="status" aria-live="polite" className="h-48 animate-pulse rounded-glass bg-surface motion-reduce:animate-none">
+        <span className="sr-only">Carregando a conciliação…</span>
+      </div>,
     );
   }
   if (conta === null) {
-    return (
-      <section data-bloco="conciliacao" aria-labelledby="t-conciliacao" className="flex flex-col gap-3">
-        {cabecalho}
-        <GlassCard padding="sm">
-          <p className="text-sm text-text-secondary">Nenhuma conta bancária ou de caixa ativa para conciliar.</p>
-        </GlassCard>
-      </section>
+    return moldura(
+      <GlassCard padding="sm">
+        <p className="text-sm text-text-secondary">Nenhuma conta bancária ou de caixa ativa para conciliar.</p>
+      </GlassCard>,
     );
   }
 
@@ -272,10 +294,8 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
   const semPar = sugestoes.length - comPar;
   const pct = totalLinhas === 0 ? 0 : Math.round((jaConciliadas.length / totalLinhas) * 100);
 
-  return (
-    <section data-bloco="conciliacao" aria-labelledby="t-conciliacao" className="flex flex-col gap-3">
-      {cabecalho}
-
+  return moldura(
+    <>
       <GlassCard padding="sm" className="flex flex-col gap-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Campo id={idConta} rotulo="Conta conciliada">
@@ -514,23 +534,22 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
           )}
         </GlassCard>
       ) : null}
-
-      <ConfirmDialog
-        open={confirmandoFechamento}
-        onClose={() => setConfirmandoFechamento(false)}
-        onConfirm={() => {
-          if (aberta) fechar.mutate(aberta.id);
-          setConfirmandoFechamento(false);
-        }}
-        titulo="Fechar a conciliação?"
-        descricao={
-          aberta
-            ? `Fechar trava o estorno de toda baixa da conta ${nomeDaConta} com data até ${diaMes(aberta.data_referencia)}. Esta ação não tem desfazer: depois de fechada, nenhuma baixa até essa data pode ser estornada.`
-            : 'Não há conciliação aberta nesta conta.'
-        }
-        confirmLabel="Fechar e travar"
-      />
-    </section>
+    </>,
+    <ConfirmDialog
+      open={confirmandoFechamento}
+      onClose={() => setConfirmandoFechamento(false)}
+      onConfirm={() => {
+        if (aberta) fechar.mutate(aberta.id);
+        setConfirmandoFechamento(false);
+      }}
+      titulo="Fechar a conciliação?"
+      descricao={
+        aberta
+          ? `Fechar trava o estorno de toda baixa da conta ${nomeDaConta} com data até ${diaMes(aberta.data_referencia)}. Esta ação não tem desfazer: depois de fechada, nenhuma baixa até essa data pode ser estornada.`
+          : 'Não há conciliação aberta nesta conta.'
+      }
+      confirmLabel="Fechar e travar"
+    />
   );
 }
 
