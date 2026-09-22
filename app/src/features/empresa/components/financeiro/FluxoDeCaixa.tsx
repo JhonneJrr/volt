@@ -166,11 +166,17 @@ function Projecao({ semanas, leitura, momento }: { semanas: SemanaDeCaixa[]; lei
     saidas: -s.saidas,
     saldo: s.saldoAcumulado,
   }));
-  const { primeiraNegativa, menor, ultima } = leitura;
+  const { primeiraNegativa, primeiraZerada, menor, ultima } = leitura;
 
+  //  🔴 Achado 3 (revisão externa), mesmo raciocínio de `resumoDoFluxo`: zero
+  //  não é negativo, mas também não é "positivo o tempo todo" — dizer isso
+  //  seria mentira de domínio. `primeiraZerada` só existe quando NÃO há
+  //  semana negativa (a negativa já conta a história sozinha).
   const historia = primeiraNegativa
     ? `Fluxo de caixa das próximas ${semanas.length} semanas: o saldo acumulado fica negativo na semana de ${diaMes(primeiraNegativa.semanaInicio)} e termina em ${formatBRL(ultima.saldoAcumulado)}.`
-    : `Fluxo de caixa das próximas ${semanas.length} semanas: o saldo acumulado fica positivo o tempo todo e termina em ${formatBRL(ultima.saldoAcumulado)}.`;
+    : primeiraZerada
+      ? `Fluxo de caixa das próximas ${semanas.length} semanas: o saldo acumulado nunca fica negativo, mas zera na semana de ${diaMes(primeiraZerada.semanaInicio)}, e termina em ${formatBRL(ultima.saldoAcumulado)}.`
+      : `Fluxo de caixa das próximas ${semanas.length} semanas: o saldo acumulado fica positivo o tempo todo e termina em ${formatBRL(ultima.saldoAcumulado)}.`;
 
   return (
     <>
@@ -190,8 +196,11 @@ function Projecao({ semanas, leitura, momento }: { semanas: SemanaDeCaixa[]; lei
         role="status"
         aria-live="polite"
         data-virada={primeiraNegativa ? primeiraNegativa.semanaInicio : undefined}
+        data-zerada={!primeiraNegativa && primeiraZerada ? primeiraZerada.semanaInicio : undefined}
         className={cn(
           'flex items-start gap-2 rounded-glass-sm border px-3 py-2 text-[13px]',
+          //  Negativo é o único tom de alarme; zerado e positivo dividem o
+          //  mesmo fundo neutro (a diferença fica no ícone e no texto).
           primeiraNegativa
             ? 'border-negative/40 bg-negative-soft font-medium text-negative'
             : 'border-border-glass bg-surface-sunken text-text-secondary',
@@ -199,13 +208,17 @@ function Projecao({ semanas, leitura, momento }: { semanas: SemanaDeCaixa[]; lei
       >
         {primeiraNegativa ? (
           <AlertTriangle size={16} aria-hidden className="mt-0.5 shrink-0" />
+        ) : primeiraZerada ? (
+          <AlertTriangle size={16} aria-hidden className="mt-0.5 shrink-0 text-text-secondary" />
         ) : (
           <CheckCircle2 size={16} aria-hidden className="mt-0.5 shrink-0 text-positive" />
         )}
         <span>
           {primeiraNegativa
             ? `O caixa fica negativo na semana de ${diaMes(primeiraNegativa.semanaInicio)}: saldo projetado de ${formatBRL(primeiraNegativa.saldoAcumulado)}. O menor ponto é ${formatBRL(menor.saldoAcumulado)}, na semana de ${diaMes(menor.semanaInicio)}.`
-            : `O caixa fica positivo nas ${semanas.length} semanas. O menor ponto é ${formatBRL(menor.saldoAcumulado)}, na semana de ${diaMes(menor.semanaInicio)}.`}
+            : primeiraZerada
+              ? `O caixa nunca fica negativo, mas zera na semana de ${diaMes(primeiraZerada.semanaInicio)} — sem sobra nenhuma naquela semana. O menor ponto é ${formatBRL(menor.saldoAcumulado)}, na semana de ${diaMes(menor.semanaInicio)}.`
+              : `O caixa fica positivo nas ${semanas.length} semanas. O menor ponto é ${formatBRL(menor.saldoAcumulado)}, na semana de ${diaMes(menor.semanaInicio)}.`}
         </span>
       </p>
 

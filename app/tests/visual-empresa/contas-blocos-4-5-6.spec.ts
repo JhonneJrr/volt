@@ -226,6 +226,30 @@ test('12.5: o fluxo que falha mostra ERRO, nunca R$ 0,00', async ({ page }) => {
   await expect(bloco).not.toContainText('R$ 0,00');
 });
 
+//  🔴 Achado 3 (revisão externa do Codex): nenhuma semana negativa, mas a 3a
+// (28/09) zera o acumulado. `primeiraNegativa` fica null e o texto antigo
+// dizia "positivo o tempo todo" -- mentira de dominio (zero nao e positivo).
+test('12.5: nenhuma semana negativa, mas uma ZERADA -- o texto NAO diz "positivo"', async ({ page }) => {
+  await montar(page);
+  const zerada = Array.from({ length: 13 }, (_, i) => {
+    const inicio = new Date(Date.UTC(2026, 8, 14 + i * 7)).toISOString().slice(0, 10);
+    // 1000 -> 500 -> 0 -> 500 -> 1000 -> ... : a 3a semana (i===2) zera, nunca fica negativa.
+    const saldo = i === 0 ? 1000 : i === 1 ? 500 : i === 2 ? 0 : 500 + (i - 3) * 500;
+    return { semana_inicio: inicio, entradas: '500.00', saidas: '500.00', saldo_acumulado: saldo.toFixed(2) };
+  });
+  await page.route('**/rest/v1/rpc/projecao_de_caixa*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(zerada) }),
+  );
+  await page.goto('/empresa/contas');
+  const bloco = page.locator('[data-bloco="fluxo"]');
+  await expect(bloco.locator('[data-semana]')).toHaveCount(13); // ancora: a projecao carregou
+  await expect(bloco.locator('[data-semana][data-negativa]')).toHaveCount(0);
+  const leitura = bloco.getByRole('status');
+  await expect(leitura).toContainText(/zera na semana de 28\/09/i);
+  await expect(leitura).not.toContainText(/positivo/i);
+  await expect(bloco.getByRole('img')).toHaveAttribute('aria-label', /zera na semana de 28\/09/i);
+});
+
 // ── Bloco 6: cartao ──────────────────────────────────────────────────────────
 
 const FATURA = {
