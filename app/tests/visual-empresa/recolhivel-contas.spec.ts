@@ -13,7 +13,7 @@
  * teste de FUMACA (`contas-fumaca.spec.ts`), que continua intocado.
  */
 import { expect, test } from 'playwright/test';
-import type { Page } from 'playwright/test';
+import type { Page, Route } from 'playwright/test';
 import { CAIXA, CARTAO, EMPRESA, ITAU, montar } from '../helpers/contasMock';
 
 const BOTAO_POSICAO = '[data-recolher="posicao"]';
@@ -204,6 +204,13 @@ const MARCADOR_DO_CORPO: Record<string, string> = {
   fluxo: '[data-bloco="fluxo"] [data-virada]',
 };
 
+//  Sobre o R14 da spec ("consulta pausando ao recolher"): NAO ha teste dele, de
+//  proposito. As consultas de que os resumos saem vivem nos componentes-PAI de cada
+//  secao (`PosicaoDeCaixa`, `CartaoDeCredito`, ...), acima do `Recolhivel`;
+//  desmontar o corpo nao as encosta, entao qualquer teste de "a consulta segue
+//  rodando" passaria com ou sem o corpo montado (verde falso). O que impede o R14
+//  e estrutural, e o que da para provar e o `MARCADOR_DO_CORPO` abaixo (corpo no
+//  DOM, invisivel) e os resumos "apurando"/"nao consegui" da tabela de consultas.
 test('12.1-12.5: recolher os SETE deixa os sete titulos e os sete resumos na tela, cada um com o seu numero', async ({ page }) => {
   const escapou = await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
   await page.goto('/empresa/contas');
@@ -272,21 +279,6 @@ test('12.1-12.5: a ancora #bloco-contas tem DUAS setas, porque empilha duas seco
   await expect(page.locator('[data-recolher="cartao"]')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('[data-resumo="cartao"]')).toHaveCount(0);
   await expect(page.locator('[data-cartao]')).toBeVisible();
-});
-
-test('12.1-12.5: o bloco recolhido NAO perde a consulta -- o resumo continua com numero', async ({ page }) => {
-  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
-  await page.goto('/empresa/contas');
-  const porConta = page.getByRole('list', { name: 'Saldo efetivado por conta' });
-  await expect(porConta.getByRole('listitem').filter({ hasText: 'Itaú PJ' })).toContainText('R$ 8.000,00'); // ancora
-
-  await page.locator('[data-recolher="posicao"]').focus();
-  await page.keyboard.press('Enter');
-  await expect(page.locator('[data-resumo="posicao"]')).toContainText('R$ 9.200,00');
-
-  //  Expandir de volta: o corpo estava la o tempo todo.
-  await page.keyboard.press('Enter');
-  await expect(porConta.getByRole('listitem').filter({ hasText: 'Itaú PJ' })).toContainText('R$ 8.000,00');
 });
 
 test('12.1-12.5: em 360px nenhuma secao transborda com a seta no cabecalho, aberta ou recolhida', async ({ page }) => {
@@ -384,10 +376,12 @@ test('12.1-12.5: a consulta que falha vira "nao consegui apurar agora", nunca R$
  * depende, uma por vez. E o que pega o resumo que so olha o estado de UMA das
  * consultas: "0 com fatura em aberto" com as faturas ainda carregando,
  * "nenhuma conciliacao aberta" com as conciliacoes ainda carregando.
- * `apurar: false` = so o caso pendente (o fuso do espaco falhando nao e "erro
- * de consulta" com o mesmo desfecho em todos os blocos).
+ * Sao 16 consultas em 7 blocos, e TODAS tem o caso pendente E o caso que falha --
+ * inclusive o fuso do espaco (`calendarios_expediente`), de que o extrato e a
+ * conciliacao dependem para saber "hoje". O fuso que o navegador nao conhece
+ * (invalido, e nao 500) tem os seus testes logo abaixo da tabela.
  */
-type Consulta = { bloco: string; nome: string; casa: (url: string, corpo: unknown) => boolean; apurar?: boolean };
+type Consulta = { bloco: string; nome: string; casa: (url: string, corpo: unknown) => boolean };
 const REST = '/rest/v1/';
 const DEPENDENCIAS: Consulta[] = [
   { bloco: 'posicao', nome: 'posicao_de_caixa', casa: (u) => u.includes(`${REST}rpc/posicao_de_caixa`) },
@@ -406,9 +400,9 @@ const DEPENDENCIAS: Consulta[] = [
   },
   { bloco: 'conciliacao', nome: 'contas', casa: (u) => u.includes(`${REST}contas?`) },
   { bloco: 'conciliacao', nome: 'conciliacoes', casa: (u) => u.includes(`${REST}conciliacoes`) },
-  { bloco: 'conciliacao', nome: 'calendarios_expediente', casa: (u) => u.includes(`${REST}calendarios_expediente`), apurar: false },
+  { bloco: 'conciliacao', nome: 'calendarios_expediente', casa: (u) => u.includes(`${REST}calendarios_expediente`) },
   { bloco: 'extrato', nome: 'contas', casa: (u) => u.includes(`${REST}contas?`) },
-  { bloco: 'extrato', nome: 'calendarios_expediente', casa: (u) => u.includes(`${REST}calendarios_expediente`), apurar: false },
+  { bloco: 'extrato', nome: 'calendarios_expediente', casa: (u) => u.includes(`${REST}calendarios_expediente`) },
   { bloco: 'extrato', nome: 'titulo_baixas', casa: (u) => u.includes(`${REST}titulo_baixas`) },
   { bloco: 'extrato', nome: 'transacoes', casa: (u) => u.includes(`${REST}transacoes`) },
   { bloco: 'extrato', nome: 'saldo_efetivado_da_conta', casa: (u) => u.includes(`${REST}rpc/saldo_efetivado_da_conta`) },
@@ -451,7 +445,6 @@ for (const c of DEPENDENCIAS) {
     }
   });
 
-  if (c.apurar === false) continue;
   test(`12.1-12.5: ${c.bloco}: com "${c.nome}" falhando o resumo diz "nao consegui apurar agora", nunca R$ 0,00 nem 0`, async ({ page }) => {
     await abrirTudoRecolhido(page);
     await page.route('**/rest/v1/**', (r) => {
@@ -500,7 +493,12 @@ const DIRETO_DO_EXTRATO = [
   },
 ];
 
-test('12.4: extrato recolhido: a busca digitada fica, e o resumo nao segue o filtro', async ({ page }) => {
+//  ⚠️ Este teste NAO prova "montado e escondido": a busca e o estado do PAI
+//  (`ExtratoDaConta`), que sobrevive mesmo que o corpo desmontasse (a sonda
+//  `recolhido ? null : children` o deixa verde). Quem prova o "montado" e o
+//  marcador de corpo de cada bloco, no teste dos SETE. O que este prova e outra
+//  coisa: o resumo conta os movimentos do PERIODO, nao os que a busca deixa ver.
+test('12.4: o resumo do extrato conta os movimentos do PERIODO, nao os que a busca deixa visiveis', async ({ page }) => {
   await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
   await page.route('**/rest/v1/transacoes*', (r) => {
     const u = r.request().url();
@@ -532,7 +530,10 @@ test('12.4: extrato recolhido: a busca digitada fica, e o resumo nao segue o fil
   await expect(page.getByText('Nada no extrato bate com a busca.')).toBeVisible();
 });
 
-test('12.1: a sub-aba de titulos sobrevive a recolher e expandir', async ({ page }) => {
+//  ⚠️ Este teste NAO prova "montado e escondido": a sub-aba vive na URL
+//  (`?aba=`), que nao depende de o corpo estar montado. Prova so que recolher e
+//  expandir nao mexe na escolha da pessoa.
+test('12.1: a sub-aba (?aba=) de titulos continua a escolhida depois de recolher e expandir', async ({ page }) => {
   await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
   await page.goto('/empresa/contas?aba=receber');
   await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true'); // ancora
@@ -634,4 +635,97 @@ test('12.4: cadastro sem nenhuma conta -- o corpo diz "nao consegui carregar" e 
   const resumo = page.locator('[data-resumo="contas"]');
   await expect(resumo).toHaveText('não consegui apurar agora');
   await expect(resumo).not.toContainText('0 contas');
+});
+
+// ── Rodada de conserto: o Tab, o fuso que falha e os estados da conciliacao ──
+
+test('12.5: recolhido, o Tab PULA o corpo escondido; aberto, o mesmo Tab entra nele', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas');
+  const seta = page.locator('[data-recolher="contas"]');
+  const novaConta = page.getByRole('button', { name: 'Nova conta' });
+  const editar = page.getByRole('button', { name: 'Editar conta Caixa' });
+  await expect(editar).toBeVisible(); // ANCORA: o corpo do bloco tem um botao focavel
+
+  //  ABERTO: seta -> Nova conta (cabecalho) -> Editar conta Caixa (corpo).
+  await seta.focus();
+  await page.keyboard.press('Tab');
+  await expect(novaConta).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(editar).toBeFocused(); // o corpo E alcancavel por teclado enquanto aberto
+
+  //  RECOLHIDO: seta -> Nova conta (cabecalho, visivel) -> a seta do PROXIMO bloco.
+  await seta.focus();
+  await page.keyboard.press('Enter');
+  await expect(seta).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Tab');
+  await expect(novaConta).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('[data-recolher="cartao"]')).toBeFocused();
+  //  E o foco nunca esteve dentro da regiao escondida.
+  const dentro = await page.evaluate(() => document.activeElement?.closest('#regiao-contas-contas') !== null);
+  expect(dentro).toBe(false);
+});
+
+type Resposta = (r: Route) => Promise<void>;
+//  O 500 do fuso ja esta na tabela de consultas acima; aqui fica o que a tabela nao
+//  alcanca: o fuso que CHEGA, mas o navegador nao conhece (`fusoInvalido` no extrato,
+//  `hojeFalhou` na conciliacao).
+const FUSOS_QUE_FALHAM: Array<[string, Resposta]> = [
+  ['fuso que o navegador nao conhece', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ fuso: 'Nao/Existe' }) })],
+];
+for (const [rotulo, responder] of FUSOS_QUE_FALHAM) {
+  for (const bloco of ['conciliacao', 'extrato']) {
+    test(`12.4: ${bloco}: fuso do espaco com ${rotulo} -- o resumo diz "nao consegui apurar agora", com papel de alerta`, async ({ page }) => {
+      await abrirTudoRecolhido(page);
+      await page.route('**/rest/v1/calendarios_expediente*', responder);
+      await page.goto('/empresa/contas');
+      await expect(page.locator(`[data-recolher="${bloco}"]`)).toHaveAttribute('aria-expanded', 'false'); // ancora
+      await expect(page.locator(`[data-resumo="${bloco}"]`)).toHaveText('não consegui apurar agora');
+      await expect(page.locator(`[data-bloco="${bloco}"]`).getByRole('alert')).toHaveText('não consegui apurar agora');
+    });
+  }
+}
+
+//  Os estados de `PainelDeConciliacao` que viraram `moldura`: a frase e o papel de
+//  cada um ficam presos, e a seta esta na tela em todos.
+test('12.4: conciliacao com ERRO: a frase e o role=alert do corpo, e a seta na tela', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU] });
+  await page.route('**/rest/v1/contas?*', (r) =>
+    r.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"falhou"}' }),
+  );
+  await page.goto('/empresa/contas');
+  const painel = page.locator('[data-bloco="conciliacao"]');
+  await expect(painel.getByRole('alert')).toHaveText('Não consegui carregar as contas para conciliar agora. Recarregue a página.');
+  await expect(painel.locator('[data-recolher="conciliacao"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(painel.locator('h2')).toHaveText('Conciliação bancária');
+});
+
+test('12.4: conciliacao CARREGANDO: a frase do esqueleto e o role=status, e a seta na tela', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU] });
+  let soltar!: () => void;
+  const portao = new Promise<void>((resolve) => {
+    soltar = resolve;
+  });
+  await page.route('**/rest/v1/contas?*', async (r) => {
+    await portao;
+    await r.fallback();
+  });
+  try {
+    await page.goto('/empresa/contas');
+    const painel = page.locator('[data-bloco="conciliacao"]');
+    await expect(painel.locator('[data-recolher="conciliacao"]')).toHaveAttribute('aria-expanded', 'true'); // ancora
+    await expect(painel.getByRole('status')).toContainText('Carregando a conciliação…');
+  } finally {
+    soltar();
+  }
+});
+
+test('12.4: conciliacao SEM CONTA bancaria ou de caixa: a frase do vazio, sem alerta, e a seta na tela', async ({ page }) => {
+  await montar(page, { contas: [CARTAO] }); // cartao nao se concilia
+  await page.goto('/empresa/contas');
+  const painel = page.locator('[data-bloco="conciliacao"]');
+  await expect(painel.getByText('Nenhuma conta bancária ou de caixa ativa para conciliar.')).toBeVisible();
+  await expect(painel.getByRole('alert')).toHaveCount(0);
+  await expect(painel.locator('[data-recolher="conciliacao"]')).toHaveAttribute('aria-expanded', 'true');
 });
