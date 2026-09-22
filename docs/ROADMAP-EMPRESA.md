@@ -3380,6 +3380,22 @@ campo contra o `espaco_id` real do título, lido do banco), mas a **rede de
 integridade do schema não existe**; quem escrever a próxima migration que
 toque `titulo_baixas` não deve supor que o banco garante a coerência.
 
+### Dívidas 262 a 265 — a campanha do Consultor, PAUSADA em 22/09
+
+A numeração pula 258–261 porque essas vivem no `worktree-contas`
+(recolher/expandir, sem push). O brainstorm está feito e as decisões do dono
+estão fechadas; **tudo em
+`docs/superpowers/specs/2026-09-22-consultor-campanha-pausada.md`** — quem
+retomar não refaz o brainstorm. O dono pausou para consertar a Hierarquia
+antes (os cargos não acompanharam os setores novos), e a fase 3 depende disso.
+
+| # | Dívida |
+|---|---|
+| 262 | 🔴 **Consultor, fase 1 — fundação do chat.** Quatro bugs medidos (apagar limpa a tela antes do DELETE e o índice `uq_conversas_usuario_ativa` da 0013 empurra o app para "só em memória"; estado local nunca substituído pelo banco após o 1º load; sem `AbortController` ao desmontar; erros nunca persistidos e sem estado `enviando/falhou` por mensagem) + abas de várias conversas por espaço, com o autor marcado. Decisões: visibilidade autor + dono/admin; verbo novo `auditar_consultor`; abordagem A (estender `conversas`/`mensagens` com `espaco_id`) |
+| 263 | **Consultor, fase 2 — trilha de ações.** Tabela `consultor_acoes` ligando cada registro gravado à conversa/mensagem/proposta, `transacoes.origem = 'consultor'` (hoje grava `'manual'`, `useConsultor.ts:292`), painel recolhível na aba. Não existe tabela de auditoria no app |
+| 264 | **Consultor, fase 3 — cobertura.** Ele **não enxerga** Comercial, Vendas, Contratos, Faturamento, Suporte, Hierarquia, Fiscal, Contas/títulos nem Investir (parou na Fase 21). Regra do dono: "pode tudo que a conta pode, nada além" — já é a arquitetura (JWT do usuário + hooks da tela), e toda tool nova segue isso. Depende da Hierarquia e da dívida 44 (cota) |
+| 265 | O lado **Pessoal** (`/consultor`) **fica sem abas** por decisão do dono (22/09); recebe só os consertos da 262 |
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão
