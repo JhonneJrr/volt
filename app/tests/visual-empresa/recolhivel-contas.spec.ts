@@ -15,6 +15,7 @@
 import { expect, test } from 'playwright/test';
 import type { Page, Route } from 'playwright/test';
 import { CAIXA, CARTAO, EMPRESA, ITAU, montar } from '../helpers/contasMock';
+import { interceptarRest } from '../visual/helpers/mock-rest';
 
 const BOTAO_POSICAO = '[data-recolher="posicao"]';
 
@@ -866,6 +867,68 @@ test('T5: com bloco recolhido, a rolagem continua sendo UMA so, e respeita reduc
     expect(doBloco[0].arg.behavior).toBe(esperado);
     await contexto.close();
   }
+});
+
+// ── T7: rodada de conserto -- StrictMode e a chegada com cache QUENTE ───────
+
+/**
+ * A hipotese da revisao: `useRolarAteAncora` marca `chegadaTratada` (um
+ * `useRef`) ANTES de agendar o quadro duplo que rola e foca. Se `pronto` JA
+ * vier `true` no PRIMEIRO efeito do mount (cache do React Query aquecido --
+ * sem um `page.goto()` fresco), a dupla invocacao de efeito do `<StrictMode>`
+ * (`main.tsx`) rodaria: 1ª passada marca `chegadaTratada` e agenda o quadro
+ * duplo; a LIMPEZA da 1ª passada roda em seguida (sincrona, antes do
+ * primeiro `requestAnimationFrame` disparar) e cancela esse quadro; a 2ª
+ * passada ve `chegadaTratada` ja setado e sai cedo -- SEM agendar rolagem
+ * nenhuma. O bloco ainda ABRE (o `expandirBloco` da 1ª passada ja rodou e e'
+ * idempotente), mas a pagina NUNCA rola nem foca.
+ *
+ * A REPRODUCAO: `page.goto` warm-up (sem hash) para aquecer TODAS as
+ * consultas de `geometriaPronta` -- o corpo do bloco de titulos fica montado
+ * mesmo recolhido (Recolhivel nao desmonta), entao `useTitulosEmAberto` e'
+ * buscado igual. Sai da tela por CLIQUE no menu (SPA, sem reload) para a
+ * Agenda do Painel -- que le os MESMOS `useTitulosEmAberto('saida'|'entrada')`
+ * do cache, sem pedido novo. Volta por CLIQUE no link da Agenda (nao
+ * `page.goto`) para `#bloco-titulos`: ContasPage REMONTA com o cache ja
+ * quente, entao `pronto` e' `true` desde o primeiro commit -- o cenario exato
+ * da hipotese.
+ */
+test('🔴 T7: StrictMode + cache quente -- chegar por CLIQUE (nao goto) ao bloco recolhido expande, rola e foca', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('volt.blocos.contas.titulos', '1'));
+  const escapou = await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  //  O Painel (passo 2) tambem desenha `OrcadoCompacto` e `GastoPorSetor`,
+  //  que `montar()` nao cobre (ela e' a rede da tela de Contas). Mesmo
+  //  padrao das outras tabelas vazias acima.
+  for (const tabela of ['orcamentos', 'metas', 'aportes', 'consultor_insights']) await interceptarRest(page, tabela, []);
+
+  //  1) MOUNT INICIAL por goto, SEM hash: aquece o cache de TODAS as
+  //  consultas de `geometriaPronta` (inclusive as do bloco de titulos, que
+  //  segue montado recolhido).
+  await page.goto('/empresa/contas');
+  await expect(page.locator('[data-bloco="posicao"] [data-valor]').first()).toBeVisible(); // ancora: a tela montou com dado do banco
+  await expect(page.locator('[data-recolher="titulos"]')).toHaveAttribute('aria-expanded', 'false');
+
+  //  2) Sai por CLIQUE no menu (SPA) para o Painel -- desmonta ContasPage, o
+  //  QueryClient (modulo-singleton) preserva o cache.
+  await page.getByRole('link', { name: 'Painel' }).click();
+  await expect(page).toHaveURL(/\/empresa$/);
+  const agenda = page.locator('div:has(> [data-testid="rotulo-microprocesso"]):has-text("vencimentos")');
+  const linkDoTitulo = agenda.getByRole('link', { name: /Aluguel/ });
+  //  ANCORA POSITIVA: a Agenda leu os titulos do cache quente (mesmo hook,
+  //  `useTitulosEmAberto`), sem esperar consulta nova.
+  await expect(linkDoTitulo).toBeVisible();
+
+  //  3) Volta por CLIQUE (NAO `page.goto`): remonta ContasPage com o cache JA
+  //  quente -- o cenario exato da hipotese.
+  await linkDoTitulo.click();
+  await expect(page).toHaveURL(/\/empresa\/contas\?aba=pagar#bloco-titulos$/);
+
+  //  O mesmo contrato que T5 prova para a chegada por `page.goto`: o bloco
+  //  recolhido abre, a pagina rola ate ele e o foco vai para o <h2>.
+  await expect(page.locator('[data-recolher="titulos"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#t-titulos')).toBeInViewport();
+  await expect(page.locator('#t-titulos')).toBeFocused();
+  expect(escapou).toEqual([]);
 });
 
 // ── T6: Recolher tudo / Expandir tudo ────────────────────────────────────────

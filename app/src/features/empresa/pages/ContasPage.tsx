@@ -505,12 +505,25 @@ export function ContasPage() {
  * daquela âncora (`RECOLHIVEIS_POR_ANCORA`) — sem isso o `scrollIntoView`
  * levaria a pessoa a um cabeçalho com o corpo escondido.
  *
- * A ORDEM importa: 1) marca `chegadaTratada` ANTES de expandir — o
- * `useEffect` roda de novo quando o store avisa a expansão (via
- * `useSyncExternalStore`), e sem a marca antecipada haveria uma SEGUNDA
- * `scrollIntoView`; 2) expande; 3) espera um quadro DUPLO — a expansão só
- * muda a altura depois do próximo commit + paint, e rolar antes deixaria a
- * pessoa onde o bloco ESTAVA; 4) rola; 5) foca o `<h2>`.
+ * 🔴 Rodada de conserto (T7, achado de revisão — StrictMode + cache quente):
+ * `chegadaTratada` só é marcado DEPOIS que a rolagem e o foco de fato
+ * aconteceram, nunca antes de agendar o quadro. `<StrictMode>` (`main.tsx`)
+ * roda todo efeito de MONTAGEM duas vezes (monta → limpa → remonta), e a
+ * limpeza da 1ª passada é SÍNCRONA — corre antes de o primeiro
+ * `requestAnimationFrame` sequer disparar. Se `pronto` já vem `true` no
+ * PRIMEIRO commit (React Query com o cache aquecido por uma navegação
+ * anterior — ex.: clicar num link dentro do app em vez de um `page.goto()`
+ * fresco), marcar cedo faria: 1ª passada marca `chegadaTratada` e agenda o
+ * quadro duplo; a limpeza da 1ª passada cancela esse quadro ANTES de ele
+ * rodar; a 2ª passada vê o guard já setado e sai cedo. Resultado medido
+ * (`recolhivel-contas.spec.ts`, teste T7): o bloco ABRIA (o `expandirBloco`
+ * da 1ª passada já rodara, e é idempotente), mas NENHUMA rolagem, NENHUM
+ * foco — a 2ª passada, que teria feito o trabalho de verdade, desistia.
+ * Marcando só quando o `scrollIntoView`/`focus` de fato executam, a 2ª
+ * passada (cuja limpeza nunca roda — StrictMode só dobra a 1ª) completa o
+ * quadro duplo sozinha. Continua UMA vez por chegada em operação normal: o
+ * efeito só roda de novo quando `pronto`/`hash`/`key` mudam de verdade, e o
+ * guard, marcado ao final, barra qualquer repetição para a MESMA chegada.
  */
 function useRolarAteAncora(pronto: boolean) {
   const { hash, key } = useLocation();
@@ -522,9 +535,9 @@ function useRolarAteAncora(pronto: boolean) {
     const alvo = document.getElementById(decodeURIComponent(hash.slice(1)));
     if (!alvo || !alvo.hasAttribute('data-ancora-de-bloco')) return;
 
-    //  🔴 Marca ANTES de qualquer coisa assíncrona (expandir, aguardar
-    //  quadro). Idempotente e silencioso em bloco já aberto (`expandirBloco`).
-    chegadaTratada.current = chegada;
+    //  Expandir é idempotente e silencioso em bloco já aberto
+    //  (`expandirBloco`) — rodar de novo numa eventual 2ª passada do
+    //  StrictMode não tem efeito colateral.
     for (const bloco of RECOLHIVEIS_POR_ANCORA[alvo.id] ?? []) {
       expandirBloco(TELA_CONTAS, bloco);
     }
@@ -536,6 +549,9 @@ function useRolarAteAncora(pronto: boolean) {
     //  rolar a tela seguinte.
     let quadro = requestAnimationFrame(() => {
       quadro = requestAnimationFrame(() => {
+        //  🔴 Marca SÓ AQUI — depois que o trabalho de verdade aconteceu.
+        //  Ver o docblock desta função para o porquê.
+        chegadaTratada.current = chegada;
         const semMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         alvo.scrollIntoView({ block: 'start', behavior: semMovimento ? 'auto' : 'smooth' });
         alvo.querySelector<HTMLElement>('h2[tabindex="-1"]')?.focus({ preventScroll: true });
