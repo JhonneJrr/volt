@@ -32,6 +32,8 @@ import { DialogoDeTransferencia } from '../components/financeiro/DialogoDeTransf
 import { DialogoDePagamentoDeFatura } from '../components/financeiro/DialogoDePagamentoDeFatura';
 import { ANCORA_DOS_TITULOS, ehAbaDeTitulos } from '../destinoDeTitulo';
 import type { AbaDeTitulos } from '../destinoDeTitulo';
+import { expandirBloco } from '../../../components/ui/useBlocosRecolhidos';
+import { RECOLHIVEIS_POR_ANCORA, TELA_CONTAS } from '../blocosDeContas';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
 import type { Conta, ContaInput, TipoTransacao } from '../../../types';
 
@@ -472,6 +474,17 @@ export function ContasPage() {
  * rola de novo), e leva o FOCO ao cabeçalho do bloco (`<h2 tabIndex={-1}>`,
  * `CabecalhoDeBloco`) — leitor de tela anuncia onde a pessoa caiu.
  * `prefers-reduced-motion`: salto seco, sem animação.
+ *
+ * 🔴 spec 2026-09-21 §9: antes de rolar, a chegada ABRE todos os recolhíveis
+ * daquela âncora (`RECOLHIVEIS_POR_ANCORA`) — sem isso o `scrollIntoView`
+ * levaria a pessoa a um cabeçalho com o corpo escondido.
+ *
+ * A ORDEM importa: 1) marca `chegadaTratada` ANTES de expandir — o
+ * `useEffect` roda de novo quando o store avisa a expansão (via
+ * `useSyncExternalStore`), e sem a marca antecipada haveria uma SEGUNDA
+ * `scrollIntoView`; 2) expande; 3) espera um quadro DUPLO — a expansão só
+ * muda a altura depois do próximo commit + paint, e rolar antes deixaria a
+ * pessoa onde o bloco ESTAVA; 4) rola; 5) foca o `<h2>`.
  */
 function useRolarAteAncora(pronto: boolean) {
   const { hash, key } = useLocation();
@@ -482,10 +495,27 @@ function useRolarAteAncora(pronto: boolean) {
     if (chegadaTratada.current === chegada) return;
     const alvo = document.getElementById(decodeURIComponent(hash.slice(1)));
     if (!alvo || !alvo.hasAttribute('data-ancora-de-bloco')) return;
+
+    //  🔴 Marca ANTES de qualquer coisa assíncrona (expandir, aguardar
+    //  quadro). Idempotente e silencioso em bloco já aberto (`expandirBloco`).
     chegadaTratada.current = chegada;
-    const semMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    alvo.scrollIntoView({ block: 'start', behavior: semMovimento ? 'auto' : 'smooth' });
-    alvo.querySelector<HTMLElement>('h2[tabindex="-1"]')?.focus({ preventScroll: true });
+    for (const bloco of RECOLHIVEIS_POR_ANCORA[alvo.id] ?? []) {
+      expandirBloco(TELA_CONTAS, bloco);
+    }
+
+    //  Quadro DUPLO: o primeiro deixa o commit da expansão assentar, o
+    //  segundo espera o paint que muda a altura de verdade.
+    //  ⚠️ Guarda o id do quadro PENDENTE (troca de outer para inner) e
+    //  cancela na limpeza — navegar para fora antes do quadro não pode
+    //  rolar a tela seguinte.
+    let quadro = requestAnimationFrame(() => {
+      quadro = requestAnimationFrame(() => {
+        const semMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        alvo.scrollIntoView({ block: 'start', behavior: semMovimento ? 'auto' : 'smooth' });
+        alvo.querySelector<HTMLElement>('h2[tabindex="-1"]')?.focus({ preventScroll: true });
+      });
+    });
+    return () => cancelAnimationFrame(quadro);
   }, [pronto, hash, key]);
 }
 

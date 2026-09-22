@@ -730,3 +730,102 @@ test('12.4: conciliacao SEM CONTA bancaria ou de caixa: a frase do vazio, sem al
   await expect(painel.getByRole('alert')).toHaveCount(0);
   await expect(painel.locator('[data-recolher="conciliacao"]')).toHaveAttribute('aria-expanded', 'true');
 });
+
+// ── T5: a ancora abre o bloco recolhido antes de rolar ───────────────────────
+
+/** Deixa blocos recolhidos ANTES de a pagina carregar, como um retorno real. */
+async function semearRecolhidos(page: import('playwright/test').Page, blocos: string[]) {
+  await page.addInitScript((lista: string[]) => {
+    for (const b of lista) localStorage.setItem(`volt.blocos.contas.${b}`, '1');
+  }, blocos);
+}
+
+test('T5: deep link para um bloco RECOLHIDO abre o bloco, rola ate ele e foca o cabecalho', async ({ browser }) => {
+  const contexto = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await contexto.newPage();
+  await semearRecolhidos(page, ['titulos']);
+  await montar(page);
+  await page.goto('/empresa/contas?aba=receber#bloco-titulos');
+
+  //  ANCORA POSITIVA: a tela montou (o bloco 1 tem numero do banco).
+  await expect(page.locator('[data-bloco="posicao"] [data-valor]').first()).toBeVisible();
+
+  //  O bloco de destino ABRIU sozinho...
+  await expect(page.locator('[data-recolher="titulos"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#regiao-contas-titulos')).not.toHaveCSS('display', 'none');
+  //  ...a pagina rolou ate ele, o foco esta no <h2>, e a sub-aba e a certa.
+  await expect(page.locator('#t-titulos')).toBeInViewport();
+  await expect(page.locator('#t-titulos')).toBeFocused();
+  await expect(page.locator('#aba-receber')).toHaveAttribute('aria-selected', 'true');
+  //  E a memoria foi atualizada: voltar depois encontra o bloco aberto.
+  expect(await page.evaluate(() => localStorage.getItem('volt.blocos.contas.titulos'))).toBe('0');
+  await contexto.close();
+});
+
+test('T5: a ancora #bloco-contas abre as DUAS secoes que ela empilha', async ({ browser }) => {
+  const contexto = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await contexto.newPage();
+  await semearRecolhidos(page, ['contas', 'cartao']);
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  await page.goto('/empresa/contas#bloco-contas');
+  await expect(page.locator('[data-bloco="posicao"] [data-valor]').first()).toBeVisible(); // ancora
+
+  await expect(page.locator('[data-recolher="contas"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('[data-recolher="cartao"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#t-contas')).toBeFocused();
+  await contexto.close();
+});
+
+test('T5: a ancora abre SO o bloco de destino -- os outros recolhidos continuam recolhidos', async ({ browser }) => {
+  const contexto = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await contexto.newPage();
+  await semearRecolhidos(page, ['posicao', 'titulos', 'fluxo']);
+  await montar(page);
+  await page.goto('/empresa/contas#bloco-titulos');
+  await expect(page.locator('[data-recolher="titulos"]')).toHaveAttribute('aria-expanded', 'true'); // ancora
+
+  await expect(page.locator('[data-recolher="posicao"]')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('[data-recolher="fluxo"]')).toHaveAttribute('aria-expanded', 'false');
+  await contexto.close();
+});
+
+test('T5: SEM hash, um bloco recolhido continua recolhido e a pagina abre no topo', async ({ browser }) => {
+  const contexto = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await contexto.newPage();
+  await semearRecolhidos(page, ['titulos']);
+  await montar(page);
+  await page.goto('/empresa/contas?aba=receber');
+  await expect(page.locator('[data-bloco="posicao"] h2')).toBeInViewport(); // ancora positiva
+  await expect(page.locator('[data-recolher="titulos"]')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#t-titulos')).not.toBeFocused();
+  await contexto.close();
+});
+
+test('T5: com bloco recolhido, a rolagem continua sendo UMA so, e respeita reduced-motion', async ({ browser }) => {
+  for (const [reducedMotion, esperado] of [['reduce', 'auto'], ['no-preference', 'smooth']] as const) {
+    const contexto = await browser.newContext({ reducedMotion, viewport: { width: 1280, height: 800 } });
+    const page = await contexto.newPage();
+    await page.addInitScript(() => {
+      const w = window as unknown as { __rolagens: unknown[] };
+      w.__rolagens = [];
+      const original = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (this: Element, arg?: boolean | ScrollIntoViewOptions) {
+        w.__rolagens.push({ id: this.id, arg });
+        return original.call(this, arg);
+      };
+    });
+    await semearRecolhidos(page, ['posicao', 'titulos']);
+    await montar(page);
+    await page.goto('/empresa/contas?aba=pagar#bloco-titulos');
+    await expect(page.locator('#t-titulos')).toBeFocused(); // ancora
+
+    const rolagens = await page.evaluate(() => (window as unknown as { __rolagens: unknown[] }).__rolagens);
+    const doBloco = (rolagens as Array<{ id: string; arg: { behavior?: string } }>)
+      .filter((r) => r.id === 'bloco-titulos');
+    //  🔴 UMA so: o efeito roda de novo quando o store avisa a expansao, e sem
+    //  a marca antecipada de `chegadaTratada` haveria uma segunda rolagem.
+    expect(doBloco, `rolagens com ${reducedMotion}`).toHaveLength(1);
+    expect(doBloco[0].arg.behavior).toBe(esperado);
+    await contexto.close();
+  }
+});
