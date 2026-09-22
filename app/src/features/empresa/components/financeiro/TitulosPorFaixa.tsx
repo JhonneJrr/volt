@@ -200,17 +200,22 @@ export function TitulosPorFaixa({
       erro: faixasAReceber.isError || titulosAReceber.isError || hojeFalhou,
     },
   };
-  //  O RESUMO olha as DUAS abas juntas (pagar e receber, com OR): qualquer uma
-  //  que falhar ou estiver pendente conta -- é o que faz o achado 1 valer para
-  //  os dois lados, não só para a aba ativa.
-  const estadoDoResumo = {
-    carregando: estado.pagar.carregando || estado.receber.carregando,
-    erro: estado.pagar.erro || estado.receber.erro,
-  };
-  //  O CORPO aberto (o painel da sub-aba, mais abaixo) já era aba-aware antes
-  //  destes achados: só a aba ATIVA decide o alerta do painel.
+  //  🔴 Achado 2 (revisão externa): a SEVERIDADE segue a ABA ATIVA — a mesma
+  //  fonte que `EstadoDaBusca` usa para decidir `role="alert"`. Se só a
+  //  faixa/lista da aba INATIVA falha, a tela aberta segue neutra (o
+  //  totalizador dela mostra "indisponível", sem alarme): o resumo não pode
+  //  escalar para 'erro' nesse caso. `estadoDaAba` (em vez de sempre juntar as
+  //  duas abas com OR) é o que mantém resumo e corpo dizendo a MESMA coisa,
+  //  com a MESMA severidade, para a MESMA aba ativa.
   const estadoDaAba =
-    aba === 'pagar' ? estado.pagar : aba === 'receber' ? estado.receber : estadoDoResumo;
+    aba === 'pagar'
+      ? estado.pagar
+      : aba === 'receber'
+        ? estado.receber
+        : {
+            carregando: estado.pagar.carregando || estado.receber.carregando,
+            erro: estado.pagar.erro || estado.receber.erro,
+          };
 
   const totalAPagar = faixasAPagar.data ? somaDosBaldes(faixasAPagar.data) : null;
   const totalAReceber = faixasAReceber.data ? somaDosBaldes(faixasAReceber.data) : null;
@@ -222,11 +227,11 @@ export function TitulosPorFaixa({
   //  O RESUMO do bloco recolhido: a quantidade é a soma de `faixa.quantidade`,
   //  apurada pelo BANCO — nunca `titulosAPagar.data.length`, que o `max_rows`
   //  de 1.000 do PostgREST corta calado (R2 da spec). `erro`/`carregando` vêm
-  //  de `estadoDoResumo`, acima — não são recalculados à parte.
+  //  de `estadoDaAba`, acima — não são recalculados à parte.
   const somaDasQuantidades = (f: readonly BaldeDoBanco[]) => f.reduce((s, x) => s + x.quantidade, 0);
   const resumo = resumoDosTitulos({
-    erro: estadoDoResumo.erro,
-    carregando: estadoDoResumo.carregando,
+    erro: estadoDaAba.erro,
+    carregando: estadoDaAba.carregando,
     quantidade:
       faixasAPagar.data && faixasAReceber.data
         ? somaDasQuantidades(faixasAPagar.data) + somaDasQuantidades(faixasAReceber.data)

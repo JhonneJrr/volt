@@ -383,7 +383,20 @@ test('12.1-12.5: a consulta que falha vira "nao consegui apurar agora", nunca R$
  * conciliacao dependem para saber "hoje". O fuso que o navegador nao conhece
  * (invalido, e nao 500) tem os seus testes logo abaixo da tabela.
  */
-type Consulta = { bloco: string; nome: string; casa: (url: string, corpo: unknown) => boolean };
+type Consulta = {
+  bloco: string;
+  nome: string;
+  casa: (url: string, corpo: unknown) => boolean;
+  /**
+   * 🔴 Achado 2 (revisão externa): a aba PADRÃO de `titulos` é "pagar" — uma
+   * falha em `titulos_por_faixa (a receber)` é a faixa da aba INATIVA. A
+   * tela aberta fica NEUTRA nesse caso (o totalizador "a receber" mostra
+   * "indisponível", sem `role="alert"`), e o resumo recolhido não pode
+   * escalar além disso. `'neutro'` é o que essa linha espera na rodada de
+   * FALHA; toda linha sem este campo continua esperando `'erro'` (o padrão).
+   */
+  falhaEsperada?: 'erro' | 'neutro';
+};
 const REST = '/rest/v1/';
 const DEPENDENCIAS: Consulta[] = [
   { bloco: 'posicao', nome: 'posicao_de_caixa', casa: (u) => u.includes(`${REST}rpc/posicao_de_caixa`) },
@@ -399,6 +412,7 @@ const DEPENDENCIAS: Consulta[] = [
     bloco: 'titulos',
     nome: 'titulos_por_faixa (a receber)',
     casa: (u, c) => u.includes(`${REST}rpc/titulos_por_faixa`) && (c as { p_tipo?: string } | null)?.p_tipo === 'entrada',
+    falhaEsperada: 'neutro',
   },
   { bloco: 'conciliacao', nome: 'contas', casa: (u) => u.includes(`${REST}contas?`) },
   { bloco: 'conciliacao', nome: 'conciliacoes', casa: (u) => u.includes(`${REST}conciliacoes`) },
@@ -447,15 +461,44 @@ for (const c of DEPENDENCIAS) {
     }
   });
 
-  test(`12.1-12.5: ${c.bloco}: com "${c.nome}" falhando o resumo diz "nao consegui apurar agora", nunca R$ 0,00 nem 0`, async ({ page }) => {
+  const tituloDaFalha =
+    c.falhaEsperada === 'neutro'
+      ? `12.1-12.5: ${c.bloco}: com "${c.nome}" falhando (aba INATIVA) o resumo NAO escala pra erro -- fica neutro, como o corpo`
+      : `12.1-12.5: ${c.bloco}: com "${c.nome}" falhando o resumo diz "nao consegui apurar agora", nunca R$ 0,00 nem 0`;
+
+  test(tituloDaFalha, async ({ page }) => {
     await abrirTudoRecolhido(page);
+    let tentativas = 0;
     await page.route('**/rest/v1/**', (r) => {
       const corpo = r.request().method() === 'POST' ? r.request().postDataJSON() : null;
       if (!c.casa(r.request().url(), corpo)) return r.fallback();
+      tentativas += 1;
       return r.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"falhou"}' });
     });
     await page.goto('/empresa/contas');
     await expect(page.locator(`[data-recolher="${c.bloco}"]`)).toHaveAttribute('aria-expanded', 'false');
+    if (c.falhaEsperada === 'neutro') {
+      //  🔴 Achado 2: a aba ATIVA (pagar) continua ok -- a tela aberta não
+      //  alarma, então o resumo recolhido também não pode. Sem o total da
+      //  aba INATIVA, o resumo cai na MESMA guarda "ainda não apurei tudo"
+      //  que qualquer consulta pendente usa (nunca "erro", nunca R$ errado).
+      //
+      //  🔴 CUIDADO COM VERDE FALSO: toda consulta NASCE pendente, então o
+      //  resumo mostra "apurando…" no PRIMEIRO render de qualquer jeito --
+      //  inclusive com o bug presente (a consulta erra e escala pra 'erro' só
+      //  DEPOIS de esgotar o retry do React Query, `retry: 1`). Ler o resumo
+      //  cedo demais provaria essa transição por acidente, não a ausência
+      //  dela. Por isso a asserção espera a consulta ASSENTAR -- as DUAS
+      //  tentativas (a original e o retry) -- antes de ler o resumo.
+      await expect.poll(() => tentativas, { timeout: 10000 }).toBeGreaterThanOrEqual(2);
+      //  ANCORA POSITIVA: é o MESMO texto/papel que a rodada "pendente" (logo
+      //  acima) já prova para esta mesma consulta.
+      await expect(page.locator(`[data-resumo="${c.bloco}"]`)).toHaveText('apurando…');
+      await expect(page.locator(`[data-resumo="${c.bloco}"]`)).not.toContainText('R$');
+      await expect(page.locator(`[data-bloco="${c.bloco}"]`).getByRole('alert')).toHaveCount(0);
+      await expect(page.locator(`[data-resumo="${c.bloco}"]`)).not.toHaveAttribute('role', 'alert');
+      return;
+    }
     await expect(page.locator(`[data-resumo="${c.bloco}"]`)).toHaveText('não consegui apurar agora');
     await expect(page.locator(`[data-resumo="${c.bloco}"]`)).not.toContainText('R$');
     //  Por PAPEL: o erro e ANUNCIADO. O `role="alert"` do corpo esta em display:none
@@ -986,7 +1029,7 @@ test('T6: o estado do controle sobrevive ao reload', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Expandir tudo' })).toBeVisible();
 });
 
-// ── Rodada de conserto: achados de revisao externa (Codex), 2026-09-22 ──────
+// ── Rodada de conserto: tres achados de revisao externa (Codex), 2026-09-22 ──
 
 test('🔴 achado 1 (Codex): a LISTA da aba ativa falhando (titulosAPagar) com as faixas OK -- o resumo diz "nao consegui apurar", nao numeros', async ({ page }) => {
   await montar(page);
@@ -1011,6 +1054,40 @@ test('🔴 achado 1 (Codex): a LISTA da aba ativa falhando (titulosAPagar) com a
   await expect(resumo).toHaveText('não consegui apurar agora');
   await expect(resumo).toHaveAttribute('role', 'alert');
   await expect(resumo).not.toContainText('R$');
+});
+
+test('🔴 achado 2 (Codex): so a FAIXA da aba INATIVA falha (a receber) -- a tela fica neutra, e o resumo tambem, sem role="alert"', async ({ page }) => {
+  await montar(page);
+  await page.route('**/rest/v1/rpc/titulos_por_faixa*', (r) => {
+    const { p_tipo } = r.request().postDataJSON() as { p_tipo: string };
+    if (p_tipo === 'entrada') {
+      return r.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"falhou"}' });
+    }
+    return r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{ faixa: 'vence_em_5', quantidade: 2, total: '300.00' }]),
+    });
+  });
+  await page.goto('/empresa/contas');
+  //  ANCORA POSITIVA: a aba ATIVA (pagar) segue normal, com numero do banco, e
+  //  sem alerta nenhum...
+  await expect(page.getByTestId('pendencias-total-a-pagar')).toContainText('R$ 300,00');
+  await expect(page.locator('[data-bloco="titulos"]').getByRole('alert')).toHaveCount(0);
+  //  ...e o totalizador da aba INATIVA (a receber) mostra "indisponível", em
+  //  tom NEUTRO -- e a MESMA severidade que o resumo recolhido tem de ecoar.
+  await expect(page.getByTestId('pendencias-total-a-receber')).toHaveText('indisponível');
+
+  await page.locator('[data-recolher="titulos"]').focus();
+  await page.keyboard.press('Enter');
+  const resumo = page.locator('[data-resumo="titulos"]');
+  //  O resumo recolhido NAO pode ser mais alarmante que a tela aberta: nada de
+  //  role="alert" nem "nao consegui apurar agora" so porque a aba INATIVA
+  //  falhou -- ele cai na MESMA guarda neutra que uma consulta ainda em
+  //  andamento usaria, nunca inventa numero.
+  await expect(resumo).toHaveText('apurando…');
+  await expect(resumo).not.toHaveAttribute('role', 'alert');
+  await expect(page.locator('[data-bloco="titulos"]').getByRole('alert')).toHaveCount(0);
 });
 
 test('🔴 achado 3 (Codex): fluxo SEM semana negativa mas com uma EXATAMENTE ZERADA -- o resumo recolhido nao diz "positivo"', async ({ page }) => {
