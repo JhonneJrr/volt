@@ -662,6 +662,34 @@ levantada pela revisão da T25.
 
 ---
 
+## Da fase Recolher e Expandir 1 (setor 12) — FECHADA em 21/09, com uma decisão sua
+
+### 258. Seis blocos no seu desenho, sete seções na tela
+
+**O que fazer:** confirmar que a tela de Contas ter **SETE** seções com
+cabeçalho próprio está certo, ou mandar **fundir** duas delas numa só.
+
+**Por quê:** a âncora `#bloco-contas` do seu desenho empilha DOIS
+componentes — `CadastroDeContas` ("Contas e cartão", o cadastro) e
+`CartaoDeCredito` ("Cartão de crédito", as faturas) —, cada um com o próprio
+`<h2>` e a própria seta de recolher. A fase 1 de recolher/expandir tratou os
+dois como blocos independentes (um recolhível por seção), então a tela hoje
+mostra sete setas onde seu desenho descreve seis blocos.
+
+**Por que só você:** é leitura de desenho aprovado, não de código — fundir as
+duas seções muda o `<h2>` visível e o comportamento de recolher (uma seta em
+vez de duas), e isso é decisão de produto.
+
+**Custo de não fazer:** nenhum — a tela funciona hoje das duas formas; é só a
+contagem "seis blocos" do seu desenho que fica descasada do que está na
+tela, até você decidir.
+
+**Detalhe:** medido em `app/tests/visual-empresa/recolhivel-contas.spec.ts`
+(teste "a ancora #bloco-contas tem DUAS setas, porque empilha duas secoes") e
+registrado como dívida 258 em `docs/ROADMAP-EMPRESA.md`.
+
+---
+
 ## Dívidas graves que continuam abertas
 
 | # | O que | Alcance |

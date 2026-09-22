@@ -3380,6 +3380,53 @@ campo contra o `espaco_id` real do título, lido do banco), mas a **rede de
 integridade do schema não existe**; quem escrever a próxima migration que
 toque `titulo_baixas` não deve supor que o banco garante a coerência.
 
+## Da fase Recolher e Expandir 1 — disclosure por bloco na tela de Contas (21/09)
+
+Sete blocos de `ContasPage` (posição, cadastro, cartão, títulos, conciliação,
+extrato, fluxo) ganharam recolher/expandir individual (padrão Disclosure,
+`Recolhivel.tsx`) e um controle único "Recolher tudo / Expandir tudo", com
+resumo de uma linha por bloco quando recolhido (`resumosDeBloco.ts`) e a
+âncora `#bloco-*` abrindo o bloco de destino antes de rolar. Sete tarefas
+(T1–T7), commits `b1d54f9`…`1319b12`, fechadas nesta T7 com o portão completo.
+Frontend puro — nenhuma migration.
+
+### Dívidas 258 a 261 — as da fase, e onde cada uma foi medida
+
+A numeração continua de `257` (fecho da fase Contas). Os itens que exigem
+**decisão do dono** não estão aqui: a 258 está também em
+`docs/PENDENTE-DO-DONO.md`.
+
+| # | Dívida |
+|---|---|
+| 258 | 🔴 **O desenho do dono fala em SEIS blocos; a tela tem SETE seções com cabeçalho próprio**, porque a âncora `#bloco-contas` empilha `CadastroDeContas` ("Contas e cartão") e `CartaoDeCredito` ("Cartão de crédito"). A fase 1 fez um recolhível por seção. **Decisão do dono:** confirmar, ou mandar fundir as duas seções numa só |
+| 259 | O resumo do bloco do cartão leva **contagem, não dinheiro**: não existe total consolidado de faturas no banco, e somar `fatura_de_cartao` no navegador cairia no teto de 1.000 linhas do PostgREST. Um total real exige agregação `security definer` — fase 2 ou Escala 1 |
+| 260 | A **fase 2** (Painel, DRE, Lançamentos, Faturamento, Fiscal, Hierarquia e as demais telas da Empresa) ainda não tem plano escrito. O componente já é genérico e a chave já tem a tela no nome |
+| 261 | O painel recolhido guarda o `<section aria-labelledby>` que já existia; o par "seção rotulada + disclosure" **não** foi revisto com leitor de tela real. Vale uma passada de `impeccable` ou do dono com NVDA antes da fase 2 |
+
+### Achado de revisão consertado no fecho (T7)
+
+O resumo recolhido do bloco 2 (`CadastroDeContas`) mapeava lista de contas
+**vazia sem erro real** para `estado: 'erro'` (`resumosDeBloco.ts`), o que
+acendia `role="alert"`/`text-negative` no resumo — enquanto o corpo aberto
+mostrava o MESMO caso em tom neutro, sem papel nenhum. `resumoDoCadastro`
+ganhou um sinalizador `vazio` distinto de `erro`: lista vazia sem falha de
+rede volta um resumo `pronto`, com a MESMA frase do corpo
+(`TEXTO_CADASTRO_VAZIO`, constante única para os dois lugares). Erro de rede
+de verdade continua `role="alert"`. Teste-âncora em
+`recolhivel-contas.spec.ts` prova as duas frases lado a lado.
+
+A hipótese de StrictMode + cache quente (`useRolarAteAncora`, achado de
+revisão) **se confirmou**: com o React Query já aquecido por uma navegação
+anterior, `<StrictMode>` roda o efeito de montagem duas vezes seguidas — a
+limpeza síncrona da 1ª passada cancelava o `requestAnimationFrame` antes de
+ele disparar, e a 2ª passada via o guard `chegadaTratada` já setado e saía sem
+rolar nem focar (o bloco abria, mas nada mais). Reproduzido em
+`recolhivel-contas.spec.ts` (teste T7: mount por `goto`, sai por clique no
+menu para o Painel, volta por clique no link da Agenda de Vencimentos — SPA,
+sem `page.goto()`, cache quente de verdade). Conserto: `chegadaTratada` só é
+marcado DEPOIS que `scrollIntoView`/`focus` de fato rodam, nunca antes de
+agendar o quadro. `<StrictMode>` continua ligado.
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão
