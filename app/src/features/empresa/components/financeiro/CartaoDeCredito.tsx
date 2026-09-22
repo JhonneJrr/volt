@@ -16,6 +16,7 @@ import {
 import type { Conta, FaturaDeCartao } from '../../../../types';
 import { TELA_CONTAS } from '../../blocosDeContas';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
+import { cartoesComFaturaEmAberto, faturaAPagar } from './faturasDoCartao';
 import { resumoDoCartao } from './resumosDeBloco';
 
 /**
@@ -74,7 +75,10 @@ export function CartaoDeCredito({ aoPagar }: { aoPagar?: (faturaId: string) => v
     erro: contas.isError || faturas.isError,
     carregando: contas.isPending || faturas.isPending,
     cartoes: cartoes.length,
-    faturasEmAberto: (faturas.data ?? []).filter((f) => f.paga_em === null).length,
+    //  Cartões (ativos, os mesmos do corpo) com fatura em aberto, pela MESMA regra
+    //  que escolhe a fatura de cada cartão (`faturaAPagar`) — nunca a soma de todas
+    //  as faturas em aberto do espaço.
+    faturasEmAberto: cartoesComFaturaEmAberto(cartoes, faturas.data ?? []),
   });
 
   let corpo;
@@ -147,13 +151,7 @@ function UmCartao({
   const gerar = useGerarFaturaDeCartao();
 
   //  A fatura A PAGAR é a mais antiga ainda não paga: fatura vencida vem antes.
-  const aPagar = useMemo(
-    () =>
-      [...faturas]
-        .filter((f) => f.paga_em === null)
-        .sort((a, b) => (a.vencimento < b.vencimento ? -1 : a.vencimento > b.vencimento ? 1 : 0))[0] ?? null,
-    [faturas],
-  );
+  const aPagar = useMemo(() => faturaAPagar(faturas), [faturas]);
   const vencida = aPagar !== null && hoje !== null && aPagar.vencimento < hoje;
   //  C1 (rodada 1): a fatura só existe com o ciclo FECHADO. "Gerar" pede à RPC
   //  o ÚLTIMO fechamento (de `ciclo_do_cartao`, nunca hoje) e só aparece quando

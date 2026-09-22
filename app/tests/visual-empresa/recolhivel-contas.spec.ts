@@ -14,7 +14,7 @@
  */
 import { expect, test } from 'playwright/test';
 import type { Page } from 'playwright/test';
-import { CAIXA, CARTAO, ITAU, montar } from '../helpers/contasMock';
+import { CAIXA, CARTAO, EMPRESA, ITAU, montar } from '../helpers/contasMock';
 
 const BOTAO_POSICAO = '[data-recolher="posicao"]';
 
@@ -534,4 +534,57 @@ test('12.1: a sub-aba de titulos sobrevive a recolher e expandir', async ({ page
   await expect(page.locator('[data-resumo="titulos"]')).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Receber' })).toHaveAttribute('aria-selected', 'true');
+});
+
+// ── Rodada de conserto: o resumo com DADO REAL, e o mesmo criterio do corpo ──
+
+test('12.5: o resumo do cartao conta CARTOES com fatura em aberto -- o mesmo criterio do corpo, com dado real', async ({ page }) => {
+  //  Quatro cartoes: A tem DUAS faturas em aberto, B uma, D so paga, e X esta
+  //  ARQUIVADO (com uma em aberto que o corpo nunca desenha). A conta antiga
+  //  (todas as faturas sem `paga_em` do espaco) daria 4; o criterio do corpo
+  //  (uma fatura a pagar por cartao ATIVO) da 2 de 3 cartoes.
+  const cartao = (id: string, nome: string, extra: Record<string, unknown> = {}) => ({ ...CARTAO, id, nome, ...extra });
+  const fatura = (id: string, contaId: string, vencimento: string, paga: string | null) => ({
+    id, espaco_id: EMPRESA, conta_id: contaId, fechamento: '2026-08-20', vencimento, total: '100.00',
+    paga_em: paga, transferencia_id: null, criado_em: '',
+  });
+  await montar(page, {
+    contas: [CAIXA, ITAU, cartao('ca', 'Cartao A'), cartao('cb', 'Cartao B'), cartao('cd', 'Cartao D'), cartao('cx', 'Cartao X', { arquivada: true })],
+    faturas: [
+      fatura('f1', 'ca', '2026-09-10', null),
+      fatura('f2', 'ca', '2026-10-10', null),
+      fatura('f3', 'cb', '2026-09-28', null),
+      fatura('f4', 'cd', '2026-09-05', '2026-09-06T12:00:00Z'),
+      fatura('f5', 'cx', '2026-09-12', null),
+    ],
+  });
+  await page.goto('/empresa/contas');
+
+  //  ANCORA POSITIVA, no corpo ABERTO: tres cartoes ativos; A e B com fatura a
+  //  pagar, D sem; o arquivado nao aparece.
+  await expect(page.locator('[data-cartao]')).toHaveCount(3);
+  await expect(page.locator('[data-cartao="ca"]')).toContainText('Fatura a pagar');
+  await expect(page.locator('[data-cartao="cb"]')).toContainText('Fatura a pagar');
+  await expect(page.locator('[data-cartao="cd"]')).toContainText('Nenhuma fatura em aberto');
+  await expect(page.locator('[data-cartao="cx"]')).toHaveCount(0);
+
+  await page.locator('[data-recolher="cartao"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-resumo="cartao"]')).toHaveText('3 cartões · 2 com fatura em aberto');
+});
+
+test('12.4: o resumo da conciliacao diz a data da conciliacao ABERTA, com dado real', async ({ page }) => {
+  await montar(page, {
+    conciliacoes: [{
+      id: 'k1', espaco_id: EMPRESA, conta_id: 'c1', data_referencia: '2026-09-10', saldo_do_banco: '9000.00',
+      saldo_do_sistema: '9200.00', fechada_em: null, fechada_por: null, criado_em: '',
+    }],
+  });
+  await page.goto('/empresa/contas');
+  //  ANCORA POSITIVA: o corpo aberto mostra a conciliacao aberta.
+  await expect(page.locator('[data-conciliacao-aberta]')).toContainText('Conciliação aberta em 10/09');
+
+  await page.locator('[data-recolher="conciliacao"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-resumo="conciliacao"]')).toHaveText('Caixa · conciliação aberta em 10/09');
 });
