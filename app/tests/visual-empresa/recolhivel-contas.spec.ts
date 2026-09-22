@@ -588,3 +588,42 @@ test('12.4: o resumo da conciliacao diz a data da conciliacao ABERTA, com dado r
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-resumo="conciliacao"]')).toHaveText('Caixa · conciliação aberta em 10/09');
 });
+
+// ── Rodada de conserto: o que o resumo diz quando o corpo diz outra coisa ────
+
+test('12.4: extrato que parou no limite de 1.000 linhas -- o resumo recolhido diz "incompletos", nunca "1.000 movimentos"', async ({ page }) => {
+  await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
+  const muitos = Array.from({ length: 1000 }, (_, i) => ({
+    id: `d${i}`, conta_id: 'c1', tipo: 'entrada', data: '2026-09-05', descricao: `Venda ${i}`, valor: '1.00',
+    setor_id: null, categoria_id: null, origem: 'manual', transferencia_id: null, titulo_baixas: [],
+  }));
+  await page.route('**/rest/v1/transacoes*', (r) => {
+    const u = r.request().url();
+    const ehPernaB = u.includes('conta_id=eq.c1') && u.includes('titulo_baixas=is.null');
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ehPernaB ? muitos : []) });
+  });
+  await page.goto('/empresa/contas');
+  //  ANCORA POSITIVA: o corpo ABERTO avisa que parou no limite -- o resumo tem de dizer o mesmo.
+  await expect(page.locator('[data-contagem-movimentos]')).toContainText('parou no limite de 1.000 linhas', { timeout: 30000 });
+
+  await page.locator('[data-recolher="extrato"]').focus();
+  await page.keyboard.press('Enter');
+  const resumo = page.locator('[data-resumo="extrato"]');
+  await expect(resumo).toHaveText('Caixa · movimentos incompletos (parou no limite de 1.000 linhas) · saldo final R$ 9.200,00');
+  await expect(resumo).not.toContainText('1.000 movimentos');
+});
+
+test('12.4: cadastro sem nenhuma conta -- o corpo diz "nao consegui carregar" e o resumo NAO diz "0 contas ativas"', async ({ page }) => {
+  await montar(page, { contas: [] });
+  await page.goto('/empresa/contas');
+  //  ANCORA POSITIVA: o corpo aberto do cadastro diz que nao conseguiu carregar.
+  await expect(
+    page.locator('[data-bloco="contas"]').getByText('Não consegui carregar suas contas agora. Recarregue a página.'),
+  ).toBeVisible();
+
+  await page.locator('[data-recolher="contas"]').focus();
+  await page.keyboard.press('Enter');
+  const resumo = page.locator('[data-resumo="contas"]');
+  await expect(resumo).toHaveText('não consegui apurar agora');
+  await expect(resumo).not.toContainText('0 contas');
+});

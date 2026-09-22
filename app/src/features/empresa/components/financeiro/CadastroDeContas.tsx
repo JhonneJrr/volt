@@ -64,8 +64,11 @@ export function CadastroDeContas({
 }) {
   //  O resumo sai da MESMA lista que o bloco desenha aberto: só contagem, sem
   //  dinheiro (o saldo mora no bloco 1). Erro e carregando nunca viram "0 contas".
+  //  🔴 Lista VAZIA sem erro também é falha aqui: toda empresa nasce com a conta
+  //  "Caixa" do seed, e o corpo aberto diz "Não consegui carregar suas contas" —
+  //  o resumo não pode dizer "0 contas ativas · 0 arquivadas" para o mesmo estado.
   const resumo = resumoDoCadastro({
-    erro,
+    erro: erro || (!carregando && (contas?.length ?? 0) === 0),
     carregando,
     ativas: (contas ?? []).filter((c) => !c.arquivada).length,
     arquivadas: (contas ?? []).filter((c) => c.arquivada).length,
