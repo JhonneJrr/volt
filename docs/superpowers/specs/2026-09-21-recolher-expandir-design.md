@@ -265,18 +265,25 @@ O corpo **não desmonta**: as consultas do React Query seguem vivas (é de onde 
 resumo tira o número), o filtro que a pessoa digitou no extrato continua lá, e
 a sub-aba `?aba=` do bloco de títulos não se perde.
 
-⚠️ **A armadilha, e ela é real neste repositório:** o atributo `hidden` do HTML
-vale por uma regra de agente de usuário, `[hidden] { display: none }`, com
-especificidade **de elemento**. Qualquer classe de `display` no mesmo elemento
-— `flex`, `block`, `grid` — **ganha dela**, e o painel fica visível com
-`hidden` posto. E `cn()` **não usa tailwind-merge**, então a classe da base
-vence a que se passa: é a mesma família do `hidden sm:inline-flex` que não
-escondia nada, achada na revisão da Fase 22.
+⚠️ **O que se supunha, e o que se MEDIU.** O atributo `hidden` do HTML vale,
+em teoria, por uma regra de agente de usuário (`[hidden] { display: none }`) com
+especificidade **de elemento**, e qualquer classe de `display` no mesmo
+elemento (`flex`, `block`, `grid`) a venceria — com `cn()` sem tailwind-merge,
+é a mesma família do `hidden sm:inline-flex` da Fase 22. **Isso NÃO vale nesta
+pilha:** o preflight do Tailwind 4.3.2 que o app carrega
+(`node_modules/tailwindcss/preflight.css:391-393`) reescreve a regra como
+`[hidden]:where(:not([hidden='until-found'])) { display: none !important }`, e
+por isso o atributo `hidden` **ganha** de `.flex` mesmo sem nenhuma variante
+(medido na T2: a sonda que remove `[&[hidden]]:hidden` segue **verde**). O caso
+do `<Button>` da Fase 22 é outro — ali `hidden` é a **classe** utilitária, não o
+atributo.
 
-**A trava:** o painel leva `className="flex flex-col gap-3
-[&[hidden]]:hidden"` — a variante de atributo tem especificidade de classe
-**mais** elemento, então ganha de `.flex` em qualquer ordem de folha. E a
-asserção de browser mede o **`display` computado**, não a presença do atributo.
+**A trava, mantida como cinto e suspensório:** o painel leva
+`className="flex flex-col gap-3 [&[hidden]]:hidden"`, que sustenta o
+comportamento se o preflight mudar ou se o componente for usado fora dele. E a
+asserção de browser mede o **`display` computado**, não a presença do atributo
+— é o que fica vermelho quando o painel deixa de esconder (sonda: `hidden={false}`
+dá `Expected: "none"` / `Received: "flex"`).
 
 **O efeito colateral que se ganha de graça:** `display: none` tira o conteúdo
 da ordem do Tab e da árvore de acessibilidade. Nenhum campo do bloco recolhido
@@ -298,11 +305,11 @@ Nunca uma consulta nova, nunca uma soma nova sobre linhas cruas.
 | Bloco | Resumo pronto | De onde sai, literalmente |
 |---|---|---|
 | `posicao` | `Consolidado R$ X · a realizar R$ Y` | `efetivadoCent` e `aRealizarCent`, que `PosicaoDeCaixa` **já calcula e já mostra** |
-| `contas` | `N contas ativas · M arquivadas` | a prop `contas: Conta[]`, filtrada por `arquivada` — contagem, sem dinheiro (o saldo mora no bloco 1, ruling R1) |
-| `cartao` | `N cartões · M com fatura em aberto` | `cartoes` e `faturas.data` filtrada por `paga_em === null` |
+| `contas` | `N contas ativas · M arquivadas` | a prop `contas: Conta[]`, filtrada por `arquivada` — contagem, sem dinheiro (o saldo mora no bloco 1, ruling R1). ⚠️ Lista **vazia** sem erro é tratada como **falha** (`não consegui apurar agora`), porque o corpo aberto diz "Não consegui carregar suas contas": toda empresa nasce com o "Caixa" |
+| `cartao` | `N cartões · M com fatura em aberto` | `cartoes` (os ativos que o corpo desenha) e **os cartões com fatura em aberto pela MESMA função que escolhe a fatura de cada cartão** (`faturaAPagar`, em `faturasDoCartao.ts`): `M` conta **cartões**, não faturas — duas em aberto no mesmo cartão valem 1, e a de cartão arquivado não entra |
 | `titulos` | `N títulos · a pagar R$ X · a receber R$ Y` | `totalAPagar` e `totalAReceber` (`somaDosBaldes`), e **`quantidade` das faixas do banco** |
 | `conciliacao` | `Conta X · conciliação aberta em DD/MM` (ou `nenhuma conciliação aberta`) | `nomeDaConta` e `aberta.data_referencia` |
-| `extrato` | `Conta X · N movimentos · saldo final R$ Y` | `visiveisMovimentos.length` e `saldoFinal.data` |
+| `extrato` | `Conta X · N movimentos · saldo final R$ Y` | `movimentos.length` — os movimentos do **PERÍODO**, os mesmos do "Movimentos: 3 de **12**" do corpo aberto — e `saldoFinal.data`. ⚠️ **Não** `visiveisMovimentos.length`: esse é filtrado pela busca digitada e pela situação, e o resumo diria "nenhum movimento no período" com o extrato cheio (o saldo final ao lado é o do período inteiro). Se alguma das duas fontes (baixas, lançamentos diretos) bateu o teto de 1.000 linhas do PostgREST, o resumo **não afirma número**: `Conta X · movimentos incompletos (parou no limite de 1.000 linhas) · saldo final R$ Y` |
 | `fluxo` | `13 semanas · negativo a partir de DD/MM` (ou `positivo nas 13 semanas`) | `semanas.length` e `leitura.primeiraNegativa` |
 
 🔴 **A armadilha do bloco de títulos, e ela já custou caro nesta base.** A
@@ -346,6 +353,19 @@ vocabulário minúsculo em `font-dado` é o da `legenda` do `CabecalhoDeBloco`.
 
 **O resumo é `<p data-resumo="<bloco>">`** — asserção por `data-*`, nunca por
 classe, que é a regra do projeto porque `cn()` não mescla.
+
+🔴 **O papel ARIA acompanha o estado** (rodada de conserto): recolhido, o corpo
+fica em `display: none` e o `role="alert"` dele sai da árvore de
+acessibilidade — sem papel na linha de resumo, o erro ficaria **mudo** para o
+leitor de tela justamente com o bloco fechado. `erro` → `role="alert"`;
+`carregando` → `role="status"` (educado, sem interromper); `pronto` → sem papel,
+é dado. Testes por `role`, com a seta como âncora positiva.
+
+🔴 **`erro` e `carregando` de cada resumo são o OU de TODAS as consultas de que
+ele sai**, não de uma só. Com só uma olhada, o cartão diria "0 com fatura em
+aberto" com as faturas ainda carregando, e a conciliação "nenhuma conciliação
+aberta" com as conciliações ainda carregando. Há um teste de tela por consulta,
+em "pendente" e em "falhando", nas sete seções.
 
 ## 9. A âncora que abre o bloco
 
@@ -465,7 +485,7 @@ abaixo tem um teste vivo atrás dela.
 
 | # | Risco | Por que ele morde | O que a fase faz |
 |---|---|---|---|
-| R1 | 🔴 **`hidden` perdendo para a classe de `display`** | `[hidden]{display:none}` é regra de elemento; `.flex` é classe e ganha. E `cn()` não mescla | §6.4: variante `[&[hidden]]:hidden` **e** asserção pelo `display` computado, não pela presença do atributo |
+| R1 | ⚠️ **`hidden` perdendo para a classe de `display`** — **medido FALSO nesta pilha** | Em teoria `[hidden]{display:none}` é regra de elemento e `.flex` ganharia; mas o preflight do Tailwind 4.3.2 (`preflight.css:391-393`) a reescreve com `!important`, e o atributo ganha | §6.4: a variante `[&[hidden]]:hidden` fica como cinto e suspensório, **e** a asserção mede o `display` computado, não a presença do atributo |
 | R2 | 🔴 **Resumo contando linha truncada** | `titulos_em_aberto` passa pelo PostgREST com `max_rows: 1000`, e `.limit()` não vence isso. `titulosAPagar.data.length` mentiria calado | §7: a contagem sai de `faixa.quantidade`, apurada no banco |
 | R3 | 🔴 **Resumo mostrando R$ 0 enquanto carrega** | `efetivadoCent` nasce `0`; `totalAPagar` nasce `null`; concatenação mostraria "R$ 0,00" com o bloco recolhido | §8: união discriminada — em `carregando`/`erro` **não existe** campo de texto para preencher |
 | R4 | 🔴 **Âncora para bloco recolhido** | Sem abrir antes, `scrollIntoView` leva a pessoa a um cabeçalho e um vazio; `destinoDeTitulo`, a Agenda do Painel e os quatro redirects antigos passam por aí | §9: expandir → um quadro → rolar → focar |
@@ -478,7 +498,7 @@ abaixo tem um teste vivo atrás dela.
 | R11 | ⚠️ **`aria-expanded` e a seta discordando** | Se cada bloco guardasse `useState` próprio, "Recolher tudo" gravaria no `localStorage` e a seta ficaria ao contrário até o reload | §5.1: `useSyncExternalStore` sobre um store de módulo, fonte única |
 | R12 | ⚠️ **`localStorage` lançando** | Safari em navegação privada faz o **acessor** lançar, antes de `getItem`. Um throw no render derruba a `ContasPage` | §5: try/catch em tudo, e o teste em Node com um `Storage` que lança em todos os métodos |
 | R13 | ⚠️ **360px estourando** | A seta acrescenta largura à linha do cabeçalho, e `contas-tela-unica.spec.ts` mede quatro blocos contra 361px | A linha do cabeçalho é `flex` com `min-w-0 flex-1` no miolo, e o teste de 360px roda no portão de cada tarefa de tela |
-| R14 | ⚠️ **Consulta pausando ao recolher** | Se o corpo desmontasse, o React Query descartaria a query e o resumo perderia o número — o desenho proíbe justamente isso | §6.4: montado e escondido, e um teste que recolhe e confere que o resumo **continua com o número** |
+| R14 | ⚠️ **Consulta pausando ao recolher** | Se o corpo desmontasse, o React Query descartaria a query e o resumo perderia o número — o desenho proíbe justamente isso | §6.4: montado e escondido. ⚠️ **Estrutural, sem teste próprio:** as consultas de que os resumos saem vivem nos componentes-**pai** de cada seção, acima do `Recolhivel`, então desmontar o corpo não as encosta e um teste "a consulta segue rodando" passaria com ou sem o corpo montado (verde falso, medido: a sonda `recolhido ? null : children` o deixou verde). O que se prova é o **marcador de corpo de cada uma das sete seções** (no DOM e invisível recolhido) e os resumos "apurando…"/"não consegui apurar agora" por consulta |
 
 ## 15. Estratégia de teste
 

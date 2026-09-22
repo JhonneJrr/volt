@@ -139,7 +139,6 @@ plano inventa valor solto. Onde o passo disser "decisão visual", invoque
 | `.../FluxoDeCaixa.tsx` | `Recolhivel` (já tem um `return` só) |
 | `app/src/features/empresa/pages/ContasPage.tsx` | `useRolarAteAncora` abre o bloco (T5) e o controle "Recolher tudo" (T6) |
 | `docs/ROADMAP-EMPRESA.md` | as dívidas novas (T7) |
-| `CLAUDE.md` (raiz do worktree) | a armadilha do `hidden` × classe de `display` (T7) |
 
 ---
 
@@ -593,8 +592,9 @@ test('12.5: Enter recolhe e Espaco expande -- o botao e nativo, o teclado e de g
   await page.keyboard.press('Enter');
   await expect(botao).toHaveAttribute('aria-expanded', 'false');
 
-  // 🔴 O `display` COMPUTADO, nunca a presenca do atributo: `[hidden]` e regra
-  // de elemento e perde para qualquer classe de `display` (spec R1).
+  // 🔴 O `display` COMPUTADO, nunca a presenca do atributo: e o que a pessoa ve.
+  // (No Tailwind 4.3.2 o preflight traz `!important` e o atributo ganha da classe
+  // `flex`; a asserção segue medindo o computado.)
   await expect(painel).toHaveCSS('display', 'none');
 
   await page.keyboard.press(' ');
@@ -682,9 +682,11 @@ A forma do DOM é a da spec §6.1, literal. Os pontos que **não** são opcionai
   aria-controls={idDaRegiao} aria-labelledby={idDoCabecalho}>`, com
   `idDaRegiao = \`regiao-${tela}-${bloco}\``;
 - 🔴 o painel é `<div id={idDaRegiao} hidden={recolhido}
-  className="flex flex-col gap-3 [&[hidden]]:hidden">` — **a variante de
-  atributo é obrigatória**: `[hidden]{display:none}` é regra de elemento e
-  perde para `.flex`, e `cn()` não mescla;
+  className="flex flex-col gap-3 [&[hidden]]:hidden">` — a variante de atributo
+  fica como **cinto e suspensório**: no Tailwind 4.3.2 o preflight já reescreve
+  `[hidden]` com `!important` (`preflight.css:391-393`) e o atributo ganha de
+  `.flex` mesmo sem ela (medido; a sonda que a remove segue verde). A asserção
+  é pelo `display` computado;
 - 🔴 o painel **não** leva `role="region"` nem `aria-labelledby`: a
   `<section aria-labelledby="t-…">` que já existe é a região rotulada, e
   duplicar faria o leitor anunciar o mesmo nome aninhado (spec §6.2);
@@ -1090,6 +1092,10 @@ test('12.1-12.5: a ancora #bloco-contas tem DUAS setas, porque empilha duas seco
   }
 });
 
+// ⚠️ EMENDA (rodada de conserto): este teste foi REMOVIDO na execução. Passa com ou
+// sem o corpo montado (as consultas vivem nos componentes-pai), então nunca falhava.
+// O "montado e escondido" é provado por um marcador de corpo em CADA uma das sete
+// seções (`MARCADOR_DO_CORPO`), com sonda `recolhido ? null : children` vermelha.
 test('12.1-12.5: o bloco recolhido NAO perde a consulta -- o resumo continua com numero', async ({ page }) => {
   await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
   await page.goto('/empresa/contas');
@@ -1140,7 +1146,7 @@ montam `corpo` e devolvem uma `<section>`. Em cada uma: envolver o par
 idDoCabecalho="t-…" cabecalho={cabecalho} resumo={…}>{corpo}</Recolhivel>`.
 
 Resumos:
-- `cartao` → `resumoDoCartao({ erro: contas.isError || faturas.isError, carregando: contas.isPending || faturas.isPending, cartoes: cartoes.length, faturasEmAberto: (faturas.data ?? []).filter((f) => f.paga_em === null).length })`
+- `cartao` → `resumoDoCartao({ erro: contas.isError || faturas.isError, carregando: contas.isPending || faturas.isPending, cartoes: cartoes.length, faturasEmAberto: cartoesComFaturaEmAberto(cartoes, faturas.data ?? []) })` — 🔴 **cartões** com fatura em aberto, pela mesma `faturaAPagar` que o corpo usa (`faturasDoCartao.ts`), nunca `faturas.filter(paga_em === null).length` (contava a segunda fatura do mesmo cartão e a de cartão arquivado)
 - `conciliacao` → `resumoDaConciliacao({ erro: contas.isError || hojeFalhou, carregando: contas.isPending || hoje === null, nomeDaConta, abertaEm: aberta?.data_referencia ?? null })`
 - `fluxo` → `resumoDoFluxo({ erro: projecao.isError, carregando: projecao.isPending, semanas: semanas?.length ?? 0, primeiraNegativa: leitura?.primeiraNegativa?.semanaInicio ?? null })`
 
@@ -1162,7 +1168,7 @@ Resumos:
 - `titulos` → `resumoDosTitulos({ erro, carregando, quantidade, totalAPagar, totalAReceber })`,
   onde 🔴 `quantidade` soma `faixa.quantidade` de `faixasAPagar.data` **e**
   `faixasAReceber.data` — nunca `titulosAPagar.data.length` (R2)
-- `extrato` → `resumoDoExtrato({ erro, carregando, nomeDaConta, movimentos: visiveisMovimentos.length, saldoFinal: saldoFinal.data ?? null })`
+- `extrato` → `resumoDoExtrato({ erro, carregando, nomeDaConta, movimentos: movimentos.length, saldoFinal: saldoFinal.data ?? null, parouNoLimite: tetoNosMovimentos })` — 🔴 `movimentos.length` é o do **PERÍODO** (o "3 de **12**" do corpo aberto), **não** `visiveisMovimentos.length` (filtrado pela busca e pela situação: diria "nenhum movimento" com o extrato cheio). Com `tetoNosMovimentos` o resumo não afirma número ("movimentos incompletos (parou no limite de 1.000 linhas)")
 
 - [ ] **Step 5: Rodar o spec novo e ver VERDE**
 
@@ -1510,13 +1516,12 @@ git commit -m "feat(contas): controle unico de recolher tudo e expandir tudo, co
 
 **Files:**
 - Modify: `docs/ROADMAP-EMPRESA.md`
-- Modify: `CLAUDE.md` (raiz do worktree)
 - Modify: `docs/PENDENTE-DO-DONO.md`
 
 **Interfaces:**
 - Consumes: T1–T6.
 - Produces: a fase 1 fechada, com as dívidas registradas e a armadilha do
-  `hidden` no lugar onde a próxima sessão a lê.
+  `hidden` medido (sem gravar armadilha falsa).
 
 - [ ] **Step 1: O portão — os três comandos, em foreground, um de cada vez**
 
@@ -1554,35 +1559,29 @@ A última usada é a **257**. Entram, na tabela de dívidas:
 ⚠️ Item resolvido **sai** de `docs/PENDENTE-DO-DONO.md` e vira nota no roadmap;
 a 258 **entra** lá, porque é decisão que só o dono toma.
 
-- [ ] **Step 3: Escrever a armadilha no `CLAUDE.md` da raiz do worktree**
+- [ ] **Step 3: NÃO gravar nada sobre `hidden` no `CLAUDE.md`**
 
-🔴 **Confira o tamanho primeiro:** `wc -l CLAUDE.md`. **Teto de 280 linhas.**
-Passando disso, arquive antes de acrescentar, em
-`docs/superpowers/aprendizados/2026-09-arquivo.md`, com `[[wikilink]]`.
-⚠️ **A pasta `docs/superpowers/aprendizados/` ainda não existe** — crie-a nessa
-hora, e só se o teto for estourado.
-
-O item novo, na seção **Armadilhas conhecidas deste projeto**, ao lado do
-`cn()` (é a mesma família):
-
-> - 🔴 **O atributo `hidden` perde para qualquer classe de `display`.**
->   `[hidden]{display:none}` é regra de agente de usuário, com especificidade
->   **de elemento**; `.flex`, `.block` e `.grid` são classe e ganham dela. Com
->   `cn()` sem tailwind-merge, um `<div hidden className="flex">` fica
->   **visível** com o atributo posto, e nenhum teste que afira a presença do
->   atributo pega isso. O idioma desta base é
->   `className="flex … [&[hidden]]:hidden"` e a asserção é pelo **`display`
->   computado** (`toHaveCSS('display', 'none')`), nunca pelo atributo.
->   Primeiro uso: `components/ui/Recolhivel.tsx`.
+🔴 **EMENDA (rodada de conserto):** este passo mandava gravar "o atributo
+`hidden` perde para qualquer classe de `display`". **É falso nesta pilha** —
+medido na T2 e confirmado por leitura de `node_modules/tailwindcss/preflight.css:391-393`:
+o preflight do Tailwind 4.3.2 reescreve `[hidden]` com `!important`, e o atributo
+**ganha** de `.flex` mesmo sem a variante `[&[hidden]]:hidden`. Gravar isso no
+`CLAUDE.md` seria plantar uma armadilha inexistente (e o teto é de 280 linhas).
+O `CLAUDE.md` **não muda** nesta fase. O caso real da mesma família continua
+onde estava: o `hidden sm:inline-flex` num `<Button>`, em que `hidden` é a
+**classe** utilitária, não o atributo.
 
 - [ ] **Step 4: Conferir que nada da fase Contas afrouxou**
 
 ```bash
 git diff --stat e954eb3 -- app/tests
 ```
-Expected: **só** `app/tests/blocos-recolhidos.spec.ts`,
-`app/tests/resumos-de-bloco.spec.ts` e
-`app/tests/visual-empresa/recolhivel-contas.spec.ts` — os três **novos**.
+Expected: os specs **novos** (`app/tests/blocos-recolhidos.spec.ts`,
+`app/tests/resumos-de-bloco.spec.ts`, `app/tests/faturas-do-cartao.spec.ts` e
+`app/tests/visual-empresa/recolhivel-contas.spec.ts`) **e uma única linha** em
+`app/tests/visual-empresa/contas-blocos-1-2-3.spec.ts` (T4: `getByLabel('Conta')`
+passou a `{ exact: true }`, porque a seta do bloco se anuncia pelo título "Extrato
+por conta", que contém "Conta"; a asserção é a mesma, sobre o mesmo `<select>`).
 🔴 **Qualquer spec pré-existente no diff é bandeira vermelha:** leia a mudança
 linha a linha e prove que ela não afrouxa nenhuma asserção. Se afrouxa,
 desfaça e conserte o código.
@@ -1590,8 +1589,8 @@ desfaça e conserte o código.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add docs/ROADMAP-EMPRESA.md docs/PENDENTE-DO-DONO.md CLAUDE.md
-git commit -m "docs(contas): fecha a fase 1 de recolher e expandir, com as dividas 258-261 e a armadilha do hidden"
+git add docs/ROADMAP-EMPRESA.md docs/PENDENTE-DO-DONO.md
+git commit -m "docs(contas): fecha a fase 1 de recolher e expandir, com as dividas 258-261"
 ```
 
 - [ ] **Step 6: Relatar, sem publicar**

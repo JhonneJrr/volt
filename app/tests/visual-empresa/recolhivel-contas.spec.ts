@@ -61,9 +61,10 @@ test('12.5: Enter recolhe e Espaco expande -- o botao e nativo, o teclado e de g
   await page.keyboard.press('Enter');
   await expect(botao).toHaveAttribute('aria-expanded', 'false');
 
-  // O `display` COMPUTADO, nunca a presenca do atributo: `[hidden]` pode perder
-  // para uma classe de `display` (spec R1; no Tailwind 4.3.2 o preflight traz
-  // `!important` e ele ganha, mas o que se mede e o que a pessoa ve).
+  // O `display` COMPUTADO, nunca a presenca do atributo: e o que a pessoa ve. (No
+  // Tailwind 4.3.2 o preflight reescreve `[hidden]` com `!important`, entao o atributo
+  // GANHA da classe `flex`; a asserção mede o computado por ser a que fica vermelha
+  // quando o painel deixa de esconder, por qualquer motivo.)
   await expect(painel).toHaveCSS('display', 'none');
 
   await page.keyboard.press(' ');
