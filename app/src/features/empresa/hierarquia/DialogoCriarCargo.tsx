@@ -70,7 +70,7 @@
 import { useId, useState } from 'react';
 import { Button, Input, cn } from '../../../components/ui';
 import { mensagemDoBanco } from '../../../lib/onboarding';
-import { PERMISSOES } from '../../../lib/permissoes';
+import { PERMISSOES, VERBOS_DE_PARTIDA } from '../../../lib/permissoes';
 import type { Escopo, Permissao } from '../../../lib/permissoes';
 import { Dialog } from '../../gastos/components/Dialog';
 import { CampoDeEscopo, CampoDePermissoes, StepperDeGrau } from '../components/CamposDeCargo';
@@ -87,17 +87,6 @@ export interface CargoNovo {
   escopo: Escopo;
   permissoes: Permissao[];
 }
-
-/**
- * Os três verbos do default da 0030 (`{lancar,anexar_nota,editar_proprio}`),
- * que continuam sendo a marcação de partida — um cargo novo que nasce mudo
- * obrigaria todo mundo a marcar três caixas antes de qualquer coisa útil.
- * Agora eles vão explícitos no insert em vez de vir do banco, e por isso
- * passam pelo mesmo filtro de outorga de qualquer outro verbo: um delegado
- * que não tenha `anexar_nota` abre o diálogo sem ele marcado, senão a
- * contenção `permissoes <@` da 0045 recusaria a criação inteira.
- */
-export const VERBOS_DE_PARTIDA: readonly Permissao[] = ['lancar', 'anexar_nota', 'editar_proprio'];
 
 export function DialogoCriarCargo({
   origem,

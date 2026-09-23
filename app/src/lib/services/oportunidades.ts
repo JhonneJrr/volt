@@ -34,14 +34,7 @@ export interface Oportunidade {
   observacoes: string | null;
   motivo_perda: string | null;
   criado_em: DataHoraISO;
-  /*
-   *  ANEXO 2 da Task 11 (fase Hierarquia, 22/09): o embed `cliente:clientes(nome)`
-   * SAIU daqui. Embed e leitura SEPARADA sob a RLS de quem chama, e desde a 0071
-   * `clientes_select` exige `ver_comercial` -- para um cargo deste modulo sem
-   * aquele verbo o embed voltaria `null` e o nome sumiria da lista, em silencio.
-   * A tela resolve o nome pela view `clientes_para_escolha`
-   * (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
-   */
+  // ANEXO 2 da Task 11 (fase Hierarquia, 22/09): sem o embed `cliente:clientes(nome)` -- ver o docblock do arquivo, acima.
 }
 
 export interface EntradaDeOportunidade {

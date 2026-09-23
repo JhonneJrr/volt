@@ -1637,8 +1637,8 @@ export interface Database {
       // ── Contratos fase 1 (0057) ────────────────────────────────────────────
       // LER é por espaço (`espacos_meus()`); ESCREVER o rascunho avulso passa
       // pela policy `contratos_insert`/`contratos_update`/`contratos_delete` —
-      // a trilha e o aviso de encerramento só mudam por RPC. `fk_contrato_cliente`
-      // `fk_contrato_setor` é o que permite o select aninhado
+      // a trilha e o aviso de encerramento só mudam por RPC. `fk_contrato_setor`
+      // é o que permite o select aninhado
       // `setor:setores(nome)` em `services/contratos.ts`; `fk_contrato_cliente`
       // sustenta o vínculo no banco, mas o embed `cliente:clientes(nome)` que
       // ela permitia SAIU no ANEXO 2 da Task 11 — a tela resolve o nome pela

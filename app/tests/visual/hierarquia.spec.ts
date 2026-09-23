@@ -20,6 +20,7 @@
  *    Aqui a âncora ("Hierarquia" visível) vem antes.
  */
 import { expect, test } from 'playwright/test';
+import { PERMISSOES } from '../../src/lib/permissoes';
 import { interceptarRest } from './helpers/mock-rest';
 import { medirAlvosTocaveis } from './helpers/piso';
 
@@ -114,26 +115,35 @@ async function abrirCargosEclicarAnalista(page: import('playwright/test').Page) 
   await page.getByRole('button', { name: 'Analista' }).click();
 }
 
-test('o editor lista os 19 verbos e nenhum a mais', async ({ page }) => {
+test('o editor lista TODOS os verbos de PERMISSOES, um checkbox por verbo, e nenhum a mais', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await abrirCargosEclicarAnalista(page);
 
+  // Fase Hierarquia (22/09): a matriz por módulo (`CampoDePermissoes`, Task
+  // 12) desenha UM checkbox por verbo de `PERMISSOES` -- a "Ver" de cada
+  // módulo (`MODULOS`) mais as ações dele -- e nenhum verbo fica de fora
+  // (`permissoes.spec.ts` cobra isso do lado do enum). A contagem crava só o
+  // TAMANHO de `PERMISSOES` (27 hoje), nunca um número solto: verbo novo
+  // acrescentado à lista faz este teste continuar verde sozinho.
   const caixas = page.getByRole('checkbox');
-  await expect(caixas).toHaveCount(19);
-  // Âncora POSITIVA da contagem: sem ela, `toHaveCount(19)` passaria com dois
-  // checkboxes QUAISQUER. Os verbos de fase nova chegam à tela sozinhos —
-  // `CamposDeCargo` monta os grupos por descarte sobre `PERMISSOES` —, e estes
-  // rótulos são a prova de que chegaram: `faturar` (0059, fase Faturamento) e
-  // `gerir_clientes` (0061, fase Fiscal).
+  await expect(caixas).toHaveCount(PERMISSOES.length);
+  // Âncora POSITIVA da contagem: sem ela, `toHaveCount(PERMISSOES.length)`
+  // passaria com quaisquer checkboxes. Os verbos de fase nova chegam à tela
+  // sozinhos -- `CampoDePermissoes` monta as linhas a partir de `MODULOS` --,
+  // e estes rótulos são a prova de que chegaram: `faturar` (0059, fase
+  // Faturamento) e `gerir_clientes` (0061, fase Fiscal).
   await expect(page.getByLabel('Emitir faturas')).toBeVisible();
   await expect(page.getByLabel('Cadastrar e editar clientes')).toBeVisible();
-  // Ancora POSITIVA dos dois verbos da fase Suporte: sem ela, `toHaveCount(19)`
-  // passaria com dois checkboxes quaisquer.
+  // Ancora POSITIVA dos dois verbos da fase Suporte.
   await expect(page.getByLabel('Atender chamados de suporte')).toBeVisible();
-  // Ancora POSITIVA dos dois verbos desta fase (Contas, 0066): `baixar_titulo`
-  // e `conciliar_banco`, o décimo oitavo e o décimo nono verbo.
+  // Ancora POSITIVA dos dois verbos da fase Contas (0066): `baixar_titulo` e
+  // `conciliar_banco`.
   await expect(page.getByLabel('Dar baixa em título a pagar ou a receber')).toBeVisible();
   await expect(page.getByLabel('Importar extrato e conciliar com o banco')).toBeVisible();
+  // Ancora POSITIVA dos oito verbos `ver_<modulo>` desta fase (Hierarquia,
+  // 22/09) -- os rótulos que a matriz nova acrescentou.
+  await expect(page.getByLabel('Ver contas, saldos e títulos')).toBeVisible();
+  await expect(page.getByLabel('Ver contratos')).toBeVisible();
   await expect(page.getByLabel('Lançar despesa e receita')).toBeChecked();
   await expect(page.getByLabel('Apagar lançamento')).not.toBeChecked();
 });
@@ -175,7 +185,18 @@ test('a tela so promete aprovacao e conciliacao onde o verbo e real, nunca DRE',
   await expect(conteudo.getByText(/aprovar/i)).toHaveCount(2);
   await expect(page.getByLabel('Aprovar pedido com desconto')).toBeVisible();
   await expect(page.getByLabel('Criar e aprovar contratos')).toBeVisible();
-  await expect(conteudo.getByText(/DRE/)).toHaveCount(0);
+  // "DRE" DEIXOU de ser vaporware na fase Hierarquia (22/09, achado da T13):
+  // `ver_dre_analises` ganhou ponto de aplicação real na 0071 (as policies de
+  // `transacoes` e a concessão do BLOCO E) -- a matriz por módulo (Task 12)
+  // passou a mostrar o módulo "DRE e Análises" como uma linha LEGÍTIMA (o
+  // rowheader do módulo + o rótulo "Ver DRE e análises" da caixa "Ver"), não
+  // uma promessa falsa de CÁLCULO. `toHaveCount(0)` reprovaria a feature; a
+  // contagem passa a ser exatamente as duas ocorrências estruturais da
+  // matriz -- uma terceira (um "Aprovar a DRE" solto, por exemplo) continua
+  // reprovando, como sempre reprovou.
+  await expect(conteudo.getByText(/DRE/)).toHaveCount(2);
+  await expect(page.getByRole('rowheader', { name: 'DRE e Análises' })).toBeVisible();
+  await expect(page.getByLabel('Ver DRE e análises')).toBeVisible();
   // "Conciliação" DEIXOU de ser vaporware na fase Contas (0066/0067):
   // `conciliar_banco` agora tem mecanismo real (BLOCO 9 da 0067), e o rótulo
   // "Importar extrato e conciliar com o banco" é a promessa que o banco
@@ -300,9 +321,20 @@ test('DONO: ve a empresa toda — os 2 setores, os 2 cargos e as 3 pessoas', asy
   // Setores: os dois. `exact: true` (Task 14): sem ele, "Financeiro" também
   // casaria por substring com o botão "Nova categoria em Financeiro" que
   // `CategoriasDoSetor` agora embute no mesmo card.
+  //
+  // Escopado a `#painel-setores` (achado da T13, fase Hierarquia): sem o
+  // escopo, `getByText('Comercial', { exact: true })` casa DUAS vezes -- o
+  // link da nav lateral ("Comercial", sempre presente) e o rowheader do
+  // módulo "Comercial" da matriz nova (`CamposDeCargo.tsx`), que a T12
+  // mediu continuar no DOM depois de trocar da aba Cargos para a aba
+  // Setores. A T12 registrou isso como suspeita de bug pré-existente de
+  // desmontagem de aba em `HierarquiaPage.tsx` (dívida do fecho) -- este
+  // teste prova só o que ele sempre provou (os dois setores aparecem na
+  // aba Setores), sem depender de esse bug estar corrigido.
   await page.getByRole('tab', { name: 'Setores' }).click();
-  await expect(page.getByText('Comercial', { exact: true })).toBeVisible();
-  await expect(page.getByText('Financeiro', { exact: true })).toBeVisible();
+  const painelSetores = page.locator('#painel-setores');
+  await expect(painelSetores.getByText('Comercial', { exact: true })).toBeVisible();
+  await expect(painelSetores.getByText('Financeiro', { exact: true })).toBeVisible();
 });
 
 test('GERENTE (nao-dono): ve so o proprio setor, e um seletor de cargo SEM o cargo maior', async ({ page }) => {

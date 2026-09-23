@@ -525,3 +525,19 @@ export function desmarcarModulo(
   }
   return saida;
 }
+
+/**
+ * Os três verbos do default da 0030 (`{lancar,anexar_nota,editar_proprio}`),
+ * que continuam sendo a marcação de partida de um cargo novo — um cargo que
+ * nasce mudo obrigaria todo mundo a marcar três caixas antes de qualquer
+ * coisa útil. `DialogoCriarCargo` os manda EXPLÍCITOS no insert em vez de
+ * deixar o default do banco valer, e por isso passam pelo mesmo filtro de
+ * outorga de qualquer outro verbo: um delegado que não tenha `anexar_nota`
+ * abre o diálogo sem ele marcado, senão a contenção `permissoes <@` da 0045
+ * recusaria a criação inteira.
+ *
+ * Mora aqui (não em `DialogoCriarCargo.tsx`) porque uma `export const` num
+ * arquivo de componente React aciona o aviso `react(only-export-components)`
+ * do oxlint — achado da revisão da Task 12, fase Hierarquia (22/09).
+ */
+export const VERBOS_DE_PARTIDA: readonly Permissao[] = ['lancar', 'anexar_nota', 'editar_proprio'];

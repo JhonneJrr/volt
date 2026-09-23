@@ -1,6 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { VERBOS_DE_PARTIDA } from '../src/features/empresa/hierarquia/DialogoCriarCargo';
-import { MODULOS, fecharCoerencia } from '../src/lib/permissoes';
+import { MODULOS, VERBOS_DE_PARTIDA, fecharCoerencia } from '../src/lib/permissoes';
 import type { Permissao } from '../src/lib/permissoes';
 
 test('7.6: o formulario de cargo novo nasce com os tres verbos do modulo BASE', () => {

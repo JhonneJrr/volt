@@ -69,7 +69,6 @@ const OPORTUNIDADE_GANHA = {
   observacoes: null,
   motivo_perda: null,
   criado_em: '2026-09-01T11:00:00Z',
-  cliente: { nome: 'Padaria Central' },
   projeto: [],
 };
 
@@ -91,7 +90,6 @@ const PEDIDO_RASCUNHO = {
   aprovado_em: null,
   cancelado_em: null,
   criado_em: '2026-09-14T10:00:00Z',
-  cliente: { nome: 'Padaria Central' },
   projeto: [],
   itens: [
     {
@@ -185,7 +183,6 @@ const PEDIDO_CANCELADO = {
   aprovado_em: '2026-09-05T09:00:00Z',
   cancelado_em: '2026-09-12T09:00:00Z',
   criado_em: '2026-09-04T10:00:00Z',
-  cliente: { nome: 'Padaria Central' },
   projeto: [],
   itens: [
     {

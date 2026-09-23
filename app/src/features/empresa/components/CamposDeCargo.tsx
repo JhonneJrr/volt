@@ -218,10 +218,10 @@ export function CampoDeEscopo({
  * versão da regra — e o banco recusaria com `22023` o lado que ficasse para
  * trás (gatilho `trg_cargos_coerencia_de_modulo`, 0071 BLOCO F).
  *
- * `<table>` de verdade, e não uma grade de `<div>`: o cabeçalho de coluna
- * ("Ver" / "Pode") é o que dá nome acessível a cada caixa por posição, e
- * `rowheader` dá ao leitor de tela o módulo de cada linha sem repetir o nome em
- * todo `aria-label`.
+ * `<table>` de verdade, e não uma grade de `<div>`: o nome acessível de cada
+ * caixa vem do PRÓPRIO `<label>` dela (`CaixaDeVerbo`, `rotulo` de
+ * `ROTULO_PERMISSAO`), nunca da posição na coluna -- `rowheader` dá ao leitor
+ * de tela o módulo de cada linha sem repetir o nome em todo `aria-label`.
  */
 export function CampoDePermissoes({
   permissoes,
