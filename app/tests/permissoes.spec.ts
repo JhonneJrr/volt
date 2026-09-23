@@ -154,6 +154,14 @@ const DECLARACOES = [
   // de mentira (a exceção declarada viraria falsa), e todo verbo futuro
   // passaria no primeiro teste só por estar nesta lista.
   join('supabase', 'migrations', '0050_cargo_admin_protegido.sql'),
+  // A 0070 (fase Hierarquia, 22/09) e a MESMA familia da 0030 e da 0042: ela so
+  // acrescenta os oito `ver_<modulo>` ao enum, um `alter type` por verbo, e o
+  // 55P04 a obriga a ser isso e mais nada. Declaracao, nao aplicacao -- nenhuma
+  // linha dela pergunta se um cargo TEM o verbo. O ponto de aplicacao dos oito
+  // e a 0071 (policies, views, RPCs, gatilho e a concessao em massa), que
+  // continua DENTRO do corpus e e o que tira os oito de `MOTOR_PENDENTE` na
+  // Task 7.
+  join('supabase', 'migrations', '0070_verbos_ver_modulo.sql'),
   join('app', 'src', 'lib', 'permissoes.ts'),
 ];
 
