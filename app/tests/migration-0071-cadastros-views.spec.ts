@@ -3,6 +3,7 @@ import { bancoComMigrationsReais, comoUsuario, erroDe } from './helpers/pglite-r
 import {
   contarComo,
   espacoComTresAtores,
+  idsComo,
   membroCom,
   semearContrato,
   semearOportunidade,
@@ -568,10 +569,116 @@ test('D6: cargo sem NENHUM verbo consumidor le ZERO linhas da view de contratos'
   await db.close();
 });
 
+/**
+ * 🔴 O ESCOPO RECORTA LINHA TAMBEM NESTA VIEW (D4), e ela e a UNICA das tres em
+ * que isso se escreve: `contas`, `fornecedores` e `clientes` nao tem `setor_id`
+ * nem coluna de autor -- nao ha o que recortar. `contratos` tem as duas.
+ *
+ * 🔴 E O RECORTE DO LADO DE VENDAS SEGUE O **PEDIDO**. O contrato nascido de um
+ * pedido tem `criado_por` = QUEM APERTOU "Gerar contrato" e `setor_id` copiado
+ * do pedido: copiar o predicado de `contratos_select` faria o vendedor de escopo
+ * `proprios` perder o link do contrato do PROPRIO pedido assim que outra pessoa
+ * o gerasse -- que e o caso NORMAL, porque gerar contrato exige `gerir_contratos`
+ * e o vendedor nao o tem. Estes tres casos sao o que prende essa decisao.
+ */
+test('D4: escopo `proprios` + `ver_vendas` -- ve o contrato do SEU pedido, e so dele', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, {
+    nome: 'Acme ct proprios', ver: 'ver_vendas', escopo: 'proprios',
+  });
+  //  O PEDIDO DELE, e o contrato gerado POR OUTRA PESSOA (o dono) -- que e o
+  // fluxo real: `criar_contrato_do_pedido` carimba quem chamou.
+  const opoDele = await semearOportunidade(db, a, { autor: a.comVer, titulo: 'Dele' });
+  const pedidoDele = await semearPedido(db, a, {
+    autor: a.comVer, setor: a.setor, oportunidade: opoDele,
+  });
+  const contratoDele = await semearContrato(db, a, {
+    autor: a.dono, setor: a.setor, pedido: pedidoDele, numero: 1,
+  });
+  //  O PEDIDO DE OUTRO VENDEDOR, com contrato tambem gerado pelo dono.
+  const opoAlheia = await semearOportunidade(db, a, { autor: a.semVer, titulo: 'Alheia' });
+  const pedidoAlheio = await semearPedido(db, a, {
+    autor: a.semVer, setor: a.setor, oportunidade: opoAlheia,
+  });
+  await semearContrato(db, a, {
+    autor: a.dono, setor: a.setor, pedido: pedidoAlheio, numero: 2,
+  });
+
+  // ANCORA POSITIVA: os DOIS contratos existem, e o dono ve os dois pela view --
+  // o recorte abaixo e recorte, e nao cenario com uma linha so.
+  expect(await contarComo(db, a.dono, VIEW_CONTRATOS_NO_ESPACO, [a.espaco])).toBe(2);
+
+  const ids = await idsComo(
+    db, a.comVer,
+    'select id from public.contratos_para_escolha where espaco_id = $1',
+    [a.espaco],
+  );
+  expect(ids).toEqual([contratoDele]);
+  await db.close();
+});
+
+test('D4: escopo `setor` + `ver_vendas` -- os contratos dos pedidos do SEU setor', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, {
+    nome: 'Acme ct setor', ver: 'ver_vendas', escopo: 'setor',
+  });
+  const opoAqui = await semearOportunidade(db, a, { autor: a.dono, titulo: 'Aqui' });
+  const pedidoAqui = await semearPedido(db, a, {
+    autor: a.dono, setor: a.setor, oportunidade: opoAqui,
+  });
+  const contratoAqui = await semearContrato(db, a, {
+    autor: a.dono, setor: a.setor, pedido: pedidoAqui, numero: 1,
+  });
+  const opoLa = await semearOportunidade(db, a, { autor: a.dono, titulo: 'La' });
+  const pedidoLa = await semearPedido(db, a, {
+    autor: a.dono, setor: a.outroSetor, oportunidade: opoLa,
+  });
+  await semearContrato(db, a, {
+    autor: a.dono, setor: a.outroSetor, pedido: pedidoLa, numero: 2,
+  });
+
+  // ANCORA POSITIVA: o dono ve os dois.
+  expect(await contarComo(db, a.dono, VIEW_CONTRATOS_NO_ESPACO, [a.espaco])).toBe(2);
+
+  const ids = await idsComo(
+    db, a.comVer,
+    'select id from public.contratos_para_escolha where espaco_id = $1',
+    [a.espaco],
+  );
+  expect(ids).toEqual([contratoAqui]);
+  await db.close();
+});
+
+test('D4: escopo `setor` + `ver_contratos` -- o recorte segue o PROPRIO contrato', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, {
+    nome: 'Acme ct setor dono do modulo', ver: 'ver_contratos', escopo: 'setor',
+  });
+  //  AVULSOS de proposito (sem pedido): e a perna do modulo dono que responde
+  // por eles, e ela le `c.setor_id`, nao o do pedido.
+  const contratoAqui = await semearContrato(db, a, {
+    autor: a.dono, setor: a.setor, numero: 1,
+  });
+  await semearContrato(db, a, { autor: a.dono, setor: a.outroSetor, numero: 2 });
+
+  // ANCORA POSITIVA: o dono ve os dois.
+  expect(await contarComo(db, a.dono, VIEW_CONTRATOS_NO_ESPACO, [a.espaco])).toBe(2);
+
+  const ids = await idsComo(
+    db, a.comVer,
+    'select id from public.contratos_para_escolha where espaco_id = $1',
+    [a.espaco],
+  );
+  expect(ids).toEqual([contratoAqui]);
+  await db.close();
+});
+
 test('D6: a view de contratos nao vaza entre empresas', async () => {
   const db = await bancoComMigrationsReais();
-  const a = await espacoComTresAtores(db, { nome: 'Acme A ct', ver: 'ver_vendas' });
-  const b = await espacoComTresAtores(db, { nome: 'Acme B ct', ver: 'ver_vendas' });
+  //  `ver_contratos`, e nao `ver_vendas`: o contrato aqui e AVULSO (sem pedido),
+  // e a perna de Vendas so alcanca contrato que PENDE de um pedido visivel.
+  const a = await espacoComTresAtores(db, { nome: 'Acme A ct', ver: 'ver_contratos' });
+  const b = await espacoComTresAtores(db, { nome: 'Acme B ct', ver: 'ver_contratos' });
   await semearContrato(db, a, { autor: a.dono, setor: a.setor });
   await semearContrato(db, b, { autor: b.dono, setor: b.setor });
 
@@ -679,8 +786,10 @@ const NUMEROS_DA_VIEW = 'select numero from public.contratos_para_escolha order 
 
 test('D6: security_barrier -- o mesmo oraculo fechado na view de contratos', async () => {
   const db = await bancoComMigrationsReais();
-  const a = await espacoComTresAtores(db, { nome: 'Acme A barreira ct', ver: 'ver_vendas' });
-  const b = await espacoComTresAtores(db, { nome: 'Acme B barreira ct', ver: 'ver_vendas' });
+  //  `ver_contratos` nos dois: os contratos daqui sao AVULSOS, e a perna de
+  // Vendas so alcanca contrato pendurado num pedido visivel.
+  const a = await espacoComTresAtores(db, { nome: 'Acme A barreira ct', ver: 'ver_contratos' });
+  const b = await espacoComTresAtores(db, { nome: 'Acme B barreira ct', ver: 'ver_contratos' });
   await semearContrato(db, a, { autor: a.dono, setor: a.setor, numero: 7 });
   await semearContrato(db, b, { autor: b.dono, setor: b.setor, numero: NUMERO_SENTINELA });
 
@@ -703,9 +812,10 @@ test('D6: security_barrier -- o mesmo oraculo fechado na view de contratos', asy
 
 test('D6: as views sao SO LEITURA -- escrita por tabela interposta leva 42501', async () => {
   const db = await bancoComMigrationsReais();
-  //  `ver_vendas` consome as TRES views, entao um ator so serve de ancora para
-  // as tres metades.
-  const a = await espacoComTresAtores(db, { nome: 'Acme so leitura', ver: 'ver_vendas' });
+  //  `ver_contratos` consome as TRES views, entao um ator so serve de ancora
+  // para as tres metades -- e alcanca tambem o contrato AVULSO semeado abaixo,
+  // que a perna de Vendas (que segue o pedido) nao alcancaria.
+  const a = await espacoComTresAtores(db, { nome: 'Acme so leitura', ver: 'ver_contratos' });
   const contrato = await semearContrato(db, a, { autor: a.dono, setor: a.setor, numero: 9 });
 
   // ANCORA POSITIVA: ele LE as tres views -- a sessao esta montada e o `select`
@@ -875,8 +985,13 @@ for (const verbo of CONSUMIDORES_DE_CONTRATO) {
   test(`D6: \`${verbo}\` (cargo coerente minimo) le id e numero na view de contratos`, async () => {
     const db = await bancoComMigrationsReais();
     const a = await espacoComTresAtores(db, { nome: `Acme ct ${verbo}`, ver: 'ver_orcamento' });
+    //  O CONTRATO NASCE DE UM PEDIDO, e nao avulso: a perna de `ver_vendas`
+    // segue o PEDIDO, entao um contrato sem pedido seria invisivel por aquele
+    // lado e o caso do verbo ficaria vermelho por cenario, nao por regra.
+    const oportunidade = await semearOportunidade(db, a, { autor: a.dono, titulo: 'Obra' });
+    const pedido = await semearPedido(db, a, { autor: a.dono, setor: a.setor, oportunidade });
     const contrato = await semearContrato(db, a, {
-      autor: a.dono, setor: a.setor, numero: 55,
+      autor: a.dono, setor: a.setor, pedido, numero: 55,
     });
     const verbos = cargoMinimoPara(verbo);
     const so = await membroCom(db, a, { nome: `So ${verbo}`, verbos });

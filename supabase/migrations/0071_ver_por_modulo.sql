@@ -478,10 +478,36 @@ comment on view public.clientes_para_escolha is
 -- `titulo`, `objeto`, `cliente_id` e a trilha de encerramento ficam FORA -- a
 -- divida 157 (o funcionario de escopo `setor` que via todo contrato da empresa,
 -- COM VALORES) foi fechada pelo BLOCO A e nao reabre por aqui.
---  SAO DOIS VERBOS SO na uniao, e nenhum e de ACAO: `ver_vendas` (quem consome)
--- e `ver_contratos` (o modulo dono, pelo mesmo motivo das duas irmas acima --
--- a view e um RECORTE do que ele ja pode ver inteiro, e nunca abre nada).
+--  SAO DOIS VERBOS SO, e nenhum e de ACAO: `ver_vendas` (quem consome) e
+-- `ver_contratos` (o modulo dono, pelo mesmo motivo das duas irmas acima -- a
+-- view e um RECORTE do que ele ja pode ver inteiro, e nunca abre nada).
 --  `security_barrier = true` pelo mesmo motivo medido das irmas.
+--
+-- ESTA VIEW TEM PERNA DE ESCOPO, E AS IRMAS NAO TEM -- E A DIFERENCA E DO
+-- MODELO, nao de rigor. `contas`, `fornecedores` e `clientes` sao cadastros SEM
+-- `setor_id` e SEM coluna de autor: nao existe ali recorte para escrever.
+-- `contratos` TEM as duas (0057:129 e :216), e a D4 manda o escopo recortar
+-- LINHA em todo modulo. Sem esta perna, um cargo de escopo `proprios` com
+-- `ver_vendas` leria o vinculo (e o numero) de TODO contrato da empresa.
+--
+-- E O RECORTE DO LADO DE VENDAS SEGUE O **PEDIDO**, NAO O CONTRATO. Copiar o
+-- predicado de `contratos_select` aqui seria a resposta errada com a forma
+-- certa: o contrato nascido de um pedido tem `criado_por` = QUEM APERTOU "Gerar
+-- contrato" (a RPC `criar_contrato_do_pedido` carimba o chamador) e `setor_id`
+-- copiado do pedido -- entao o vendedor de escopo `proprios` perderia o link do
+-- contrato do PROPRIO pedido assim que outra pessoa o gerasse. Quem responde
+-- pela visibilidade da linha, do lado de Vendas, e o pedido: se o cargo alcanca
+-- o PEDIDO por `pedidos_select`, ele alcanca o vinculo do contrato dele.
+--
+-- AS PERNAS SAO ESCRITAS AQUI POR EXTENSO PORQUE A VIEW RODA COM O
+-- PRIVILEGIO DO DONO: nenhuma RLS de `pedidos` ou de `contratos` e aplicada
+-- dentro dela (dono de tabela bypassa RLS). O `exists` sobre `public.pedidos`
+-- NAO importa `pedidos_select` -- ele so casa a linha; a regra e a copia
+-- literal das quatro pernas canonicas, aplicada as colunas DO PEDIDO.
+--
+--  O LADO DE `ver_contratos` usa as pernas sobre as colunas DO PROPRIO
+-- CONTRATO, iguais as de `contratos_select` no BLOCO A -- ali a view nunca e
+-- mais larga que a tabela.
 create or replace view public.contratos_para_escolha
 with (security_barrier = true) as
 select c.id,
@@ -491,14 +517,28 @@ select c.id,
        c.status
   from public.contratos c
  where c.espaco_id in (select public.espacos_meus())
-   and c.espaco_id in (
-         select public.espacos_onde_posso('ver_vendas'::public.permissao_cargo)
-          union
-         select public.espacos_onde_posso('ver_contratos'::public.permissao_cargo)
-       );
+   and (
+     --  (1) QUEM VE O PEDIDO VE O VINCULO DELE. Contrato AVULSO (`pedido_id`
+     -- nulo) nao entra por esta perna: nao ha pedido para responder por ele.
+     ( c.espaco_id in (select public.espacos_onde_posso('ver_vendas'::public.permissao_cargo))
+       and exists (select 1 from public.pedidos p
+                    where p.espaco_id = c.espaco_id
+                      and p.id = c.pedido_id
+                      and ( p.espaco_id in (select public.espacos_escopo_tudo())
+                            or p.setor_id in (select public.meus_setores())
+                            or (p.setor_id is null and p.espaco_id in (select public.espacos_sem_setor()))
+                            or p.criado_por = (select auth.uid()) )) )
+     or
+     --  (2) O MODULO DONO, pelas colunas do proprio contrato.
+     ( c.espaco_id in (select public.espacos_onde_posso('ver_contratos'::public.permissao_cargo))
+       and ( c.espaco_id in (select public.espacos_escopo_tudo())
+             or c.setor_id in (select public.meus_setores())
+             or (c.setor_id is null and c.espaco_id in (select public.espacos_sem_setor()))
+             or c.criado_por = (select auth.uid()) ) )
+   );
 
 comment on view public.contratos_para_escolha is
-  U&'Lista de ESCOLHA de contratos: id, pedido_id, numero e status, e mais nada. Existe porque a lista de PEDIDOS precisa saber se o pedido j\00E1 virou contrato -- sem ela, um cargo com ver_vendas e sem ver_contratos receberia o embed vazio e a tela ofereceria "Gerar contrato" num pedido que j\00E1 tem um (Task 11b, 23/09). NENHUM valor, t\00EDtulo ou objeto: a d\00EDvida 157 n\00E3o reabre. NAO e `security_invoker` de prop\00F3sito.';
+  U&'Lista de ESCOLHA de contratos: id, pedido_id, numero e status, e mais nada. Existe porque a lista de PEDIDOS precisa saber se o pedido j\00E1 virou contrato -- sem ela, um cargo com ver_vendas e sem ver_contratos receberia o embed vazio e perderia o v\00EDnculo (Task 11b, 23/09). NENHUM valor, t\00EDtulo ou objeto: a d\00EDvida 157 n\00E3o reabre. DIFERENTE das duas irm\00E3s, ESTA TEM PERNA DE ESCOPO, porque contratos tem setor_id e criado_por e a D4 manda o escopo recortar linha: pelo lado de ver_vendas o recorte segue o PEDIDO (quem alcan\00E7a o pedido alcan\00E7a o v\00EDnculo dele -- o contrato gerado por outra pessoa tem criado_por dela), e pelo lado de ver_contratos segue o pr\00F3prio contrato. NAO e `security_invoker` de prop\00F3sito: a view roda como dono, ent\00E3o as pernas s\00E3o escritas aqui por extenso.';
 
 --  GRANT FINO SEMPRE DEPOIS DO MARTELO. O `alter default privileges` da 0016
 -- (0016:95-96) ainda concede `select` em objeto novo a `authenticated` -- o
@@ -1613,16 +1653,19 @@ begin
   -- por cima de `contas_update`/`clientes_update`/`contratos_update`, do grant de
   -- coluna de `tem_documento` (0055:769-782) e, em `contratos`, das RPCs que
   -- carimbam `numero` e `status` (0057).
-  if has_table_privilege('authenticated', 'public.contas_para_escolha',    'insert')
-     or has_table_privilege('authenticated', 'public.contas_para_escolha',    'update')
-     or has_table_privilege('authenticated', 'public.contas_para_escolha',    'delete')
-     or has_table_privilege('authenticated', 'public.clientes_para_escolha',  'insert')
-     or has_table_privilege('authenticated', 'public.clientes_para_escolha',  'update')
-     or has_table_privilege('authenticated', 'public.clientes_para_escolha',  'delete')
-     or has_table_privilege('authenticated', 'public.contratos_para_escolha', 'insert')
-     or has_table_privilege('authenticated', 'public.contratos_para_escolha', 'update')
-     or has_table_privilege('authenticated', 'public.contratos_para_escolha', 'delete') then
-    raise exception '0071 C3c: as views de escolha ficaram ESCRIVEIS por authenticated -- escrita por tabela interposta';
+  --  E `anon` ENTRA NA MESMA CONTA: o `revoke all ... from public, anon` acima e
+  -- quem o tira, e ele nao e redundante com a checagem de `select` da C3 --
+  -- `revoke select` e `revoke insert` sao verbos diferentes, e um `grant` largo
+  -- futuro poderia devolver a escrita sem devolver a leitura.
+  select count(*) into v_n
+    from (values ('authenticated'), ('anon')) as papel(nome)
+    cross join (values ('public.contas_para_escolha'),
+                       ('public.clientes_para_escolha'),
+                       ('public.contratos_para_escolha')) as v(rel)
+    cross join (values ('insert'), ('update'), ('delete')) as verbo(nome)
+   where has_table_privilege(papel.nome, v.rel, verbo.nome);
+  if v_n <> 0 then
+    raise exception '0071 C3c: % privilegios de escrita sobraram nas views de escolha -- escrita por tabela interposta', v_n;
   end if;
 
   -- C4. As COLUNAS das tres views sao EXATAMENTE as declaradas -- a LISTA
