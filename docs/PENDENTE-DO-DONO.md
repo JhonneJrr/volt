@@ -48,6 +48,33 @@ reaberta, e a fase volta ao desenho (§4.5 da spec).
 
 **Detalhe:** `docs/superpowers/specs/2026-09-07-fiscal-design.md`, §15 passo 8.
 
+### 80. Aplicar a `0070` e a `0071` em produção
+
+**O que fazer:** aplicar as duas, **nesta ordem**, pelo pooler, **instrução por
+instrução**, com ensaio a seco listando as instruções contra o arquivo, e foto do
+banco antes e depois (contagem de cargos por verbo, policies por tabela, funções
+com o marcador `0071`).
+
+**Por que só você:** é a sua base de produção. A `0071` reescreve **catorze**
+policies de SELECT — um erro aqui esconde dado de quem deveria ver, ou o
+contrário.
+
+**Custo de não fazer:** o código no ar continua com a barra e a rota novas, mas
+com a RLS **velha** — ou seja, a aba some e a API continua respondendo. **Pior
+que não ter feito nada**, porque parece resolvido.
+
+**Detalhe:** as duas são separadas por causa do `55P04` (valor de enum não é
+utilizável na transação que o cria). A `0070` é oito `alter type` e nada mais.
+
+🔴 **Pré-voo obrigatório antes da `0071`:** imprimir `qual` das policies
+`pedidos_select`, `contratos_select`, `oportunidades_select`, `faturas_select`,
+`fatura_itens_select`, `chamados_select`, `orcamentos_select`, `metas_select`,
+`contas_select`, `fornecedores_select`, `clientes_select` (as onze que o BLOCO G
+afere por POSIÇÃO da perna) e conferir que o texto que o Postgres 17.6 emite
+casa com o que a asserção `c_pos` e a regex de B2 (`fatura_itens_select` sem
+referência a `faturas`) esperam — medido só no PGlite 18.3 (dívida 276 do
+`ROADMAP-EMPRESA.md`).
+
 ---
 
 ## 🔴 Roteiros manuais — com condição de parada
@@ -334,6 +361,47 @@ depender de `contrato_cobrancas`. Publicar o front antes da migration faria o
 PostgREST responder `PGRST200`, código que **não** está entre os cinco que
 `ehTabelaAusente` trata — e não é a seção 5 que degradaria, **é a lista inteira
 que sumiria**. Migration primeiro, deploy depois.
+
+### 79. Apertar os verbos dos cargos das empresas já existentes
+
+**O que fazer:** na tela Hierarquia, cargo por cargo, desmarcar os módulos que
+aquele cargo não deve ver. A migration `0071` deu os **oito** `ver_<módulo>` a
+**todo** cargo existente (decisão D5: ninguém perde acesso no deploy) — então,
+até você fazer isso, **o controle novo não recorta nada para quem já estava
+dentro**.
+
+**Por que só você:** é a matriz de alçadas da SUA empresa (`3.1`). Nenhum
+agente sabe quem deve ver contratos com valores e quem não deve.
+
+**Custo de não fazer:** a fase inteira fica inerte para os cargos de hoje. Cargo
+**novo** já nasce certo (só Lançamentos), e é por aí que a diferença aparece
+primeiro.
+
+**Detalhe:** `docs/superpowers/specs/2026-09-22-hierarquia-ver-por-modulo-design.md`, D5 e §7.5.
+
+### 81. Decidir quem mantém a aba Consultor, e se `gerir_cargos` passa a exigir `gerir_pessoas`
+
+**O que fazer:** duas decisões de alçada, as duas na tela Hierarquia.
+
+1. **Consultor (D7).** Até esta fase a aba aparecia para **todo** membro. Agora
+   ela exige `usar_consultor`, e a reversão de 23/09 pôs o verbo na concessão em
+   massa da `0071` — **nenhum cargo existente perde a aba no deploy**. O que
+   sobra é o cargo **novo**, que continua nascendo sem `usar_consultor` (D7 não
+   foi revertida, só a concessão em massa). Marque o verbo nos cargos novos que
+   devem ter a aba.
+2. **Equipe.** A entrevista de 23/09 já decidiu isso — `gerir_cargos ⇒
+   gerir_pessoas` **vale**, e a `0071` (BLOCO E) concede `gerir_pessoas` a todo
+   cargo que já tinha `gerir_cargos`, antes do gatilho. Este item fica só como
+   registro de que a decisão foi tomada; nada pendente aqui.
+
+**Por que só você:** é a matriz de alçadas da SUA empresa (`3.1`). Nenhum agente
+sabe quem deve falar com o Consultor.
+
+**Custo de não fazer:** um cargo **novo** criado sem `usar_consultor` some com a
+aba Consultor para quem o ocupa, sem aviso.
+
+**Detalhe:** dívida 272 (Consultor, ainda aberta) e 273 (Equipe, fechada em
+23/09) do `ROADMAP-EMPRESA.md`; spec D7, D9 e §4.2.
 
 ---
 

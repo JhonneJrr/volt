@@ -1,10 +1,32 @@
 # RETOMAR AQUI
 
-**O estado de hoje, 15/09:** a fase **Fiscal está NO AR** — `0061`/`0062`
-aplicadas em produção e publicadas no `master` em 14/09. A fase **Suporte 1
-está PRONTA e NÃO PUBLICADA** — `0063`/`0064` não aplicadas, código só neste
-worktree. 🔴 **Sem push do Suporte até a publicação**, que exige a palavra do
-dono na hora.
+**O estado de hoje, 22-23/09:** a fase **Hierarquia (verbos `ver_<modulo>`)
+está FECHADA e IMPLEMENTADA no worktree `hierarquia`** — `0070`/`0071` NÃO
+aplicadas em produção, código NÃO publicado. 🔴 **Sem aplicar migration, sem
+push**, os dois atos do dono, com pré-voo — itens A e B do
+`PENDENTE-DO-DONO.md`.
+
+Ponteiro: worktree `.claude/worktrees/hierarquia` (branch `worktree-hierarquia`,
+base `origin/master` em `e954eb3`), ledger completo em
+`.superpowers/sdd/2026-09-22-hierarquia-ver-por-modulo/progress.md`, spec em
+`docs/superpowers/specs/2026-09-22-hierarquia-ver-por-modulo-design.md`, plano
+em `docs/superpowers/plans/2026-09-22-hierarquia-ver-por-modulo.md`. HEAD final
+da implementação: o commit desta tarefa (T13), sobre `f368d35` (T12 — a matriz
+de cargo). Detalhe completo, com as dívidas e o portão desta tarefa:
+`docs/ROADMAP-EMPRESA.md`, seção "Da fase Hierarquia".
+
+**A ordem que falta, na sequência certa:** (1) o dono roda o pré-voo e aplica
+`0070` depois `0071` em produção, pelo pooler, instrução por instrução; (2) só
+depois, `git push` publica o worktree; (3) só depois de publicado, o dono
+aperta os verbos dos cargos das empresas já existentes na tela Hierarquia
+(item 79 do `PENDENTE-DO-DONO.md` — até lá, a concessão em massa da `0071`
+deixa todo cargo vendo tudo, e o controle novo não recorta nada para quem já
+estava dentro). O Consultor pausado (dívidas 262-265) pode retomar sua fase 3
+(cobertura) a qualquer momento depois disso — ela dependia desta fase.
+
+**A fase anterior, Contas (a MAIOR até hoje):** FECHADA, `0066`-`0069` em
+produção (a `0069` aplicada em 21/09), `origin/master` em `fcdb130`. Sobra só
+decisão de produto do dono — ver `project-volt-fase-contas` na memória.
 
 ## ✅ FASE SUPORTE 1 FECHADA — IMPLEMENTADA, sem publicar e sem aplicar (15/09)
 
