@@ -126,7 +126,6 @@ const PEDIDO_APROVADO = {
   aprovado_em: '2026-09-15T09:00:00Z',
   cancelado_em: null,
   criado_em: '2026-09-10T10:00:00Z',
-  cliente: { nome: 'Padaria Central' },
   projeto: [],
   itens: [
     {
@@ -431,12 +430,20 @@ test('Vendas: a linha resolve o contrato do pedido pela view, e o botao so apare
 }) => {
   await mockarRede(page);
 
-  // A VIEW responde pelo mapa: um contrato vivo, do `ped-2` e de mais nenhum.
-  await page.route('**/rest/v1/contratos_para_escolha*', (route) =>
-    route.fulfill({
+  //  A VIEW responde pelo mapa: um contrato vivo, do `ped-2` e de mais nenhum --
+  // mas SO depois que o teste soltar o portao. A janela de carregamento e o
+  // segundo defeito que esta tarefa fecha: mapa vazio e mapa AINDA NAO CARREGADO
+  // tem a mesma cara, e sem `isPending` a tela ofereceria "Gerar contrato" ali.
+  let liberarAView = (): void => {};
+  const portao = new Promise<void>((resolver) => {
+    liberarAView = resolver;
+  });
+  await page.route('**/rest/v1/contratos_para_escolha*', async (route) => {
+    await portao;
+    await route.fulfill({
       status: 200, contentType: 'application/json', body: JSON.stringify([CONTRATO_DO_PEDIDO]),
-    }),
-  );
+    });
+  });
 
   // As linhas de pedidos SEM a chave `contrato` -- e o que o servico devolve agora.
   const urlsDePedidos: string[] = [];
@@ -451,11 +458,22 @@ test('Vendas: a linha resolve o contrato do pedido pela view, e o botao so apare
 
   await page.goto('/__preview/empresa-vendas');
 
-  // ANCORA POSITIVA: as DUAS linhas aprovadas montaram.
+  // ANCORA POSITIVA: as DUAS linhas aprovadas montaram -- antes mesmo de a view
+  // responder, porque a lista de pedidos e outra consulta.
   const comContrato = page.getByTestId('pedido-1001');
   const semContrato = page.getByTestId('pedido-1002');
   await expect(comContrato).toBeVisible();
   await expect(semContrato).toBeVisible();
+
+  //  A JANELA DE CARREGAMENTO, com o portao ainda fechado: o traco aparece nas
+  // DUAS linhas (ancora positiva de que a tela esta no estado "nao sei"), e
+  // NENHUMA oferece "Gerar contrato".
+  await expect(comContrato.getByTestId('contrato-do-pedido-carregando-1001')).toBeVisible();
+  await expect(semContrato.getByTestId('contrato-do-pedido-carregando-1002')).toBeVisible();
+  await expect(comContrato.getByRole('button', { name: 'Gerar contrato' })).toHaveCount(0);
+  await expect(semContrato.getByRole('button', { name: 'Gerar contrato' })).toHaveCount(0);
+
+  liberarAView();
 
   // O pedido que JA tem contrato mostra o numero e NAO oferece "Gerar contrato".
   await expect(comContrato.getByTestId('contrato-do-pedido-1001')).toContainText('Contrato #500');
@@ -465,6 +483,9 @@ test('Vendas: a linha resolve o contrato do pedido pela view, e o botao so apare
   // condicao ao mapa, e nao a "o botao sumiu de todo mundo".
   await expect(semContrato.getByRole('button', { name: 'Gerar contrato' })).toBeVisible();
   await expect(semContrato.getByTestId('contrato-do-pedido-1002')).toHaveCount(0);
+  // E o traco de carregamento saiu das duas -- a janela fechou de verdade.
+  await expect(comContrato.getByTestId('contrato-do-pedido-carregando-1001')).toHaveCount(0);
+  await expect(semContrato.getByTestId('contrato-do-pedido-carregando-1002')).toHaveCount(0);
 
   // E a prova de que o contrato NAO veio por embed: a consulta de pedidos nem
   // pede a relacao `contratos`.

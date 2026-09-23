@@ -7,7 +7,7 @@ import {
 } from '../services/escolhas';
 import { queryKeys } from '../query-keys';
 import { CHAVE_CLIENTES_PARA_ESCOLHA } from './useComercial';
-import { CHAVE_CONTRATOS } from './useContratos';
+import { CHAVE_CONTRATOS_PARA_ESCOLHA } from './useContratos';
 import { contratoVivoDoPedido } from '../contratos';
 import type { ContratoParaEscolha, UUID } from '../../types';
 
@@ -68,7 +68,7 @@ export function useNomesDeClientes(espacoId: UUID | null): Map<string, string> {
  */
 export function useContratosParaEscolha(espacoId: UUID | null) {
   return useQuery({
-    queryKey: [...CHAVE_CONTRATOS, 'para-escolha', espacoId],
+    queryKey: [...CHAVE_CONTRATOS_PARA_ESCOLHA, espacoId],
     enabled: espacoId !== null,
     queryFn: () => listarContratosParaEscolha(espacoId as UUID),
   });
@@ -85,15 +85,26 @@ export function useContratosParaEscolha(espacoId: UUID | null) {
  * e exatamente o pedido que PRECISA de um contrato novo. Quem decide e
  * `contratoVivoDoPedido`, a mesma funcao que a tela usava sobre o embed.
  *
+ * 🔴 `isPending` E `isError` SAEM JUNTO, E NAO SAO ENFEITE. Um mapa VAZIO
+ * significa "nenhum contrato", e enquanto a view NAO RESPONDEU o mapa tambem
+ * esta vazio -- sao dois estados diferentes com a mesma cara. Devolver so o
+ * `Map` faria a tela oferecer "Gerar contrato" na janela de carregamento (e para
+ * sempre, se a consulta falhasse) num pedido que JA tem contrato: o clique
+ * morreria em `uq_contrato_por_pedido_vivo`, e o defeito seria o mesmo que esta
+ * tarefa veio fechar, so que do lado do cliente. Quem consome decide FECHADO:
+ * enquanto pende ou falha, nem o link nem o botao.
+ *
  * Reusa a MESMA query de `useContratosParaEscolha` (mesma chave de cache), entao
  * a tela nao paga uma segunda requisicao por causa do mapa -- molde de
  * `useNomesDeClientes`.
  */
-export function useContratosPorPedido(
-  espacoId: UUID | null,
-): Map<string, ContratoParaEscolha> {
-  const { data } = useContratosParaEscolha(espacoId);
-  return useMemo(() => {
+export function useContratosPorPedido(espacoId: UUID | null): {
+  mapa: Map<string, ContratoParaEscolha>;
+  isPending: boolean;
+  isError: boolean;
+} {
+  const { data, isPending, isError } = useContratosParaEscolha(espacoId);
+  const mapa = useMemo(() => {
     const porPedido = new Map<string, ContratoParaEscolha[]>();
     for (const contrato of data ?? []) {
       if (contrato.pedido_id === null) continue;
@@ -108,4 +119,8 @@ export function useContratosPorPedido(
     }
     return vivos;
   }, [data]);
+  //  `enabled: false` (espaco nulo) deixa `isPending` VERDADEIRO para sempre no
+  // react-query v5 -- e o certo aqui: sem espaco nao ha resposta, e a tela nao
+  // pode afirmar que o pedido nao tem contrato.
+  return { mapa, isPending, isError };
 }

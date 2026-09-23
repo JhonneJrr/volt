@@ -17,7 +17,7 @@ import {
 import { traduzirErroDeContrato } from '../services/contratos';
 import { criarHooksCrud, exigirEspaco } from './crud';
 import { CHAVE_PROJETOS } from './useProjetos';
-import { CHAVE_CONTRATOS } from './useContratos';
+import { CHAVE_CONTRATOS, CHAVE_CONTRATOS_PARA_ESCOLHA } from './useContratos';
 import { avisar } from '../avisos';
 import { queryKeys } from '../query-keys';
 import type { UUID } from '../../types';
@@ -237,10 +237,10 @@ export function useCriarContratoDoPedido(espacoId: UUID | null) {
       queryClient.invalidateQueries({ queryKey: [...CHAVE_PEDIDOS, espacoId] });
       queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS, espacoId] });
       //  A LISTA DE ESCOLHA (Task 11b) e quem diz a tela que ESTE pedido ja tem
-      // contrato -- a chave dela e `['contratos', 'para-escolha', espacoId]`, que
-      // o prefixo acima nao alcanca (casamento por POSICAO). Sem esta linha o
-      // botao "Gerar contrato" continuaria oferecido depois de o contrato nascer.
-      queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS, 'para-escolha', espacoId] });
+      // contrato, e a chave dela nao cai no prefixo acima (ver o docblock de
+      // `CHAVE_CONTRATOS_PARA_ESCOLHA`). Sem esta linha o botao "Gerar contrato"
+      // continuaria oferecido depois de o contrato nascer.
+      queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS_PARA_ESCOLHA, espacoId] });
       avisar.sucesso('Contrato gerado');
     },
     onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),

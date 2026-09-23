@@ -51,10 +51,9 @@ export async function listarClientesParaEscolha(espacoId: UUID): Promise<Cliente
  * `contratoVivoDoPedido` (`lib/contratos.ts`), e filtrar aqui esconderia do
  * `find` a metade que ele existe para descartar.
  *
- * Ordem por `numero`: o rascunho (numero nulo) fica no fim -- `nullsFirst:
- * false` e explicito porque o padrao do PostgREST em `ascending` e nulos por
- * ULTIMO em `desc` e por PRIMEIRO em `asc` conforme o servidor, e a lista de
- * escolha nao pode depender disso.
+ * SEM `order by`: diferente das duas irmas, esta lista nao vira seletor -- ela e
+ * dobrada num `Map<pedido_id, contrato>` (`useContratosPorPedido`), e ordem de
+ * lista que ninguem le e contrato que ninguem precisa manter.
  */
 export async function listarContratosParaEscolha(
   espacoId: UUID,
@@ -62,8 +61,7 @@ export async function listarContratosParaEscolha(
   const { data, error } = await supabase
     .from('contratos_para_escolha')
     .select('id, espaco_id, pedido_id, numero, status')
-    .eq('espaco_id', espacoId)
-    .order('numero', { ascending: true, nullsFirst: false });
+    .eq('espaco_id', espacoId);
 
   if (error) throw error;
   return data ?? [];

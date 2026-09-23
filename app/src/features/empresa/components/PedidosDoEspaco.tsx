@@ -116,10 +116,17 @@ export function PedidosDoEspaco({
   const nomesDeClientes = useNomesDeClientes(espacoId);
   //  Task 11b (23/09): o contrato do pedido NAO vem mais por embed
   //  (`contrato:contratos(id, numero, status)`) -- ele sairia vazio para um
-  //  cargo com `ver_vendas` e sem `ver_contratos`, e a tela ofereceria "Gerar
-  //  contrato" num pedido que JA tem contrato. Vem da view
-  //  `contratos_para_escolha`, ja resolvida para o contrato VIVO de cada pedido.
-  const contratosPorPedido = useContratosPorPedido(espacoId);
+  //  cargo com `ver_vendas` e sem `ver_contratos`, e a tela perderia o vinculo.
+  //  Vem da view `contratos_para_escolha`, ja resolvida para o contrato VIVO de
+  //  cada pedido.
+  //   `isPending`/`isError` viajam junto porque mapa VAZIO e mapa AINDA NAO
+  //  CARREGADO tem a mesma cara: sem eles, a tela ofereceria "Gerar contrato"
+  //  na janela de carregamento num pedido que ja tem contrato.
+  const {
+    mapa: contratosPorPedido,
+    isPending: contratosPendentes,
+    isError: contratosComErro,
+  } = useContratosPorPedido(espacoId);
   const contas = useContasParaEscolha(espacoId);
   const setores = useSetores(espacoId);
   const membros = useMembros(espacoId);
@@ -436,6 +443,23 @@ export function PedidosDoEspaco({
                         </Button>
                       ) : null}
                       {p.status === 'aprovado' ? (() => {
+                        //  FECHADO ENQUANTO NAO SE SABE. Enquanto a view nao
+                        // respondeu, um traco no lugar do link e do botao: o
+                        // mapa vazio ainda nao quer dizer "sem contrato".
+                        if (contratosPendentes) {
+                          return (
+                            <span
+                              data-testid={`contrato-do-pedido-carregando-${p.numero ?? 'rascunho'}`}
+                              className="inline-flex h-9 items-center text-sm text-text-muted"
+                            >
+                              —
+                            </span>
+                          );
+                        }
+                        //  E SE A CONSULTA FALHOU, nada de botao: oferecer
+                        // "Gerar contrato" sem saber levaria a uma duplicata que
+                        // o banco recusa (`uq_contrato_por_pedido_vivo`).
+                        if (contratosComErro) return null;
                         const contratoVivo = contratosPorPedido.get(p.id);
                         if (contratoVivo) {
                           return (
