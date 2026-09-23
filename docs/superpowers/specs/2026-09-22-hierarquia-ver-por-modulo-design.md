@@ -45,7 +45,8 @@ e só" (`0030_setores_e_cargos.sql:98-99`). Foi o padrão repetido em oito fases
 | D4 | Escopo do cargo | **Recorta linhas em todo módulo operacional**, não só em lançamentos |
 | D5 | Cargos existentes no deploy | **Ninguém perde acesso**: recebem todos os `ver`; o dono aperta depois. Cargo novo nasce só com Lançamentos |
 | D6 | Cadastros (contas, clientes, fornecedores) | **Opção B do conselho**: cadastro atrás do verbo do módulo dono; outros módulos leem view restrita (id + nome) liberada pelo verbo de quem consome |
-| D7 | Consultor | Passa a exigir `usar_consultor` na barra e na rota (hoje aparece para todos) |
+| D7 | Consultor | Passa a exigir `usar_consultor` na barra e na rota (hoje aparece para todos). **(23/09, dono de volta:** `usar_consultor` entra na concessão em massa da 0071 — nenhum cargo existente perde a aba no deploy; cargo novo continua nascendo sem ele.**)** |
+| D9 | Coerência da Equipe (23/09, dono de volta) | **`gerir_cargos ⇒ gerir_pessoas` VALE** no gatilho e na tela; a 0071 concede `gerir_pessoas` a todo cargo que tenha `gerir_cargos` (antes do gatilho). Só `gerir_categorias` fica isenta. Reverte a isenção que o orquestrador tinha assumido na ausência. |
 | D8 | Registro | Rodar `/sessao` ao fim do brainstorm com o raciocínio do conselho |
 
 Prova de aceitação do dono, literal: *"se eu botar só consultor, eu veria apenas o
