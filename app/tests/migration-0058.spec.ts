@@ -47,7 +47,12 @@ type Cenario = {
   conta: string;
 };
 
-const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
+//  `ver_contratos` ENTROU NA 0071 (fase Hierarquia, 22/09): sem ele o cargo nao
+// recebe a linha de `contratos` nem a das tres filhas, que delegam ao pai -- e
+// `insert ... returning` tambem passa pela policy de SELECT, entao ate semear o
+// cenario para. Um cargo com `gerir_contratos` TEM de ter `ver_contratos` de
+// qualquer forma: e a regra de coerencia da fase.
+const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio,ver_contratos';
 
 async function novoEspacoComDono(
   db: PGlite,

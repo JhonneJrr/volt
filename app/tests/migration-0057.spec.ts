@@ -49,7 +49,14 @@ type Cenario = {
   conta: string;
 };
 
-const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
+//  OS TRES `ver_<modulo>` ENTRARAM NA 0071 (fase Hierarquia, 22/09): sem o verbo
+// de leitura do modulo o cargo nao recebe a linha, e `insert ... returning`
+// tambem passa pela policy de SELECT -- entao ate semear o cenario para. Este
+// arnes opera contratos, pedidos e oportunidades, logo os tres verbos entram.
+//  Um cargo com `gerir_contratos` TEM de ter `ver_contratos` de qualquer forma:
+// e a regra de coerencia da fase. Afrouxar a policy para o teste passar seria
+// desfazer exatamente o que a fase existe para criar.
+const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio,ver_vendas,ver_contratos,ver_comercial';
 
 async function novoEspacoComDono(
   db: PGlite,

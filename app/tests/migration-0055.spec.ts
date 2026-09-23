@@ -43,7 +43,11 @@ type Cenario = {
   conta: string;
 };
 
-const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
+//  `ver_vendas` e `ver_comercial` ENTRARAM NA 0071 (fase Hierarquia, 22/09): sem
+// o verbo de leitura do modulo, o cargo nao recebe a linha de `pedidos` nem a de
+// `oportunidades` -- e `insert ... returning` tambem passa pela policy de SELECT.
+// O cargo deste arnes opera as duas familias, logo ele TEM de ter os dois verbos.
+const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio,ver_vendas,ver_comercial';
 
 async function novoEspacoComDono(
   db: PGlite,
