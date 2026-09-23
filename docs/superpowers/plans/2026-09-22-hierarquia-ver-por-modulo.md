@@ -296,8 +296,11 @@ export interface Modulo {
 
 export const MODULOS: readonly Modulo[];
 
-/** Ações que NÃO implicam o `ver` do módulo (spec §4.2: categorias são base). */
-export const ACOES_SEM_VER: readonly Permissao[]; // ['gerir_categorias']
+/**
+ * Ações que NÃO implicam o `ver` do módulo (spec §4.2: categorias são base;
+ * `gerir_cargos` entrou em 22/09, ver a Task 7).
+ */
+export const ACOES_SEM_VER: readonly Permissao[]; // ['gerir_categorias', 'gerir_cargos']
 
 export type VinculoParaModulo = {
   papel: PapelEspaco | null;
@@ -361,6 +364,8 @@ export interface ClienteParaEscolha {
   id: UUID;
   espaco_id: UUID;
   nome: string;
+  /** Marca de COMPLETUDE do cadastro (coluna real de `clientes`, 0055:738). */
+  tem_documento: boolean;
 }
 
 // app/src/lib/services/escolhas.ts
@@ -376,13 +381,19 @@ Chaves de cache — **debaixo das chaves existentes**, para que o
 `invalidateQueries({ queryKey: ['contas'] })` do `useRealtimeSync` continue
 alcançando o picker:
 
+🔴 **As duas chaves são SIMÉTRICAS: `['contas', 'para-escolha', espacoId]` e
+`['clientes', 'para-escolha', espacoId]`.** O espaço vai por último nas duas, e o
+prefixo `['contas']` / `['clientes']` continua sendo o que o `useRealtimeSync`
+invalida.
+
 ```ts
 // app/src/lib/query-keys.ts, dentro de `contas`
 paraEscolha: (espacoId: string | null) =>
-  [...queryKeys.contas.porEspaco(espacoId), 'para-escolha'] as const,
+  [...queryKeys.contas.all, 'para-escolha', espacoId] as const,
 
 // app/src/lib/hooks/useComercial.ts
 export const CHAVE_CLIENTES_PARA_ESCOLHA = [...CHAVE_CLIENTES, 'para-escolha'] as const;
+// e o hook monta `[...CHAVE_CLIENTES_PARA_ESCOLHA, espacoId]`
 ```
 
 ### `CampoDePermissoes` (Task 12) — a prop muda
@@ -417,6 +428,10 @@ export interface TresAtores {
   cargoSemVer: string;
   setor: string;
   outroSetor: string;
+  /** Uma conta de banco do espaço — `pedidos.conta_id` é NOT NULL (0054). */
+  conta: string;
+  /** Um cliente do espaço — `pedidos.cliente_id` e `contratos.cliente_id` são NOT NULL. */
+  cliente: string;
 }
 
 export async function espacoComTresAtores(
@@ -459,9 +474,21 @@ export async function contarComo(
 | `consultor` | Consultor | `usar_consultor` | — |
 | `equipe` | Equipe | `gerir_pessoas` | `gerir_cargos`, `gerir_categorias` |
 
-🔴 **`gerir_categorias` está em `acoes` mas NÃO implica o `ver`** (spec §4.2:
-"categorias são base"). A exceção mora em `ACOES_SEM_VER` no cliente e numa
-omissão explícita e comentada na lista do gatilho.
+🔴 **DUAS ações de Equipe estão em `acoes` mas NÃO implicam o `ver`:
+`gerir_categorias` e `gerir_cargos`.** A exceção mora em `ACOES_SEM_VER` no
+cliente e numa omissão explícita e comentada na lista do gatilho — o módulo
+`equipe` **não entra** na tabela do gatilho da `0071`.
+
+- `gerir_categorias`: spec §4.2, "categorias são base". Quem cria categoria do
+  setor não precisa ver a aba Equipe.
+- `gerir_cargos`: **decidido em 22/09, depois da auditoria de pré-voo.** A
+  concessão em massa do BLOCO E dá só os **oito** `ver_<modulo>` — `gerir_pessoas`
+  **não** é um deles. Um cargo legado com `gerir_cargos` e sem `gerir_pessoas`
+  sobreviveria à migration (E roda antes de F) e ficaria **impossível de salvar**
+  na tela dali em diante (`22023`), e a tela o "consertaria" concedendo
+  `gerir_pessoas` sozinha — alargamento de alçada sem decisão do dono. A
+  implicação `gerir_cargos ⇒ gerir_pessoas` fica **para decisão do dono**,
+  registrada como dívida na Task 13.
 
 ---
 
@@ -588,13 +615,15 @@ test('3.1: fecharCoerencia marca o `ver` de toda acao marcada', () => {
   expect(fechado.size).toBe(4);
 });
 
-test('3.1: fecharCoerencia NAO exige `ver` de gerir_categorias (categorias sao base)', () => {
-  const fechado = fecharCoerencia(['gerir_categorias']);
-  // Ancora positiva: o verbo sobreviveu ao fechamento.
+test('3.1: fecharCoerencia NAO exige `ver` de Equipe -- nem categorias nem cargos', () => {
+  const fechado = fecharCoerencia(['gerir_categorias', 'gerir_cargos']);
+  // Ancora positiva: os dois verbos sobreviveram ao fechamento.
   expect(fechado.has('gerir_categorias')).toBe(true);
+  expect(fechado.has('gerir_cargos')).toBe(true);
+  // E nenhum dos dois arrastou `gerir_pessoas` (o `ver` de Equipe).
   expect(fechado.has('gerir_pessoas')).toBe(false);
-  expect(fechado.size).toBe(1);
-  expect([...ACOES_SEM_VER]).toEqual(['gerir_categorias']);
+  expect(fechado.size).toBe(2);
+  expect([...ACOES_SEM_VER]).toEqual(['gerir_categorias', 'gerir_cargos']);
 });
 
 test('3.1: desmarcarModulo tira o `ver` E as acoes do modulo, e so dele', () => {
@@ -726,12 +755,22 @@ export const MODULOS: readonly Modulo[] = [
 ];
 
 /**
- * A EXCECAO da regra de coerencia (spec 4.2): acao que NAO implica o `ver` do
- * modulo. Categorias sao base -- quem cria categoria de setor nao precisa ver a
- * aba Equipe. O gatilho de coerencia da 0071 omite este verbo da mesma forma, e
- * com o mesmo comentario.
+ * AS EXCECOES da regra de coerencia: acao que NAO implica o `ver` do modulo.
+ * As duas sao de Equipe, e por isso o modulo `equipe` nao entra na tabela do
+ * gatilho da 0071 (BLOCO F) -- a omissao la e a mesma lista daqui.
+ *
+ *  `gerir_categorias` (spec 4.2): categorias sao BASE. Quem cria categoria do
+ * setor nao precisa ver a aba Equipe.
+ *
+ *  `gerir_cargos` (decidido em 22/09, depois da auditoria de pre-voo): a
+ * concessao em massa da 0071 da os OITO `ver_<modulo>`, e `gerir_pessoas` NAO e
+ * um deles. Exigir `gerir_cargos => gerir_pessoas` deixaria todo cargo legado
+ * com `gerir_cargos` e sem `gerir_pessoas` IMPOSSIVEL de salvar (22023), e esta
+ * funcao o "consertaria" concedendo `gerir_pessoas` sozinha -- alargamento de
+ * alcada sem decisao do dono. A implicacao fica para o dono decidir (divida
+ * registrada no fecho da fase).
  */
-export const ACOES_SEM_VER: readonly Permissao[] = ['gerir_categorias'];
+export const ACOES_SEM_VER: readonly Permissao[] = ['gerir_categorias', 'gerir_cargos'];
 
 /** O recorte do vinculo que os espelhos de modulo leem (`useMeuVinculo`). */
 export type VinculoParaModulo = {
@@ -824,7 +863,14 @@ const MOTOR_PENDENTE: Record<string, string> = {
   // obriga a tirar.
   ver_contas: 'motor na 0071: policies de contas/conciliacoes/fornecedores, as duas views e quatro RPCs',
   ver_orcamento: 'motor na 0071: policies de orcamentos e metas',
-  ver_dre_analises: 'motor na 0071: nao ha tabela propria -- governa aba, rota, blocos do Painel e a lista do gatilho de coerencia',
+  //  `ver_dre_analises` NAO tem tabela propria: DRE e Analises somam
+  // `transacoes`, que continua recortada so por escopo. O ponto de aplicacao
+  // dele na 0071 e a CONCESSAO EM MASSA (BLOCO E) e a assercao G2 (BLOCO G) --
+  // codigo executavel que o nomeia. Ele NAO esta no gatilho de coerencia: o
+  // modulo `dre_analises` nao tem acoes. O motor de NAVEGACAO (aba, rota,
+  // blocos do Painel) vive no cliente, e `lib/permissoes.ts` e DECLARACAO, fora
+  // do corpus deste varredor.
+  ver_dre_analises: 'motor na 0071: concessao em massa (BLOCO E) e assercao G2; a navegacao fica no cliente',
   ver_comercial: 'motor na 0071: policies de clientes e oportunidades',
   ver_vendas: 'motor na 0071: policy de pedidos e a view clientes_para_escolha',
   ver_contratos: 'motor na 0071: policies de contratos, aditivos, cobrancas e assinaturas',
@@ -860,6 +906,7 @@ git commit -m "feat(hierarquia): oito verbos ver_<modulo>, MODULOS e as funcoes 
 - Create: `supabase/migrations/0070_verbos_ver_modulo.sql`
 - Create: `supabase/migrations/rollback/0070_down.sql`
 - Test: `app/tests/migration-0070.spec.ts`
+- Modify: `app/tests/permissoes.spec.ts` (a lista `DECLARACOES`, Step 3b)
 
 **Interfaces:**
 - Consumes: Task 1 (`PERMISSOES` já tem os 27, nesta ordem).
@@ -998,6 +1045,52 @@ test('3.5: a 0070 e ASCII puro -- acento em migration vai em escape Unicode', ()
 });
 ```
 
+- [ ] **Step 3b: Pôr a `0070` em `DECLARACOES`, no `permissoes.spec.ts`**
+
+🔴 **Sem este passo a Task 2 fica com DOIS vermelhos, e o segundo é falso.** O
+varredor de `app/tests/permissoes.spec.ts` monta o `CORPUS` com tudo que está em
+`supabase/migrations/`, `supabase/functions/` e `app/src/lib/`, **menos** o que
+estiver em `DECLARACOES` (`:184-190`). A `0070` acabou de nascer em
+`supabase/migrations/` e nomeia os oito verbos em **código executável** (os oito
+`alter type`, que `semComentarios` não descarta) — logo `ondeSeAplica('ver_contas')`
+passa a devolver a `0070`, e o teste "a excecao declarada continua sendo verdade"
+(`:262-271`) fica vermelho para os **oito**, dizendo que eles ganharam motor. Não
+ganharam: `alter type` **declara** o valor, não pergunta se alguém o tem.
+
+É exatamente o que a `0030` (cria o enum) e a `0042` (acrescenta valores de enum)
+já fazem, e por isso as duas estão nessa lista desde que ela existe. Acrescente a
+linha, **no fim da lista de migrations e antes de `permissoes.ts`**:
+
+```ts
+const DECLARACOES = [
+  join('supabase', 'migrations', '0030_setores_e_cargos.sql'),
+  join('supabase', 'migrations', '0042_verbos_de_gestao.sql'),
+  // A 0050 escreve os NOVE verbos, um a um, no `insert` do cargo Admin (o
+  // brief exige explícito: o default da coluna é `proprios` + três verbos, e um
+  // Admin assim mentiria sobre o que é). Isso é PAYLOAD — a lista de verbos que
+  // um cargo recebe —, nunca ponto de aplicação: nenhum `if` da 0050 pergunta
+  // se alguém TEM um verbo. Sem esta linha os dois testes abaixo perdem a força
+  // de uma vez: `usar_consultor` e `anexar_nota` ganhariam "ponto de aplicação"
+  // de mentira (a exceção declarada viraria falsa), e todo verbo futuro
+  // passaria no primeiro teste só por estar nesta lista.
+  join('supabase', 'migrations', '0050_cargo_admin_protegido.sql'),
+  // A 0070 (fase Hierarquia, 22/09) é a MESMA família da 0030 e da 0042: ela só
+  // acrescenta os oito `ver_<modulo>` ao enum, um `alter type` por verbo, e o
+  // 55P04 a obriga a ser isso e mais nada. Declaração, não aplicação — nenhuma
+  // linha dela pergunta se um cargo TEM o verbo. O ponto de aplicação dos oito
+  // é a 0071 (policies, views, RPCs, gatilho e a concessão em massa), que
+  // continua DENTRO do corpus e é o que tira os oito de `MOTOR_PENDENTE` na
+  // Task 7.
+  join('supabase', 'migrations', '0070_verbos_ver_modulo.sql'),
+  join('app', 'src', 'lib', 'permissoes.ts'),
+];
+```
+
+⚠️ **A `0071` NÃO entra aqui, nunca.** Ela é o motor — pôr a `0071` em
+`DECLARACOES` apagaria a única prova de que os oito verbos governam alguma coisa,
+e o teste da Task 7 que os tira de `MOTOR_PENDENTE` passaria a exigir o
+contrário.
+
 - [ ] **Step 4: Rodar e ver falhar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0070.spec.ts`
@@ -1009,13 +1102,18 @@ Run: `cd app && npx playwright test --project=unit tests/migration-0070.spec.ts`
 Expected: `3 passed`.
 
 Run: `cd app && npx playwright test --project=unit tests/permissoes.spec.ts`
-Expected: **todos passam** — o teste de ordem do enum, que a Task 1 deixou
-vermelho, fecha aqui. Ler a linha `N passed`, não o exit code.
+Expected: `26 passed` — **zero failed**. O teste de ordem do enum, que a Task 1
+deixou vermelho, fecha aqui, e o Step 3b é quem impede o segundo vermelho. Ler a
+linha `N passed`, não o exit code. **São 26 `test(` executados neste arquivo**:
+23 escritos um a um mais os **três** do laço `for (const escopo of ['tudo',
+'setor', 'proprios'])` (`:431-449`), que o runner conta como três casos. Se vier
+`25 passed, 1 failed`, leia o nome do vermelho antes de mexer: se for "a excecao
+declarada continua sendo verdade", o Step 3b não foi aplicado.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add supabase/migrations/0070_verbos_ver_modulo.sql supabase/migrations/rollback/0070_down.sql app/tests/migration-0070.spec.ts
+git add supabase/migrations/0070_verbos_ver_modulo.sql supabase/migrations/rollback/0070_down.sql app/tests/migration-0070.spec.ts app/tests/permissoes.spec.ts
 git commit -m "feat(hierarquia): 0070 acrescenta os oito verbos ver_<modulo> ao enum (par do 55P04)"
 ```
 
@@ -1229,16 +1327,23 @@ type Pg = import('@electric-sql/pglite').PGlite;
  * Uma oportunidade, com autor escolhido. `estagio` fica no default `'lead'`
  * (enum `public.estagio_oportunidade`, 0052:53-54) -- nenhum teste desta fase
  * depende do estagio.
+ *
+ * 🔴 `responsavel` E OPCIONAL E EXISTE POR UMA PERNA DE POLICY. O `using` de
+ * `oportunidades_select` tem TRES pernas de alcance (escopo `tudo`, `criado_por`
+ * e `responsavel_id`), e sem este parametro a terceira nunca e exercitada:
+ * todo cenario semearia `responsavel_id` nulo, e apagar a perna
+ * `responsavel_id = auth.uid()` da policy deixaria a suite inteira VERDE.
+ * Nulo quando nao informado -- e a coluna e nulavel (0052:135).
  */
 async function semearOportunidade(
   db: Pg,
   a: TresAtores,
-  opcoes: { autor: string; titulo: string },
+  opcoes: { autor: string; titulo: string; responsavel?: string },
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `insert into public.oportunidades (espaco_id, cliente_id, titulo, criado_por)
-     values ($1, $2, $3, $4) returning id`,
-    [a.espaco, a.cliente, opcoes.titulo, opcoes.autor],
+    `insert into public.oportunidades (espaco_id, cliente_id, titulo, criado_por, responsavel_id)
+     values ($1, $2, $3, $4, $5) returning id`,
+    [a.espaco, a.cliente, opcoes.titulo, opcoes.autor, opcoes.responsavel ?? null],
   );
   return rows[0].id;
 }
@@ -1375,35 +1480,76 @@ test('6.5/6.6: aditivos, cobrancas e assinaturas seguem o contrato, por delegaca
      values ($1, $2, 1, 'reajuste', 10.00, 1000, 1100, date '2026-01-01')`,
     [a.espaco, contrato],
   );
+  //  `contrato_cobrancas` (0058:135-175), NOT NULL medidas: espaco_id,
+  // contrato_id, numero, competencia, vencimento, valor. Os checks nomeados:
+  // `contrato_cobrancas_competencia_dia_1` (a competencia cai no dia 1) e
+  // `contrato_cobrancas_vencimento_no_mes` (vencimento entre a competencia e
+  // competencia + 27). Por isso as duas datas sao 2026-01-01 e 2026-01-10.
+  await db.query(
+    `insert into public.contrato_cobrancas
+       (espaco_id, contrato_id, numero, competencia, vencimento, valor)
+     values ($1, $2, 1, date '2026-01-01', date '2026-01-10', 1000)`,
+    [a.espaco, contrato],
+  );
+  //  `contrato_assinaturas` (0057:380-402), NOT NULL medidas: espaco_id,
+  // contrato_id, parte, nome_signatario, via, assinado_em. `parte` e
+  // 'empresa'|'cliente'; `via` e um dos cinco do check; e o
+  // `contrato_assinaturas_nome_nao_vazio` exige nome com conteudo.
+  await db.query(
+    `insert into public.contrato_assinaturas
+       (espaco_id, contrato_id, parte, nome_signatario, via, assinado_em)
+     values ($1, $2, 'empresa', 'Maria Torres', 'presencial', timestamptz '2026-01-05 10:00:00+00')`,
+    [a.espaco, contrato],
+  );
 
   const CONTA_ADITIVOS = 'select count(*)::int as n from public.contrato_aditivos';
-  // ANCORA POSITIVA: o aditivo existe e o dono o alcanca.
+  const CONTA_COBRANCAS = 'select count(*)::int as n from public.contrato_cobrancas';
+  const CONTA_ASSINATURAS = 'select count(*)::int as n from public.contrato_assinaturas';
+  // ANCORA POSITIVA: as TRES filhas existem e o dono as alcanca.
   expect(await contarComo(db, a.dono, CONTA_ADITIVOS)).toBe(1);
+  expect(await contarComo(db, a.dono, CONTA_COBRANCAS)).toBe(1);
+  expect(await contarComo(db, a.dono, CONTA_ASSINATURAS)).toBe(1);
+  // Quem tem `ver_contratos` alcanca as tres pelo pai.
   expect(await contarComo(db, a.comVer, CONTA_ADITIVOS)).toBe(1);
-  // E some junto com o contrato para quem nao tem o verbo.
+  expect(await contarComo(db, a.comVer, CONTA_COBRANCAS)).toBe(1);
+  expect(await contarComo(db, a.comVer, CONTA_ASSINATURAS)).toBe(1);
+  // E as tres somem junto com o contrato para quem nao tem o verbo.
   expect(await contarComo(db, a.semVer, CONTA_ADITIVOS)).toBe(0);
+  expect(await contarComo(db, a.semVer, CONTA_COBRANCAS)).toBe(0);
+  expect(await contarComo(db, a.semVer, CONTA_ASSINATURAS)).toBe(0);
   await db.close();
 });
 
-test('4.2: oportunidades -- `criado_por` nasce com backfill de responsavel_id', async () => {
+test('4.2: oportunidades -- a coluna `criado_por` existe, tem default auth.uid() e aceita autor', async () => {
   const db = await bancoComMigrationsReais();
   const a = await espacoComTresAtores(db, { nome: 'Acme funil', ver: 'ver_comercial' });
-  // Linha gravada SEM `criado_por` e COM responsavel -- o caso do backfill.
+  // 🔴 ESTE TESTE NAO PROVA O BACKFILL, E O NOME DIZ ISSO. Semear a linha ANTES
+  // de a coluna existir e impossivel no arnes (a migration ja rodou quando o
+  // teste comeca), e um teste que rodasse ele mesmo o `update` estaria aferindo
+  // o proprio update: apagar o backfill do BLOCO A o deixaria verde. A prova do
+  // backfill e a assercao G7 da propria migration (Task 7, BLOCO G), que aborta
+  // a transacao se sobrar oportunidade com responsavel e sem autor.
   await db.query(
     `insert into public.oportunidades (espaco_id, cliente_id, titulo, responsavel_id, criado_por)
-     values ($1, $2, 'Renovacao 2027', $3, null)`,
+     values ($1, $2, 'Renovacao 2027', $3, $3)`,
     [a.espaco, a.cliente, a.comVer],
   );
-  await db.query(
-    `update public.oportunidades set criado_por = responsavel_id where criado_por is null`,
-  );
 
-  const { rows } = await db.query<{ criado_por: string | null }>(
-    `select criado_por from public.oportunidades`,
+  const { rows } = await db.query<{ criado_por: string | null; tem_default: string | null }>(
+    `select o.criado_por,
+            (select d.adsrc from (
+               select pg_get_expr(ad.adbin, ad.adrelid) as adsrc
+                 from pg_attrdef ad
+                 join pg_attribute at on at.attrelid = ad.adrelid and at.attnum = ad.adnum
+                 join pg_class c on c.oid = ad.adrelid
+                where c.relname = 'oportunidades' and at.attname = 'criado_por'
+             ) d) as tem_default
+       from public.oportunidades o`,
   );
-  // ANCORA POSITIVA: a coluna existe e recebeu o responsavel.
+  // ANCORA POSITIVA: a coluna existe, esta preenchida e o default e `auth.uid()`.
   expect(rows).toHaveLength(1);
   expect(rows[0].criado_por).toBe(a.comVer);
+  expect(rows[0].tem_default).toContain('uid');
   await db.close();
 });
 
@@ -1420,6 +1566,28 @@ test('4.2: oportunidades -- escopo `proprios` alcanca a que ele criou, e so ela'
   // Ele alcanca so a propria...
   expect(await contarComo(db, a.comVer, CONTA_OPORTUNIDADES)).toBe(1);
   // ...e quem nao tem `ver_comercial` nao alcanca nenhuma.
+  expect(await contarComo(db, a.semVer, CONTA_OPORTUNIDADES)).toBe(0);
+  await db.close();
+});
+
+test('4.2: oportunidades -- a perna `responsavel_id` alcanca o que ele NAO criou', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, {
+    nome: 'Acme funil responsavel', ver: 'ver_comercial', escopo: 'proprios',
+  });
+  // 🔴 A LINHA E DO DONO E O RESPONSAVEL E OUTRO. Com escopo `proprios`, a unica
+  // perna que pode alcanca-la e `responsavel_id = auth.uid()` -- `criado_por` e
+  // do dono e `espacos_escopo_tudo()` nao o inclui. Apagar essa perna da policy
+  // derruba ESTE caso e nenhum outro.
+  await semearOportunidade(db, a, {
+    autor: a.dono, titulo: 'Repasse', responsavel: a.comVer,
+  });
+
+  // ANCORA POSITIVA: o dono ve a linha dele.
+  expect(await contarComo(db, a.dono, CONTA_OPORTUNIDADES)).toBe(1);
+  // O responsavel alcanca, mesmo sem ter criado...
+  expect(await contarComo(db, a.comVer, CONTA_OPORTUNIDADES)).toBe(1);
+  // ...e quem nao tem `ver_comercial` nao alcanca, nem sendo do mesmo espaco.
   expect(await contarComo(db, a.semVer, CONTA_OPORTUNIDADES)).toBe(0);
   await db.close();
 });
@@ -1467,13 +1635,14 @@ test('3.5: um cargo avulso sem verbo nenhum ve zero linhas das tres familias', a
     nome: 'So consultor', escopo: 'proprios',
     verbos: ['lancar', 'anexar_nota', 'editar_proprio', 'usar_consultor'],
   });
-  const { rows: u } = await db.query<{ id: string }>(
-    `insert into auth.users (email) values ('so-consultor@hierarquia.local') returning id`,
-  );
+  //  `criarUsuario` (helpers/pglite-rls.ts:171) e nao um `insert` cru em
+  // `auth.users`: e ele que dispara o gatilho REAL de signup (`handle_new_user`),
+  // como em producao. O insert direto pula o gatilho e deixa o ator sem perfil.
+  const soConsultor = await criarUsuario(db, { email: 'so-consultor@hierarquia.local' });
   await db.query(
     `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
      values ($1, $2, 'membro', $3, $4)`,
-    [a.espaco, u[0].id, cargo, a.setor],
+    [a.espaco, soConsultor, cargo, a.setor],
   );
 
   // ANCORA POSITIVA: as tres linhas existem, e o dono as ve.
@@ -1481,11 +1650,18 @@ test('3.5: um cargo avulso sem verbo nenhum ve zero linhas das tres familias', a
   expect(await contarComo(db, a.dono, CONTA_CONTRATOS)).toBe(1);
   expect(await contarComo(db, a.dono, CONTA_OPORTUNIDADES)).toBe(1);
   // E o cargo "so consultor" nao alcanca nenhuma.
-  expect(await contarComo(db, u[0].id, CONTA_PEDIDOS)).toBe(0);
-  expect(await contarComo(db, u[0].id, CONTA_CONTRATOS)).toBe(0);
-  expect(await contarComo(db, u[0].id, CONTA_OPORTUNIDADES)).toBe(0);
+  expect(await contarComo(db, soConsultor, CONTA_PEDIDOS)).toBe(0);
+  expect(await contarComo(db, soConsultor, CONTA_CONTRATOS)).toBe(0);
+  expect(await contarComo(db, soConsultor, CONTA_OPORTUNIDADES)).toBe(0);
   await db.close();
 });
+```
+
+⚠️ **`criarUsuario` entra no `import` deste arquivo**, ao lado de
+`bancoComMigrationsReais`:
+
+```ts
+import { bancoComMigrationsReais, criarUsuario } from './helpers/pglite-rls';
 ```
 
 - [ ] **Step 3: Rodar e ver falhar**
@@ -1664,13 +1840,76 @@ create policy oportunidades_select on public.oportunidades
     )
   );
 
+-- === BLOCO G (PARCIAL -- Task 3) ===========================================
+-- 🔴 ELE AFERE SO O QUE EXISTE NESTA PASSADA, e isso e regra do repo
+-- (docs/HARNESS.md:175-191): a migration roda como UMA transacao, e uma
+-- assercao que falha da `raise exception` -> ROLLBACK DE TUDO. Nenhuma tabela
+-- fica criada, o helper que monta o banco de teste estoura, e TODOS os casos
+-- ficam vermelhos pelo mesmo motivo -- apagando o sinal que esta passada existe
+-- para colher. "O bloco vai reclamar nesta passada" NAO e instrucao aceitavel.
+--
+-- 🔴 A TASK 4 SUBSTITUI ESTE BLOCO PELO DELA (que repete estas asserções e
+-- acrescenta as do BLOCO B). E a UNICA excecao a regra "nenhuma tarefa reescreve
+-- bloco de tarefa anterior": o bloco parcial e andaime, nao entrega. A Task 7
+-- substitui o ultimo parcial pelo BLOCO G completo.
+--
+--  NAO HA `raise` FORA DESTE BLOCO em nenhuma das Tasks 3-6 -- nenhuma funcao
+-- nova e chamada aqui, e o gatilho so nasce na Task 7.
+do $$
+declare
+  v_n integer;
+begin
+  -- A1. As SEIS policies do BLOCO A existem.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and p.policyname in ('pedidos_select','contratos_select','oportunidades_select',
+                          'contrato_aditivos_select','contrato_cobrancas_select',
+                          'contrato_assinaturas_select');
+  if v_n <> 6 then
+    raise exception '0071 A1: esperava 6 policies no BLOCO A, achei %', v_n;
+  end if;
+
+  -- A2. As tres que cobram verbo cobram O verbo certo.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and ( (p.policyname = 'pedidos_select'       and p.qual like '%ver_vendas%')
+        or (p.policyname = 'contratos_select'     and p.qual like '%ver_contratos%')
+        or (p.policyname = 'oportunidades_select' and p.qual like '%ver_comercial%') );
+  if v_n <> 3 then
+    raise exception '0071 A2: esperava 3 policies cobrando o verbo, achei %', v_n;
+  end if;
+
+  -- A3. As TRES filhas de contrato delegam ao pai (hoje elas sao planas).
+  --  REGEX, E NAO `like` COM O PREFIXO DE SCHEMA: `pg_get_expr` descompila o
+  -- predicado SEM o prefixo de schema quando `public` esta no `search_path`,
+  -- entao o `like` com prefixo acha ZERO, o `raise` dispara e a 0071 INTEIRA
+  -- rola de volta. `\M` e a fronteira de fim de palavra: casa `contratos` e
+  -- `public.contratos`, e nao casa `contratos_lixo`.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and p.policyname in ('contrato_aditivos_select','contrato_cobrancas_select',
+                          'contrato_assinaturas_select')
+     and p.qual ~* '(public\.)?contratos\M';
+  if v_n <> 3 then
+    raise exception '0071 A3: esperava 3 filhas de contrato delegando, achei %', v_n;
+  end if;
+
+  -- A4. A coluna `criado_por` existe e o backfill pegou.
+  select count(*) into v_n from public.oportunidades
+   where criado_por is null and responsavel_id is not null;
+  if v_n <> 0 then
+    raise exception '0071 A4: % oportunidades ficaram sem criado_por tendo responsavel', v_n;
+  end if;
+end $$;
+
 commit;
 ```
 
 - [ ] **Step 5: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0071-vendas-contratos.spec.ts`
-Expected: `10 passed`. Ler a linha `N passed`.
+Expected: `12 passed`. Ler a linha `N passed`. **São 12 `test(` neste arquivo** —
+se a contagem vier diferente, um caso não foi escrito.
 
 Run: `cd app && npx playwright test --project=unit tests/vendas.spec.ts tests/vendas-fase2.spec.ts tests/contratos.spec.ts tests/comercial.spec.ts`
 Expected: todos passam. **Estes quatro são a rede de regressão das policies que
@@ -2076,6 +2315,87 @@ create policy metas_select on public.metas
 --  `aportes` NAO E TOCADA: ela delega a meta por `exists` (0040:93-99).
 ```
 
+🔴 **E SUBSTITUA o `do $$ … end $$;` parcial que a Task 3 deixou** (o bloco
+`-- === BLOCO G (PARCIAL -- Task 3) ===`, logo acima do `commit;`) por este, que
+repete as asserções do BLOCO A e acrescenta as do B. **Apagar o parcial anterior
+e escrever este é a única reescrita permitida entre tarefas** — o bloco parcial é
+andaime, não entrega (`docs/HARNESS.md:175-191`).
+
+```sql
+-- === BLOCO G (PARCIAL -- Task 4) ===========================================
+--  Afere so o que existe ATE AQUI (BLOCOS A e B). A Task 5 substitui este bloco
+-- pelo dela; a Task 7 substitui o ultimo parcial pelo BLOCO G completo.
+do $$
+declare
+  v_n integer;
+begin
+  -- A1. As SEIS policies do BLOCO A existem.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and p.policyname in ('pedidos_select','contratos_select','oportunidades_select',
+                          'contrato_aditivos_select','contrato_cobrancas_select',
+                          'contrato_assinaturas_select');
+  if v_n <> 6 then
+    raise exception '0071 A1: esperava 6 policies no BLOCO A, achei %', v_n;
+  end if;
+
+  -- A2. As tres que cobram verbo cobram O verbo certo.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and ( (p.policyname = 'pedidos_select'       and p.qual like '%ver_vendas%')
+        or (p.policyname = 'contratos_select'     and p.qual like '%ver_contratos%')
+        or (p.policyname = 'oportunidades_select' and p.qual like '%ver_comercial%') );
+  if v_n <> 3 then
+    raise exception '0071 A2: esperava 3 policies cobrando o verbo, achei %', v_n;
+  end if;
+
+  -- A3. As TRES filhas de contrato delegam ao pai.
+  --  REGEX, E NAO `like` COM O PREFIXO DE SCHEMA: `pg_get_expr` descompila o
+  -- predicado SEM o prefixo de schema quando `public` esta no `search_path`,
+  -- entao o `like` com prefixo acha ZERO, o `raise` dispara e a 0071 INTEIRA
+  -- rola de volta. `\M` e a fronteira de fim de palavra: casa `contratos` e
+  -- `public.contratos`, e nao casa `contratos_lixo`.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and p.policyname in ('contrato_aditivos_select','contrato_cobrancas_select',
+                          'contrato_assinaturas_select')
+     and p.qual ~* '(public\.)?contratos\M';
+  if v_n <> 3 then
+    raise exception '0071 A3: esperava 3 filhas de contrato delegando, achei %', v_n;
+  end if;
+
+  -- A4. A coluna `criado_por` existe e o backfill pegou.
+  select count(*) into v_n from public.oportunidades
+   where criado_por is null and responsavel_id is not null;
+  if v_n <> 0 then
+    raise exception '0071 A4: % oportunidades ficaram sem criado_por tendo responsavel', v_n;
+  end if;
+
+  -- B1. As CINCO policies do BLOCO B cobram o verbo esperado.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and ( (p.policyname = 'faturas_select'      and p.qual like '%ver_faturamento%')
+        or (p.policyname = 'fatura_itens_select' and p.qual like '%ver_faturamento%')
+        or (p.policyname = 'chamados_select'     and p.qual like '%ver_suporte%')
+        or (p.policyname = 'orcamentos_select'   and p.qual like '%ver_orcamento%')
+        or (p.policyname = 'metas_select'        and p.qual like '%ver_orcamento%') );
+  if v_n <> 5 then
+    raise exception '0071 B1: esperava 5 policies do BLOCO B cobrando o verbo, achei %', v_n;
+  end if;
+
+  -- B2. `fatura_itens_select` continua chamando `fatura_emitida_por_mim` -- se
+  -- alguem a trocar por um `exists` sobre `public.faturas`, o ciclo
+  -- faturas <-> fatura_itens volta e derruba as duas leituras com 42P17 EM
+  -- RUNTIME, sem que nenhum `create policy` reclame (0060:2043-2050).
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public' and p.policyname = 'fatura_itens_select'
+     and p.qual like '%fatura_emitida_por_mim%';
+  if v_n <> 1 then
+    raise exception '0071 B2: fatura_itens_select nao chama mais fatura_emitida_por_mim';
+  end if;
+end $$;
+```
+
 - [ ] **Step 4: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0071-faturas-chamados.spec.ts`
@@ -2135,12 +2455,25 @@ duas doutrinas convivem porque o objetivo é diferente: aquelas são janelas sob
 a mesma linha; estas são **recortes de coluna** que a RLS não sabe fazer (RLS é
 por LINHA, não por coluna).
 
-🔴 **MEDIDO — `clientes` NÃO tem coluna de documento.** O CPF/CNPJ mora em
-`public.cliente_documentos` (`0055:648-666`), tabela irmã lida só por escopo
-`tudo`, precisamente porque RLS é por linha. `clientes_para_escolha` sai com
-`id, espaco_id, nome` e **nada mais**. `clientes.tem_documento` também fica de
-fora: é sinal de completude de cadastro, não identificação, e não serve a um
-seletor.
+🔴 **MEDIDO — `clientes` NÃO tem coluna de documento, mas TEM `tem_documento`.**
+O CPF/CNPJ mora em `public.cliente_documentos` (`0055:648-666`), tabela irmã lida
+só por escopo `tudo`, precisamente porque RLS é por linha — e ele **não** entra na
+view. Já `tem_documento` é **coluna real** de `public.clientes`
+(`0055_vendas_fase2.sql:738`, `boolean not null default false`), mantida pelo
+gatilho `trg_cliente_documento_marca` (`0055:751-762`) e **não escrevível** por
+`authenticated` (`0055:769-782`). A view a leva **direto da coluna**
+(`c.tem_documento`), não por um `exists` sobre `cliente_documentos`.
+
+⚠️ **Ela entra porque duas telas consumidoras já a leem da carteira e quebrariam
+sem ela:** `FaturamentoPage.tsx:546` faz
+`clientes.find((c) => c.id === fatura.cliente_id)?.tem_documento` e passa a
+`QuadroDeTributos` como `clienteTemDocumento`, e `FichaDoContrato.tsx:197` faz o
+mesmo para o tomador do contrato. `QuadroDeTributos.tsx:305` é quem avisa "Cliente
+sem documento". É **completude de cadastro**, não identificação e não o número: a
+dívida 78 (que a `0055` fechou tirando o documento de `clientes`) **não reabre**.
+
+Logo `clientes_para_escolha` sai com `id, espaco_id, nome, tem_documento` — e
+**nada mais**.
 
 🔴 **MEDIDO — `contas` tem `tipo` e `arquivada`** (`0003_tables.sql:30-43`,
 mais `dia_fechamento`/`dia_vencimento` da `0068:426`). A view leva
@@ -2154,7 +2487,7 @@ coluna de valor, saldo ou limite** — `saldo_inicial`,
 ```ts
 // app/tests/migration-0071-cadastros-views.spec.ts
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, comoUsuario } from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario, criarUsuario } from './helpers/pglite-rls';
 import { cargoCom, contarComo, espacoComTresAtores } from './helpers/hierarquia-fabricas';
 
 const CONTA_CONTAS = 'select count(*)::int as n from public.contas';
@@ -2240,19 +2573,19 @@ test('D6: cargo sem NENHUM verbo consumidor le ZERO linhas da view de contas', a
   const cargo = await cargoCom(db, a.espaco, {
     nome: 'So chamados', escopo: 'proprios', verbos: ['ver_suporte'],
   });
-  const { rows: u } = await db.query<{ id: string }>(
-    `insert into auth.users (email) values ('so-chamados@hierarquia.local') returning id`,
-  );
+  //  `criarUsuario` (helpers/pglite-rls.ts:171), nunca um `insert` cru em
+  // `auth.users`: e ele que dispara o gatilho REAL de signup.
+  const soChamados = await criarUsuario(db, { email: 'so-chamados@hierarquia.local' });
   await db.query(
     `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
      values ($1, $2, 'membro', $3, $4)`,
-    [a.espaco, u[0].id, cargo, a.setor],
+    [a.espaco, soChamados, cargo, a.setor],
   );
 
   // ANCORA POSITIVA: a conta existe e o dono a ve pela view.
   expect(await contarComo(db, a.dono, CONTA_VIEW_CONTAS)).toBe(1);
   // E quem so tem `ver_suporte` -- que nao e verbo consumidor de conta -- nao.
-  expect(await contarComo(db, u[0].id, CONTA_VIEW_CONTAS)).toBe(0);
+  expect(await contarComo(db, soChamados, CONTA_VIEW_CONTAS)).toBe(0);
   await db.close();
 });
 
@@ -2286,8 +2619,37 @@ test('D6: a view de clientes NAO expoe documento, contato nem observacoes', asyn
         and c.relkind = 'v' and a.attnum > 0 and not a.attisdropped
       order by a.attnum`,
   );
-  // ANCORA POSITIVA: a view existe, com as tres colunas de identificacao.
-  expect(rows.map((r) => r.attname)).toEqual(['id', 'espaco_id', 'nome']);
+  // ANCORA POSITIVA: a view existe, com as tres colunas de identificacao mais a
+  // marca de completude -- e NADA do documento, do contato ou do endereco.
+  expect(rows.map((r) => r.attname)).toEqual(['id', 'espaco_id', 'nome', 'tem_documento']);
+  await db.close();
+});
+
+test('D6: `tem_documento` da view e a COLUNA de clientes, e nao o documento', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme doc', ver: 'ver_vendas' });
+  // O gatilho `trg_cliente_documento_marca` (0055:751-762) acende a marca.
+  // Colunas medidas de `cliente_documentos` (0055:653-663): espaco_id,
+  // cliente_id, `documento` (e nao `numero`) e `tipo` ('cpf'|'cnpj').
+  await db.query(
+    `insert into public.cliente_documentos (espaco_id, cliente_id, documento, tipo)
+     values ($1, $2, '11222333000181', 'cnpj')`,
+    [a.espaco, a.cliente],
+  );
+
+  const marca = await comoUsuario(db, a.comVer, async () => {
+    const { rows } = await db.query<{ tem_documento: boolean }>(
+      `select tem_documento from public.clientes_para_escolha`,
+    );
+    return rows[0]?.tem_documento ?? null;
+  });
+  // ANCORA POSITIVA: a marca chega ACESA ate quem so tem `ver_vendas`.
+  expect(marca).toBe(true);
+  // E o NUMERO continua fora do alcance dele: `cliente_documentos` e lida so
+  // por escopo `tudo`, e a view nao a toca.
+  expect(
+    await contarComo(db, a.comVer, 'select count(*)::int as n from public.cliente_documentos'),
+  ).toBe(0);
   await db.close();
 });
 
@@ -2414,10 +2776,16 @@ create policy clientes_select on public.clientes
 -- `in (select f() union select f() ...)` e InitPlan -- avaliada uma vez por
 -- consulta, nao por linha (divida 151).
 --
---  COLUNAS: so identificacao. NENHUM valor, saldo, limite, documento ou
--- contato. `clientes` NAO TEM coluna de documento -- ele mora em
--- `public.cliente_documentos` (0055:648-666), lido so por escopo `tudo`,
--- precisamente porque RLS e por LINHA e nao por coluna.
+--  COLUNAS: so identificacao (mais a MARCA DE COMPLETUDE de cliente). NENHUM
+-- valor, saldo, limite, documento ou contato. `clientes` NAO TEM coluna de
+-- documento -- ele mora em `public.cliente_documentos` (0055:653-663), lido so
+-- por escopo `tudo`, precisamente porque RLS e por LINHA e nao por coluna.
+--
+--  O VERBO DO MODULO DONO ENTRA NA UNIAO DE CADA VIEW (`ver_contas` na de
+-- contas, `ver_comercial` na de clientes). Sem ele, quem e dono do modulo --
+-- justamente quem mais mexe no cadastro -- dependeria de ter por acaso um verbo
+-- consumidor de terceiros para ler a propria lista reduzida. A view e um
+-- RECORTE do que ele ja pode ver inteiro: ela nunca abre nada para ele.
 create or replace view public.contas_para_escolha as
 select c.id,
        c.espaco_id,
@@ -2428,6 +2796,8 @@ select c.id,
  where c.espaco_id in (select public.espacos_meus())
    and c.espaco_id in (
          select public.espacos_onde_posso('lancar'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('ver_contas'::public.permissao_cargo)
           union
          select public.espacos_onde_posso('baixar_titulo'::public.permissao_cargo)
           union
@@ -2445,13 +2815,23 @@ select c.id,
 comment on view public.contas_para_escolha is
   U&'Lista de ESCOLHA de contas: id, nome, tipo e arquivada, e mais nada. Existe porque quem lan\00E7a, fatura ou registra pedido precisa APONTAR a conta sem enxergar saldo, limite ou ciclo do cart\00E3o (D6 da spec de 22/09). NAO e `security_invoker` de prop\00F3sito: o `where` pr\00F3prio e o port\00E3o.';
 
+--  `tem_documento` E COLUNA REAL de `public.clientes` (0055:738), mantida pelo
+-- gatilho `trg_cliente_documento_marca` e NAO escrivel por `authenticated`
+-- (0055:769-782). Ela vai DIRETO, sem `exists` sobre `cliente_documentos`: e a
+-- mesma origem que o tipo `Cliente` do cliente ja usa hoje
+-- (`lib/services/clientes.ts:56,98`), e e dela que FaturamentoPage.tsx:546 e
+-- FichaDoContrato.tsx:197 alimentam o aviso "Cliente sem documento" do
+-- `QuadroDeTributos`. E COMPLETUDE, nao o numero: a divida 78 nao reabre.
 create or replace view public.clientes_para_escolha as
 select c.id,
        c.espaco_id,
-       c.nome
+       c.nome,
+       c.tem_documento
   from public.clientes c
  where c.espaco_id in (select public.espacos_meus())
    and c.espaco_id in (
+         select public.espacos_onde_posso('ver_comercial'::public.permissao_cargo)
+          union
          select public.espacos_onde_posso('ver_vendas'::public.permissao_cargo)
           union
          select public.espacos_onde_posso('ver_contratos'::public.permissao_cargo)
@@ -2466,7 +2846,7 @@ select c.id,
        );
 
 comment on view public.clientes_para_escolha is
-  U&'Lista de ESCOLHA de clientes: id e nome, e mais nada. O documento NAO entra -- ele mora em `cliente_documentos` (0055), lido s\00F3 por escopo `tudo`. NAO e `security_invoker` de prop\00F3sito (D6).';
+  U&'Lista de ESCOLHA de clientes: id, nome e a marca `tem_documento`, e mais nada. O DOCUMENTO NAO entra -- ele mora em `cliente_documentos` (0055), lido s\00F3 por escopo `tudo`; `tem_documento` e s\00F3 a marca de completude que o quadro de tributos l\00EA. NAO e `security_invoker` de prop\00F3sito (D6).';
 
 --  GRANT FINO SEMPRE DEPOIS DO MARTELO. O `alter default privileges` da 0016
 -- ainda concede `select` em objeto novo a `authenticated`; o `revoke` abaixo e
@@ -2475,6 +2855,128 @@ revoke all on public.contas_para_escolha    from public, anon;
 revoke all on public.clientes_para_escolha  from public, anon;
 grant select on public.contas_para_escolha   to authenticated;
 grant select on public.clientes_para_escolha to authenticated;
+```
+
+🔴 **E SUBSTITUA o `do $$ … end $$;` parcial que a Task 4 deixou** por este
+(mesmas asserções de A e B, mais as de C). Andaime, não entrega — a Task 6
+substitui de novo, e a Task 7 põe o BLOCO G completo no lugar.
+
+```sql
+-- === BLOCO G (PARCIAL -- Task 5) ===========================================
+--  Afere so o que existe ATE AQUI (BLOCOS A, B e C).
+do $$
+declare
+  v_n integer;
+begin
+  -- A1. As SEIS policies do BLOCO A existem.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and p.policyname in ('pedidos_select','contratos_select','oportunidades_select',
+                          'contrato_aditivos_select','contrato_cobrancas_select',
+                          'contrato_assinaturas_select');
+  if v_n <> 6 then
+    raise exception '0071 A1: esperava 6 policies no BLOCO A, achei %', v_n;
+  end if;
+
+  -- A2. As tres que cobram verbo cobram O verbo certo.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and ( (p.policyname = 'pedidos_select'       and p.qual like '%ver_vendas%')
+        or (p.policyname = 'contratos_select'     and p.qual like '%ver_contratos%')
+        or (p.policyname = 'oportunidades_select' and p.qual like '%ver_comercial%') );
+  if v_n <> 3 then
+    raise exception '0071 A2: esperava 3 policies cobrando o verbo, achei %', v_n;
+  end if;
+
+  -- A3. As TRES filhas de contrato delegam ao pai.
+  --  REGEX, E NAO `like` COM O PREFIXO DE SCHEMA: `pg_get_expr` descompila o
+  -- predicado SEM o prefixo de schema quando `public` esta no `search_path`,
+  -- entao o `like` com prefixo acha ZERO, o `raise` dispara e a 0071 INTEIRA
+  -- rola de volta. `\M` e a fronteira de fim de palavra: casa `contratos` e
+  -- `public.contratos`, e nao casa `contratos_lixo`.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and p.policyname in ('contrato_aditivos_select','contrato_cobrancas_select',
+                          'contrato_assinaturas_select')
+     and p.qual ~* '(public\.)?contratos\M';
+  if v_n <> 3 then
+    raise exception '0071 A3: esperava 3 filhas de contrato delegando, achei %', v_n;
+  end if;
+
+  -- A4. A coluna `criado_por` existe e o backfill pegou.
+  select count(*) into v_n from public.oportunidades
+   where criado_por is null and responsavel_id is not null;
+  if v_n <> 0 then
+    raise exception '0071 A4: % oportunidades ficaram sem criado_por tendo responsavel', v_n;
+  end if;
+
+  -- B1. As CINCO policies do BLOCO B cobram o verbo esperado.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and ( (p.policyname = 'faturas_select'      and p.qual like '%ver_faturamento%')
+        or (p.policyname = 'fatura_itens_select' and p.qual like '%ver_faturamento%')
+        or (p.policyname = 'chamados_select'     and p.qual like '%ver_suporte%')
+        or (p.policyname = 'orcamentos_select'   and p.qual like '%ver_orcamento%')
+        or (p.policyname = 'metas_select'        and p.qual like '%ver_orcamento%') );
+  if v_n <> 5 then
+    raise exception '0071 B1: esperava 5 policies do BLOCO B cobrando o verbo, achei %', v_n;
+  end if;
+
+  -- B2. `fatura_itens_select` continua chamando `fatura_emitida_por_mim`.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public' and p.policyname = 'fatura_itens_select'
+     and p.qual like '%fatura_emitida_por_mim%';
+  if v_n <> 1 then
+    raise exception '0071 B2: fatura_itens_select nao chama mais fatura_emitida_por_mim';
+  end if;
+
+  -- C1. As TRES policies de cadastro cobram o verbo do modulo dono.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and ( (p.policyname = 'contas_select'        and p.qual like '%ver_contas%')
+        or (p.policyname = 'fornecedores_select'  and p.qual like '%ver_contas%')
+        or (p.policyname = 'clientes_select'      and p.qual like '%ver_comercial%') );
+  if v_n <> 3 then
+    raise exception '0071 C1: esperava 3 policies de cadastro cobrando o verbo, achei %', v_n;
+  end if;
+
+  -- C2. As duas views existem e NAO sao security_invoker.
+  select count(*) into v_n from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'v'
+     and c.relname in ('contas_para_escolha','clientes_para_escolha')
+     and not exists (select 1 from unnest(coalesce(c.reloptions, '{}')) as o(opcao)
+                      where o.opcao ~* '^security_invoker=(true|on|yes|1)$');
+  if v_n <> 2 then
+    raise exception '0071 C2: esperava 2 views de escolha SEM security_invoker, achei %', v_n;
+  end if;
+
+  -- C3. O grant fino pegou: `authenticated` le, `anon` nao.
+  if has_table_privilege('anon', 'public.contas_para_escolha', 'select')
+     or has_table_privilege('anon', 'public.clientes_para_escolha', 'select') then
+    raise exception '0071 C3: as views de escolha ficaram legiveis por anon';
+  end if;
+  if not has_table_privilege('authenticated', 'public.contas_para_escolha', 'select')
+     or not has_table_privilege('authenticated', 'public.clientes_para_escolha', 'select') then
+    raise exception '0071 C3b: authenticated nao le as views de escolha';
+  end if;
+
+  -- C4. As COLUNAS das duas views sao EXATAMENTE as declaradas. A contagem e
+  -- das colunas que NAO estao na lista: qualquer uma a mais (saldo, limite,
+  -- documento, contato) aparece aqui, e uma a menos derruba o teste de colunas
+  -- do spec desta tarefa.
+  select count(*) into v_n from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'v' and a.attnum > 0
+     and not a.attisdropped
+     and ( (c.relname = 'contas_para_escolha'
+             and a.attname not in ('id','espaco_id','nome','tipo','arquivada'))
+        or (c.relname = 'clientes_para_escolha'
+             and a.attname not in ('id','espaco_id','nome','tem_documento')) );
+  if v_n <> 0 then
+    raise exception '0071 C4: % colunas nao declaradas vazaram nas views de escolha', v_n;
+  end if;
+end $$;
 ```
 
 ⚠️ **`faturar` e `atender_chamados` estão nas listas embora o gatilho de
@@ -2486,7 +2988,8 @@ abre nada hoje.
 - [ ] **Step 4: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0071-cadastros-views.spec.ts`
-Expected: `11 passed`.
+Expected: `12 passed`. **São 12 `test(` neste arquivo** (11 do desenho original
+mais o de `tem_documento`, que a auditoria de 22/09 acrescentou).
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0068-fornecedores.spec.ts tests/migration-0068-conciliacoes.spec.ts tests/comercial.spec.ts tests/rls-invariante.spec.ts`
 Expected: todos passam. ⚠️ **`rls-invariante.spec.ts` é o mais sensível:** ele
@@ -2542,9 +3045,15 @@ inserção da guarda. É a mesma doutrina de `0069_down.sql`
 | `posicao_de_caixa` | `(p_espaco uuid)` | `0068_contas_fase2.sql:1338-1400` |
 | `titulos_por_faixa` | `(p_espaco uuid, p_tipo public.tipo_transacao)` | `0068_contas_fase2.sql:1426-1494` |
 | `projecao_de_caixa` | `(p_espaco uuid, p_semanas integer)` | `0068_contas_fase2.sql:1584-1798` |
-| `previa_de_vencimentos` | `(p_politica uuid, p_inicio timestamptz)` | `0064_suporte.sql:1759` até o `$$;` que fecha |
-| `consumo_de_horas` | `(p_contrato uuid, p_referencia date)` | `0064_suporte.sql:2214` até o `$$;` que fecha |
-| `horas_a_faturar` | `(p_espaco uuid)` | `0064_suporte.sql:2637` até o `$$;` que fecha |
+| `previa_de_vencimentos` | `(p_politica uuid, p_inicio timestamptz)` | `0064_suporte.sql:1759-1794` |
+| `consumo_de_horas` | `(p_contrato uuid, p_referencia date)` | `0064_suporte.sql:2214-2286` |
+| `horas_a_faturar` | `(p_espaco uuid)` | `0064_suporte.sql:2637-2702` |
+
+**Os sete intervalos foram MEDIDOS em 22/09** (primeira linha = o
+`create or replace function`; última = a linha do delimitador que fecha, `$fn$;`
+nas quatro da `0068` e `end $$;` nas três da `0064`). O corpo de cada uma abre em
+`as $fn$` / `as $$` — `0068`: `:185`, `:1351`, `:1439`, `:1598`; `0064`: `:1765`,
+`:2220`, `:2643`.
 
 🔴 **`create or replace` exige a assinatura EXATA.** Assinatura errada cria
 **sobrecarga** — a regra velha continua viva e chamável, e nada reclama. A
@@ -2576,6 +3085,42 @@ mantém a RPC correta se essa implicação for afrouxada amanhã.
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, comoUsuario, erroDe } from './helpers/pglite-rls';
 import { espacoComTresAtores } from './helpers/hierarquia-fabricas';
+import type { TresAtores } from './helpers/hierarquia-fabricas';
+
+type Pg = import('@electric-sql/pglite').PGlite;
+
+/**
+ * A politica de SLA PADRAO do espaco -- ela ja existe. MEDIDO em 22/09: o
+ * gatilho `trg_semear_suporte_do_espaco` (0064:4672-4674) e
+ * `after insert on public.espacos`, e semeia o calendario de expediente, a
+ * politica padrao e as quatro metas dela. Como `espacoComTresAtores` insere
+ * direto em `public.espacos`, o cenario ja nasce com tudo isso -- nao ha o que
+ * semear, so o que achar.
+ */
+async function politicaPadraoDo(db: Pg, a: TresAtores): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `select id from public.politicas_sla where espaco_id = $1 and padrao`,
+    [a.espaco],
+  );
+  if (rows.length !== 1) throw new Error('o espaco nao nasceu com politica de SLA padrao');
+  return rows[0].id;
+}
+
+/**
+ * Um contrato qualquer do espaco. `consumo_de_horas` devolve
+ * `{"tem_pacote": false}` quando `horas_franquia_periodo` e nula (0064:2246-2248)
+ * -- e isso basta como ancora positiva: o que se prova aqui e que ela RESPONDE
+ * para quem tem `ver_suporte` e LEVANTA para quem nao tem, nao o calculo de
+ * horas (que `suporte.spec.ts` ja cobre).
+ */
+async function semearContrato(db: Pg, a: TresAtores): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.contratos (espaco_id, cliente_id, setor_id, criado_por, titulo, valor_periodo)
+     values ($1, $2, $3, $4, 'Contrato de teste', 1000) returning id`,
+    [a.espaco, a.cliente, a.setor, a.dono],
+  );
+  return rows[0].id;
+}
 
 test('12.5: posicao_de_caixa recusa com 42501 quem nao tem `ver_contas`', async () => {
   const db = await bancoComMigrationsReais();
@@ -2670,24 +3215,65 @@ test('12.1: saldo_efetivado_da_conta FILTRA -- devolve 0 sem `ver_contas`, e nao
   await db.close();
 });
 
-test('8.6/10.5: as tres RPCs de Suporte e Faturamento recusam sem o verbo', async () => {
+test('8.6/10.5: as TRES RPCs de Suporte e Faturamento recusam sem o verbo do modulo', async () => {
   const db = await bancoComMigrationsReais();
-  const a = await espacoComTresAtores(db, { nome: 'Acme rpc suporte', ver: 'ver_faturamento' });
+  const a = await espacoComTresAtores(db, { nome: 'Acme rpc suporte', ver: 'ver_suporte' });
+  const politica = await politicaPadraoDo(db, a);
+  const contrato = await semearContrato(db, a);
 
-  // ANCORA POSITIVA: com `ver_faturamento`, `horas_a_faturar` passa da guarda de
-  // vinculo e da guarda de verbo. Ela ainda exige `faturar` -- o cargo da
-  // fabrica nao o tem, entao o erro AQUI tambem e 42501, mas com a mensagem da
-  // alcada de faturar. E por isso a ancora positiva desta RPC e o DONO.
-  const okDono = await comoUsuario(db, a.dono, async () => {
+  // 🔴 QUEM SEPARA A GUARDA NOVA DA VELHA E A MENSAGEM, NAO O SQLSTATE. As tres
+  // RPCs ja levantavam `42501` por outros motivos (vinculo; e, na terceira, a
+  // alcada `faturar` de 0064:2660-2663), entao `code === '42501'` sozinho passa
+  // verde com a perna nova apagada. Por isso cada asserção negativa afere o
+  // codigo E o NOME DO VERBO na mensagem -- `ver_suporte` / `ver_faturamento`,
+  // que so a guarda do Step 5 escreve. As mensagens velhas ("voce nao participa
+  // desta empresa", "voce nao tem alcada para emitir faturas nesta empresa") nao
+  // citam verbo nenhum, entao nao ha como confundir.
+  //  O ator negativo e o cargo SIMPLES, sem o `ver_` do modulo e sem a alcada
+  // velha: cargo semeado torto (acao sem o `ver`) e gambiarra de teste -- o
+  // gatilho de coerencia da Task 7 existe justamente para esse cargo nao
+  // existir, e desliga-lo para semear provaria a RPC num estado que o produto
+  // nao alcanca.
+
+  // ── `previa_de_vencimentos` e `consumo_de_horas` ──────────────────────────
+  const okSuporte = await comoUsuario(db, a.comVer, async () => {
+    await db.query(`select public.previa_de_vencimentos($1, now())`, [politica]);
+    await db.query(`select public.consumo_de_horas($1, date '2026-02-01')`, [contrato]);
+    return true;
+  });
+  expect(okSuporte).toBe(true); // ANCORA POSITIVA: com `ver_suporte`, as duas respondem.
+
+  const e1 = await comoUsuario(db, a.semVer, () =>
+    erroDe(() => db.query(`select public.previa_de_vencimentos($1, now())`, [politica])),
+  );
+  const e2 = await comoUsuario(db, a.semVer, () =>
+    erroDe(() => db.query(`select public.consumo_de_horas($1, date '2026-02-01')`, [contrato])),
+  );
+  expect(e1.code).toBe('42501');
+  expect(e1.message).toContain('ver_suporte');
+  expect(e2.code).toBe('42501');
+  expect(e2.message).toContain('ver_suporte');
+
+  // ── `horas_a_faturar` ─────────────────────────────────────────────────────
+  // ANCORA POSITIVA: o DONO. Ele nao tem cargo nenhum, e passa pelas quatro
+  // guardas vigentes e pela nova: `espacos_onde_posso` curto-circuita para dono
+  // (0032:108-109) e `posso_no_setor` tem a perna `espacos_meus_como_dono`
+  // (0060:604-606). Nenhum cargo do cenario tem `ver_faturamento`, entao o dono
+  // e a unica ancora honesta aqui.
+  const okFat = await comoUsuario(db, a.dono, async () => {
     await db.query(`select public.horas_a_faturar($1)`, [a.espaco]);
     return true;
   });
-  expect(okDono).toBe(true);
+  expect(okFat).toBe(true);
 
-  const semVinculoNenhum = await comoUsuario(db, a.semVer, () =>
+  // E o cargo sem `ver_faturamento` leva 42501 DA GUARDA NOVA -- a mensagem
+  // nomeia o verbo. A ordem do Step 5 (guarda nova ANTES da alcada velha) e o
+  // que garante que seja esta a que levanta.
+  const e3 = await comoUsuario(db, a.semVer, () =>
     erroDe(() => db.query(`select public.horas_a_faturar($1)`, [a.espaco])),
   );
-  expect(semVinculoNenhum.code).toBe('42501');
+  expect(e3.code).toBe('42501');
+  expect(e3.message).toContain('ver_faturamento');
   await db.close();
 });
 
@@ -2768,9 +3354,9 @@ inteiro** aqui (são 41 linhas e ela é a exceção do bloco):
 --   posicao_de_caixa          <- 0068_contas_fase2.sql:1338-1400
 --   titulos_por_faixa         <- 0068_contas_fase2.sql:1426-1494
 --   projecao_de_caixa         <- 0068_contas_fase2.sql:1584-1798
---   previa_de_vencimentos     <- 0064_suporte.sql:1759 ate o $$; que fecha
---   consumo_de_horas          <- 0064_suporte.sql:2214 ate o $$; que fecha
---   horas_a_faturar           <- 0064_suporte.sql:2637 ate o $$; que fecha
+--   previa_de_vencimentos     <- 0064_suporte.sql:1759-1794
+--   consumo_de_horas          <- 0064_suporte.sql:2214-2286
+--   horas_a_faturar           <- 0064_suporte.sql:2637-2702
 --
 --  A ASSINATURA TEM DE SER EXATA. `create or replace` com assinatura diferente
 -- cria SOBRECARGA -- a regra velha continua viva e chamavel, e nada reclama.
@@ -2909,13 +3495,35 @@ ver_contas`. **Nada mais muda nas duas.**
 
 - [ ] **Step 5: Republicar as três RPCs de Suporte e Faturamento**
 
+🔴 **A CONSTANTE DA MENSAGEM VAI NO `declare`, NUNCA "logo depois da guarda".**
+`constant` é declaração, e o único lugar válido para ela é o bloco `declare` — o
+mesmo que o Step 4 já manda para as de caixa. Só o `if … raise` é que entra no
+corpo, depois da guarda vigente. As três funções já têm `declare` com constantes
+de mensagem (`c_sem_pol`/`c_sem_vinculo` em `previa_de_vencimentos`,
+`c_sem_sessao`/`c_sem_args`/`c_sem_contrato` em `consumo_de_horas`,
+`c_sem_sessao`/`c_sem_espaco`/`c_sem_vinculo`/`c_sem_alcada` em
+`horas_a_faturar`): a nova entra **na última linha de constantes**, antes das
+variáveis `v_`.
+
 `previa_de_vencimentos(p_politica uuid, p_inicio timestamptz)` deriva o espaço em
-`v_espaco` e já tem a guarda de vínculo (`c_sem_vinculo`, `42501`). Acrescente,
-**logo depois** dela:
+`v_espaco` e já tem a guarda de vínculo (`c_sem_vinculo`, `42501`).
+
+🔴 **A MENSAGEM NOMEIA O VERBO, e isso é asserção, não cosmético.** As três
+funções já tinham `42501` por outros motivos (vínculo, alçada `faturar`), e
+`SQLSTATE` sozinho não distingue a guarda NOVA da velha: um teste que afira só o
+código passa verde com a perna nova apagada. Por isso cada mensagem carrega o
+nome do verbo entre parênteses (`ver_suporte`, `ver_faturamento`), e é isso que o
+teste da Step 6 afere junto do código. **Texto em português para a pessoa, nome
+do verbo para a prova** — as duas coisas na mesma linha.
+
+No `declare`, junto das outras constantes:
 
 ```sql
-  c_sem_ver_sup constant text := U&'voc\00EA n\00E3o tem acesso ao Suporte nesta empresa';
+  c_sem_ver_sup constant text := U&'voc\00EA n\00E3o tem acesso ao Suporte nesta empresa (ver_suporte)';
 ```
+
+No corpo, **logo depois** da guarda de vínculo:
+
 ```sql
   if not coalesce(v_espaco in (select public.espacos_onde_posso('ver_suporte'::public.permissao_cargo)), false) then
     raise exception '%', c_sem_ver_sup using errcode = '42501';
@@ -2924,8 +3532,8 @@ ver_contas`. **Nada mais muda nas duas.**
 
 `consumo_de_horas(p_contrato uuid, p_referencia date)` deriva o espaço em
 `v_ct.espaco_id` e já tem a guarda "contrato de OUTRA empresa e contrato
-INEXISTENTE: a MESMA resposta" (`P0002`). Acrescente, **logo depois** dela, a
-mesma constante e:
+INEXISTENTE: a MESMA resposta" (`P0002`). A **mesma constante** entra no
+`declare` dela, e no corpo, logo depois daquela guarda:
 
 ```sql
   if not coalesce(v_ct.espaco_id in (select public.espacos_onde_posso('ver_suporte'::public.permissao_cargo)), false) then
@@ -2935,12 +3543,19 @@ mesma constante e:
 
 `horas_a_faturar(p_espaco uuid)` já tem a guarda de sessão (`28000`), a de
 parâmetro (`22023`), a de vínculo (`42501`) e a de alçada
-(`posso_no_setor(..., 'faturar')`, `42501`). A perna nova entra **entre a de
-vínculo e a de alçada**:
+(`posso_no_setor(..., 'faturar')`, `42501`).
+
+No `declare`, junto de `c_sem_alcada`:
 
 ```sql
-  c_sem_ver_fat constant text := U&'voc\00EA n\00E3o tem acesso ao Faturamento nesta empresa';
+  c_sem_ver_fat constant text := U&'voc\00EA n\00E3o tem acesso ao Faturamento nesta empresa (ver_faturamento)';
 ```
+
+No corpo, **entre a guarda de vínculo e a de alçada** — e a ordem importa: com a
+guarda nova ANTES da alçada velha, um `42501` de quem não tem `ver_faturamento`
+só pode ter vindo daqui, e a mensagem o prova (`c_sem_alcada`, a da alçada velha,
+não cita verbo nenhum — os dois textos são inconfundíveis):
+
 ```sql
   if not coalesce(p_espaco in (select public.espacos_onde_posso('ver_faturamento'::public.permissao_cargo)), false) then
     raise exception '%', c_sem_ver_fat using errcode = '42501';
@@ -2954,10 +3569,54 @@ linha de marcador, acrescente uma como **primeira linha depois do `begin`**:
   -- 0071 -- <o que a funcao faz>, atras de <verbo>
 ```
 
+🔴 **E SUBSTITUA o `do $$ … end $$;` parcial que a Task 5 deixou** por este —
+mesmas asserções de A, B e C (copiadas letra por letra do parcial da Task 5) mais
+as de D. É o **último** parcial: a Task 7 o substitui pelo BLOCO G completo.
+
+```sql
+-- === BLOCO G (PARCIAL -- Task 6) ===========================================
+--  Afere so o que existe ATE AQUI (BLOCOS A, B, C e D). O BLOCO G completo da
+-- Task 7 substitui este.
+do $$
+declare
+  v_n integer;
+begin
+  -- (A1 a A4, B1, B2, C1 a C4: as MESMAS instrucoes do parcial da Task 5, sem
+  --  uma virgula de diferenca -- copie o bloco inteiro e acrescente D1 e D2.)
+
+  -- D1. As SETE funcoes tem o marcador `-- 0071 `, uma de cada nome. Duas com o
+  -- mesmo nome = assinatura errada no `create or replace` = SOBRECARGA, com a
+  -- regra velha viva e chamavel.
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('saldo_efetivado_da_conta','posicao_de_caixa','titulos_por_faixa',
+                       'projecao_de_caixa','previa_de_vencimentos','consumo_de_horas',
+                       'horas_a_faturar')
+     and p.prosrc like '%-- 0071 %';
+  if v_n <> 7 then
+    raise exception '0071 D1: esperava 7 funcoes com o marcador -- 0071 , achei %', v_n;
+  end if;
+
+  -- D2. A checagem do verbo esta em CODIGO, nao em comentario. O recorte e
+  -- linha a linha jogando fora o que comeca com `--` (Global Constraint: busca
+  -- textual em prosrc MEDE COMENTARIO junto do codigo).
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('saldo_efetivado_da_conta','posicao_de_caixa','titulos_por_faixa',
+                       'projecao_de_caixa','previa_de_vencimentos','consumo_de_horas',
+                       'horas_a_faturar')
+     and exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+                  where linha ~ 'espacos_onde_posso' and linha !~ '^\s*--');
+  if v_n <> 7 then
+    raise exception '0071 D2: so % das 7 RPCs consultam espacos_onde_posso em codigo', v_n;
+  end if;
+end $$;
+```
+
 - [ ] **Step 6: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0071-rpcs.spec.ts`
-Expected: `7 passed`.
+Expected: `7 passed`. **São 7 `test(` neste arquivo.**
 
 Run: `cd app && npx playwright test --project=unit tests/migration-0068-agregacoes.spec.ts tests/migration-0068-rpc-conciliacao.spec.ts tests/migration-0068-titulos-em-aberto.spec.ts tests/suporte.spec.ts tests/faturamento.spec.ts`
 Expected: todos passam. **Esta é a rede de regressão das sete republicações.**
@@ -3021,7 +3680,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PGlite } from '@electric-sql/pglite';
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, erroDe, pastaDasMigrations } from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario, erroDe, pastaDasMigrations } from './helpers/pglite-rls';
 import { cargoCom, espacoComTresAtores } from './helpers/hierarquia-fabricas';
 
 const OITO = [
@@ -3104,23 +3763,33 @@ test('3.1: o gatilho tambem pega o UPDATE que tira o `ver` e deixa a acao', asyn
   await db.close();
 });
 
-test('3.1: `gerir_categorias` NAO exige `gerir_pessoas` -- categorias sao base', async () => {
+test('3.1: NENHUMA acao de Equipe exige `gerir_pessoas` -- nem categorias nem cargos', async () => {
   const db = await bancoComMigrationsReais();
-  const a = await espacoComTresAtores(db, { nome: 'Acme categorias', ver: 'ver_contas' });
+  const a = await espacoComTresAtores(db, { nome: 'Acme categorias', ver: 'ver_faturamento' });
 
-  // ANCORA POSITIVA: o gatilho esta vivo -- ele recusa o caso vizinho.
+  // ANCORA POSITIVA: o gatilho esta VIVO -- ele recusa o caso de outro modulo.
+  // Sem esta ancora, os dois `expect` de baixo passariam com o gatilho apagado.
   const erro = await erroDe(() =>
     cargoCom(db, a.espaco, {
-      nome: 'Chefe torto', escopo: 'tudo', verbos: ['lancar', 'gerir_cargos'],
+      nome: 'Faturista torto 2', escopo: 'tudo', verbos: ['lancar', 'creditar_fatura'],
     }),
   );
   expect(erro.code).toBe('22023');
+  expect(erro.message).toContain('Faturamento');
 
-  // E mesmo assim `gerir_categorias` sozinho passa.
-  const ok = await cargoCom(db, a.espaco, {
+  // E as DUAS acoes de Equipe passam sozinhas: o modulo `equipe` NAO esta na
+  // tabela do gatilho. `gerir_categorias` porque categorias sao base; e
+  // `gerir_cargos` porque a concessao em massa do BLOCO E nao da
+  // `gerir_pessoas` -- exigi-lo deixaria todo cargo legado com `gerir_cargos`
+  // impossivel de salvar. Decisao do dono, registrada como divida na Task 13.
+  const soCategorias = await cargoCom(db, a.espaco, {
     nome: 'Categorizador', escopo: 'setor', verbos: ['lancar', 'gerir_categorias'],
   });
-  expect(ok).toBeTruthy();
+  expect(soCategorias).toBeTruthy();
+  const soCargos = await cargoCom(db, a.espaco, {
+    nome: 'Chefe sem Equipe', escopo: 'setor', verbos: ['lancar', 'gerir_cargos'],
+  });
+  expect(soCargos).toBeTruthy();
   await db.close();
 });
 
@@ -3150,25 +3819,46 @@ test('7.4: o dono ve tudo sem nenhum verbo marcado', async () => {
   );
   // ANCORA POSITIVA: o dono realmente nao tem cargo nenhum.
   expect(rows[0].n).toBe(1);
-  // E mesmo assim `espacos_onde_posso` o inclui em todos os oito.
-  for (const verbo of OITO) {
-    const { rows: r } = await db.query<{ tem: boolean }>(
-      `select exists (select 1 from public.espacos_onde_posso($1::public.permissao_cargo) e
-                       where e = $2) as tem`,
-      [verbo, a.espaco],
-    );
-    // Sem sessao o `auth.uid()` e NULL -- por isso a checagem roda sob o dono.
-    expect(typeof r[0].tem).toBe('boolean');
-  }
+
+  // 🔴 A CONSULTA RODA DENTRO DE `comoUsuario(db, a.dono, ...)`, e isso nao e
+  // detalhe: `espacos_onde_posso` resolve por `auth.uid()`, e fora de uma sessao
+  // o `auth.uid()` e NULL -- a funcao devolveria conjunto vazio para todo mundo.
+  // Um `expect(typeof tem).toBe('boolean')` passaria com `false` nos oito e nao
+  // aferiria NADA (o molde do verde falso: apague a perna do dono em 0032:95-110
+  // e o teste continua verde).
+  const vereditos = await comoUsuario(db, a.dono, async () => {
+    const saida: boolean[] = [];
+    for (const verbo of OITO) {
+      const { rows: r } = await db.query<{ tem: boolean }>(
+        `select exists (select 1 from public.espacos_onde_posso($1::public.permissao_cargo) e
+                         where e = $2) as tem`,
+        [verbo, a.espaco],
+      );
+      saida.push(r[0].tem);
+    }
+    return saida;
+  });
+  // E `espacos_onde_posso` o inclui nos OITO, sem ele ter verbo nenhum.
+  expect(vereditos).toHaveLength(8);
+  vereditos.forEach((tem, i) => {
+    expect(tem, `o dono nao passou em ${OITO[i]}`).toBe(true);
+  });
   await db.close();
 });
 
 // ── A IDA E VOLTA DO `0071_down` ────────────────────────────────────────────
 //
 // 🔴 O QUE SE PROVA AQUI E O CATALOGO, nao o dado: sobe (todas as migrations,
-// 0071 inclusive), DESCE (a 0071_down) e confere que o banco ficou como a 0069
-// o deixa; depois SOBE DE NOVO e confere que voltou ao estado da primeira
-// subida, hash a hash.
+// 0071 inclusive), DESCE (a 0071_down) e confere que o banco ficou EXATAMENTE
+// como a 0070 o deixa; depois SOBE DE NOVO e confere que voltou ao estado da
+// primeira subida, hash a hash.
+//
+// 🔴 A FOTO DE REFERENCIA E UM SEGUNDO BANCO, PARADO NA 0070. Aferir so
+// "a policy ficou diferente da 0071" nao prova restauracao nenhuma: uma policy
+// escrita errada no `0071_down` tambem seria diferente, e o teste passaria
+// verde com o banco em terceiro estado. `bancoComMigrationsReais(ate)` ja aceita
+// a epoca (`helpers/pglite-rls.ts:84-113`, o parametro `ate` corta a lista no
+// numero dado, INCLUSIVE) -- NENHUMA mudanca no helper e necessaria.
 
 const POLICIES = [
   'pedidos_select', 'contratos_select', 'contrato_aditivos_select',
@@ -3184,8 +3874,13 @@ const FUNCOES = [
 ];
 
 async function fotoDoCatalogo(db: PGlite) {
+  //  `qual` E `with_check` juntos: uma policy de SELECT so tem `qual`, mas
+  // fotografar os dois e o que impede um `with_check` de aparecer (ou sumir) sem
+  // ninguem notar. Os dois entram no MESMO md5, entao a diferenca de qualquer um
+  // muda o hash.
   const { rows: policies } = await db.query<{ policyname: string; hash: string }>(
-    `select p.policyname, md5(coalesce(p.qual, '')) as hash
+    `select p.policyname,
+            md5(coalesce(p.qual, '') || '|' || coalesce(p.with_check, '')) as hash
        from pg_policies p
       where p.schemaname = 'public' and p.policyname = any ($1::text[])
       order by p.policyname`,
@@ -3220,6 +3915,17 @@ async function fotoDoCatalogo(db: PGlite) {
        from public.cargos`,
     [OITO],
   );
+  //  OS ARRAYS DE `cargos`, cargo a cargo. A chave e `nome`, nunca o `id`: os
+  // ids sao uuid aleatorio e nunca bateriam entre dois bancos. Os verbos vao
+  // ORDENADOS porque `permissoes || array[...]` anexa no fim e a ordem nao e
+  // contrato -- o conjunto e.
+  const { rows: verbos } = await db.query<{ linha: string }>(
+    `select c.nome || ':' || array_to_string(array(
+              select v from unnest(c.permissoes) as v order by v
+            ), ',') as linha
+       from public.cargos c
+      order by 1`,
+  );
   return {
     policies: policies.map((r) => `${r.policyname}:${r.hash}`),
     funcoes: funcoes.map((r) => `${r.proname}:${r.hash}`),
@@ -3227,41 +3933,59 @@ async function fotoDoCatalogo(db: PGlite) {
     gatilhos: gatilho[0].n,
     coluna: coluna[0].n,
     cargosComVer: cargos[0].comVer,
+    cargosVerbos: verbos.map((r) => r.linha),
   };
 }
 
-test('0071_down: sobe, desce e o catalogo volta ao estado da 0069', async () => {
+test('0071_down: sobe, desce e o catalogo volta IGUAL ao estado da 0070', async () => {
+  // A FOTO DE REFERENCIA: um banco parado na 0070, que e o estado exato que o
+  // rollback promete devolver.
+  const antes0070 = await bancoComMigrationsReais(70);
+  const foto0070 = await fotoDoCatalogo(antes0070);
+  await antes0070.close();
+
   const db = await bancoComMigrationsReais();
 
   const comA0071 = await fotoDoCatalogo(db);
-  // ANCORA POSITIVA: o estado de partida e MESMO o da 0071.
+  // ANCORA POSITIVA: o estado de partida e MESMO o da 0071, e ele DIFERE da
+  // foto da 0070 -- se as duas fossem iguais, a migration nao teria feito nada
+  // e o resto deste teste passaria por vacuidade.
   expect(comA0071.policies).toHaveLength(POLICIES.length);
   expect(comA0071.funcoes).toHaveLength(FUNCOES.length);
   expect(comA0071.views).toBe(2);
   expect(comA0071.gatilhos).toBe(1);
   expect(comA0071.coluna).toBe(1);
   expect(comA0071.cargosComVer).toBeGreaterThan(0);
+  expect(comA0071.policies).not.toEqual(foto0070.policies);
+  expect(comA0071.funcoes).not.toEqual(foto0070.funcoes);
+  expect(foto0070.views).toBe(0);
+  expect(foto0070.gatilhos).toBe(0);
+  expect(foto0070.coluna).toBe(0);
+  expect(foto0070.cargosComVer).toBe(0);
 
   // ── A DESCIDA ────────────────────────────────────────────────────────────
   await db.exec(lerDown());
   const depois = await fotoDoCatalogo(db);
 
+  // 🔴 IGUALDADE, e nao "ficou diferente da 0071". Os hashes de `qual`/`with_check`
+  // das catorze policies e o `md5(prosrc)` das sete funcoes tem de bater LETRA
+  // POR LETRA com o banco parado na 0070. Uma policy restaurada com o texto
+  // errado tambem ficaria "diferente da 0071", e a assercao fraca a deixaria
+  // passar -- com o banco num TERCEIRO estado que ninguem escreveu.
+  expect(depois.policies).toEqual(foto0070.policies);
+  expect(depois.funcoes).toEqual(foto0070.funcoes);
   // As duas views sumiram, o gatilho sumiu e a coluna sumiu.
   expect(depois.views).toBe(0);
   expect(depois.gatilhos).toBe(0);
   expect(depois.coluna).toBe(0);
   // E NENHUM cargo carrega mais um `ver_` -- os arrays foram limpos.
   expect(depois.cargosComVer).toBe(0);
+  // Os arrays de `cargos` voltaram aos MESMOS conjuntos da 0070, cargo a cargo.
+  expect(depois.cargosVerbos).toEqual(foto0070.cargosVerbos);
 
-  // As catorze policies MUDARAM -- e a prova de que a restauracao pegou. Sem
-  // isto, um `create policy` que nao rodasse passaria despercebido.
-  for (const nome of POLICIES) {
-    const antes = comA0071.policies.find((p) => p.startsWith(`${nome}:`));
-    const agora = depois.policies.find((p) => p.startsWith(`${nome}:`));
-    expect(agora, nome).toBeTruthy();
-    expect(agora, nome).not.toBe(antes);
-  }
-  // E as sete funcoes tambem, com o marcador `-- 0071 ` fora e o antigo de volta.
+  // E o marcador `-- 0071 ` saiu das sete, com o antigo de volta -- redundante
+  // com a igualdade de `md5(prosrc)` acima, e deliberadamente: e esta assercao
+  // que NOMEIA o defeito quando a de igualdade falha.
   const { rows: marcadores } = await db.query<{ proname: string; m71: boolean; antigo: boolean }>(
     `select p.proname,
             p.prosrc like '%-- 0071 %' as m71,
@@ -3286,6 +4010,7 @@ test('0071_down: sobe, desce e o catalogo volta ao estado da 0069', async () => 
   expect(denovo.gatilhos).toBe(1);
   expect(denovo.coluna).toBe(1);
   expect(denovo.cargosComVer).toBe(comA0071.cargosComVer);
+  expect(denovo.cargosVerbos).toEqual(comA0071.cargosVerbos);
   await db.close();
 });
 ```
@@ -3361,9 +4086,21 @@ update public.cargos
 --  FONTE DA VERDADE DA LISTA: o mesmo mapa de `MODULOS` no cliente. Modulo cujo
 -- `ver` e null (Lancamentos) nao entra -- nao ha o que exigir.
 --
--- 🔴 `gerir_categorias` NAO ENTRA NA LISTA DE `Equipe`, e a omissao e
--- deliberada: categorias sao BASE (spec 4.2). Quem cria categoria do setor nao
--- precisa ver a aba Equipe. No cliente a mesma excecao mora em `ACOES_SEM_VER`.
+-- 🔴 O MODULO `Equipe` NAO ENTRA NA LISTA, E A OMISSAO E DELIBERADA -- as DUAS
+-- acoes dele ficam de fora, pelas duas razoes abaixo. No cliente a mesma
+-- excecao mora em `ACOES_SEM_VER` (`['gerir_categorias', 'gerir_cargos']`).
+--
+--  `gerir_categorias`: categorias sao BASE (spec 4.2). Quem cria categoria do
+-- setor nao precisa ver a aba Equipe.
+--
+--  `gerir_cargos`: a CONCESSAO EM MASSA do BLOCO E da os OITO `ver_<modulo>`, e
+-- `gerir_pessoas` NAO e um deles. Se o gatilho exigisse
+-- `gerir_cargos => gerir_pessoas`, um cargo legado com `gerir_cargos` e sem
+-- `gerir_pessoas` sobreviveria a migration (E roda antes de F) e ficaria
+-- IMPOSSIVEL DE SALVAR na tela dali em diante (22023) -- e `fecharCoerencia`
+-- o "consertaria" concedendo `gerir_pessoas` sozinha, alargando alcada sem
+-- decisao do dono. A implicacao fica para o dono decidir; divida registrada no
+-- fecho da fase (Task 13).
 --
 --  `coalesce(new.permissoes, '{}')`: array nulo nao pode virar fail-open --
 -- `null && array[...]` e NULL, e `if NULL then raise` nao entra no ramo. Aqui o
@@ -3374,11 +4111,13 @@ language plpgsql
 set search_path = ''
 as $fn$
 declare
-  -- 0071 -- acao sem o verbo de leitura do modulo e cargo invalido
   c_msg  constant text := U&'este cargo tem uma a\00E7\00E3o de um m\00F3dulo sem o verbo de ver esse m\00F3dulo: ';
   v_perm public.permissao_cargo[] := coalesce(new.permissoes, '{}'::public.permissao_cargo[]);
   v_m    record;
 begin
+  -- 0071 -- acao sem o verbo de leitura do modulo e cargo invalido
+  --  O MARCADOR VAI AQUI, DEPOIS DO `begin`, e nao no `declare`: e a regra do
+  -- cabecalho desta migration, e e onde G5 e o teste de sobrecarga o procuram.
   for v_m in
     select * from (values
       ('Contas',          'ver_contas'::public.permissao_cargo,
@@ -3392,10 +4131,10 @@ begin
       ('Faturamento',     'ver_faturamento'::public.permissao_cargo,
          array['faturar','creditar_fatura']::public.permissao_cargo[]),
       ('Suporte',         'ver_suporte'::public.permissao_cargo,
-         array['atender_chamados','gerir_suporte']::public.permissao_cargo[]),
-      -- `gerir_categorias` fica de fora de proposito: categorias sao BASE.
-      ('Equipe',          'gerir_pessoas'::public.permissao_cargo,
-         array['gerir_cargos']::public.permissao_cargo[])
+         array['atender_chamados','gerir_suporte']::public.permissao_cargo[])
+      -- 🔴 NAO HA LINHA DE `Equipe` AQUI, e a omissao esta explicada no
+      -- cabecalho deste bloco: `gerir_categorias` e `gerir_cargos` NAO implicam
+      -- `gerir_pessoas`. Sao SEIS modulos nesta tabela, nao sete.
     ) as m(modulo, ver, acoes)
   loop
     if v_perm && v_m.acoes and not (v_perm @> array[v_m.ver]) then
@@ -3408,7 +4147,7 @@ end
 $fn$;
 
 comment on function public.tg_cargos_coerencia_de_modulo() is
-  U&'Recusa (22023) um cargo que tenha uma a\00E7\00E3o de um m\00F3dulo sem o verbo de leitura daquele m\00F3dulo. Espelho da regra que `fecharCoerencia` (app/src/lib/permissoes.ts) aplica na tela. `gerir_categorias` esta fora de prop\00F3sito: categorias s\00E3o base.';
+  U&'Recusa (22023) um cargo que tenha uma a\00E7\00E3o de um m\00F3dulo sem o verbo de leitura daquele m\00F3dulo. Espelho da regra que `fecharCoerencia` (app/src/lib/permissoes.ts) aplica na tela. O m\00F3dulo Equipe est\00E1 fora de prop\00F3sito: `gerir_categorias` porque categorias s\00E3o base, e `gerir_cargos` porque a concess\00E3o em massa desta migration n\00E3o d\00E1 `gerir_pessoas` -- exigi-lo travaria todo cargo legado.';
 
 drop trigger if exists trg_cargos_coerencia_de_modulo on public.cargos;
 create trigger trg_cargos_coerencia_de_modulo
@@ -3416,11 +4155,20 @@ create trigger trg_cargos_coerencia_de_modulo
   for each row execute function public.tg_cargos_coerencia_de_modulo();
 ```
 
-- [ ] **Step 5: Acrescentar o `BLOCO G` (asserções) — o último executável**
+- [ ] **Step 5: SUBSTITUIR o parcial da Task 6 pelo `BLOCO G` completo — o último executável**
+
+🔴 **Apague o `do $$ … end $$;` marcado `-- === BLOCO G (PARCIAL -- Task 6) ===`
+e ponha este no lugar, logo antes do `commit;`.** As Tasks 3–6 deixaram cada uma
+um bloco parcial que aferia só o que existia naquela passada
+(`docs/HARNESS.md:175-191`); esta é a última passada, e aqui o bloco pode ser o
+completo. Ele cobre tudo o que os parciais cobriam, mais E, F e o backfill.
 
 ```sql
 -- === BLOCO G -- AS ASSERCOES. SEMPRE O ULTIMO EXECUTAVEL ===================
 --  Elas ABORTAM a transacao: nenhuma rede do modelo cai em silencio.
+--
+--  ATE AQUI a migration teve um bloco PARCIAL por passada (Tasks 3, 4, 5 e 6),
+-- cada um aferindo so os objetos que ja existiam. Este substitui o ultimo.
 do $$
 declare
   v_n integer;
@@ -3462,11 +4210,16 @@ begin
   end loop;
 
   -- G3b. As TRES filhas de contrato delegam ao pai.
+  --  REGEX, E NAO `like` COM O PREFIXO DE SCHEMA: `pg_get_expr` descompila o
+  -- predicado SEM o prefixo de schema quando `public` esta no `search_path`,
+  -- entao o `like` com prefixo acha ZERO, o `raise` dispara e a 0071 INTEIRA
+  -- rola de volta. `\M` e a fronteira de fim de palavra: casa `contratos` e
+  -- `public.contratos`, e nao casa `contratos_lixo`.
   select count(*) into v_n from pg_policies p
    where p.schemaname = 'public'
      and p.policyname in ('contrato_aditivos_select','contrato_cobrancas_select',
                           'contrato_assinaturas_select')
-     and p.qual like '%public.contratos%';
+     and p.qual ~* '(public\.)?contratos\M';
   if v_n <> 3 then
     raise exception '0071 G3b: esperava 3 filhas de contrato delegando, achei %', v_n;
   end if;
@@ -3488,6 +4241,21 @@ begin
   if not has_table_privilege('authenticated', 'public.contas_para_escolha', 'select')
      or not has_table_privilege('authenticated', 'public.clientes_para_escolha', 'select') then
     raise exception '0071 G4c: authenticated nao le as views de escolha';
+  end if;
+  --  G4d. As COLUNAS das duas views sao EXATAMENTE as declaradas. A contagem e
+  -- das que NAO estao na lista: saldo, limite, ciclo do cartao, documento,
+  -- contato ou endereco que entrassem de carona apareceriam aqui.
+  select count(*) into v_n from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'v' and a.attnum > 0
+     and not a.attisdropped
+     and ( (c.relname = 'contas_para_escolha'
+             and a.attname not in ('id','espaco_id','nome','tipo','arquivada'))
+        or (c.relname = 'clientes_para_escolha'
+             and a.attname not in ('id','espaco_id','nome','tem_documento')) );
+  if v_n <> 0 then
+    raise exception '0071 G4d: % colunas nao declaradas vazaram nas views de escolha', v_n;
   end if;
 
   -- G5. As SETE funcoes com o marcador `-- 0071 `, uma de cada (sem sobrecarga).
@@ -3527,13 +4295,16 @@ e não referencia outro arquivo** — a mesma doutrina de `0064_down`/`0069_down
 **Procedência:** `contas_select` ← `0024:267-268`; `clientes_select` ←
 `0052:219-221`; `oportunidades_select` ← `0052:243-245`; `pedidos_select` ←
 `0054:906-908`; `contratos_select` ← `0057:1188-1190`;
-`contrato_assinaturas_select` ← `0057:1259-1261`; `contrato_aditivos_select` /
-`contrato_cobrancas_select` ← `0058:854-861`; `faturas_select` ←
+`contrato_assinaturas_select` ← `0057:1258-1261`; `contrato_aditivos_select` ←
+`0058:853-856`; `contrato_cobrancas_select` ← `0058:858-861`; `faturas_select` ←
 `0060:2023-2040`; `fatura_itens_select` ← `0060:2054-2064`; `chamados_select` ←
 `0064:4808-4816`; `orcamentos_select` ← `0037:207-216`; `metas_select` ←
-`0038:150-159`; `fornecedores_select` ← `0068:1176-1178`. As sete funções voltam
-por **cópia literal** de `0068`/`0064`, pelos mesmos intervalos da tabela de
-procedência da Task 6.
+`0038:150-159`; `fornecedores_select` ← `0068:1176-1178`.
+
+⚠️ **As três citações das filhas de contrato são as MESMAS da Task 3**
+(`0057:1258-1261`, `0058:853-856`, `0058:858-861`) — medidas em 22/09, contando o
+`drop policy if exists` junto do `create policy`, que é o par que o rollback
+reescreve.
 
 ```sql
 -- supabase/migrations/rollback/0071_down.sql
@@ -3605,7 +4376,7 @@ create policy contratos_select on public.contratos
   for select to authenticated
   using (espaco_id in (select public.espacos_meus()));
 
--- <- 0058:854-857
+-- <- 0058:853-856
 drop policy if exists contrato_aditivos_select on public.contrato_aditivos;
 create policy contrato_aditivos_select on public.contrato_aditivos
   for select to authenticated
@@ -3617,7 +4388,7 @@ create policy contrato_cobrancas_select on public.contrato_cobrancas
   for select to authenticated
   using (espaco_id in (select public.espacos_meus()));
 
--- <- 0057:1259-1261
+-- <- 0057:1258-1261
 drop policy if exists contrato_assinaturas_select on public.contrato_assinaturas;
 create policy contrato_assinaturas_select on public.contrato_assinaturas
   for select to authenticated
@@ -3721,18 +4492,27 @@ create policy clientes_select on public.clientes
 
 -- === DOWN-5 -- AS SETE FUNCOES VOLTAM AO CORPO ANTERIOR ====================
 --  COPIA LITERAL, com o marcador de procedencia ORIGINAL (`-- 0068 ` /
--- `-- 0064 `) de volta. Procedencia identica a tabela da Task 6 do plano:
---   saldo_efetivado_da_conta  <- 0068_contas_fase2.sql:179-219
---   posicao_de_caixa          <- 0068_contas_fase2.sql:1338-1400
---   titulos_por_faixa         <- 0068_contas_fase2.sql:1426-1494
---   projecao_de_caixa         <- 0068_contas_fase2.sql:1584-1798
---   previa_de_vencimentos     <- 0064_suporte.sql:1759 ate o $$; que fecha
---   consumo_de_horas          <- 0064_suporte.sql:2214 ate o $$; que fecha
---   horas_a_faturar           <- 0064_suporte.sql:2637 ate o $$; que fecha
+-- `-- 0064 `) de volta. As SETE ficam AQUI, por extenso: um `0071_down.sql` que
+-- so as descrevesse NAO RODARIA, e o Step 1 deste spec o executa com
+-- `db.exec(lerDown())`.
 --
---  Cole aqui os SETE `create or replace function` com o corpo exato daqueles
--- intervalos -- sem a guarda do verbo, sem a constante de mensagem, e com a
--- linha do marcador original.
+--  Cada uma e o intervalo abaixo copiado SEM UMA VIRGULA DE DIFERENCA, da linha
+-- do `create or replace function` ate a linha do delimitador que fecha.
+--
+--   public.saldo_efetivado_da_conta(p_conta uuid, p_ate date)
+--     <- 0068_contas_fase2.sql:179-219   (fecha em `$fn$;`)
+--   public.posicao_de_caixa(p_espaco uuid)
+--     <- 0068_contas_fase2.sql:1338-1400 (fecha em `$fn$;`)
+--   public.titulos_por_faixa(p_espaco uuid, p_tipo public.tipo_transacao)
+--     <- 0068_contas_fase2.sql:1426-1494 (fecha em `$fn$;`)
+--   public.projecao_de_caixa(p_espaco uuid, p_semanas integer)
+--     <- 0068_contas_fase2.sql:1584-1798 (fecha em `$fn$;`)
+--   public.previa_de_vencimentos(p_politica uuid, p_inicio timestamptz)
+--     <- 0064_suporte.sql:1759-1794      (fecha em `end $$;`)
+--   public.consumo_de_horas(p_contrato uuid, p_referencia date)
+--     <- 0064_suporte.sql:2214-2286      (fecha em `end $$;`)
+--   public.horas_a_faturar(p_espaco uuid)
+--     <- 0064_suporte.sql:2637-2702      (fecha em `end $$;`)
 
 -- === DOWN-6 -- A COLUNA `criado_por` DE `oportunidades` ====================
 --  POR ULTIMO entre os objetos: `oportunidades_select` da DOWN-4 ja nao a
@@ -3741,6 +4521,53 @@ alter table public.oportunidades drop column if exists criado_por;
 
 commit;
 ```
+
+🔴 **INSTRUÇÃO EXATA DO DOWN-5, e ela é um PASSO, não uma reticência.** Abra os
+dois arquivos de origem e transcreva, uma de cada vez, no lugar marcado
+`=== DOWN-5 ===` do `0071_down.sql`:
+
+1. **Copie o corpo vivo de `supabase/migrations/0068_contas_fase2.sql:179` até
+   `:219`**, com esta assinatura exata:
+   `create or replace function public.saldo_efetivado_da_conta(p_conta uuid, p_ate date) returns numeric language sql stable security definer set search_path = ''`
+   — corpo abre em `as $fn$` (`:185`) e fecha em `$fn$;` (`:219`). Marcador de
+   volta: `-- 0068 -- saldo efetivado de uma conta ate uma data`.
+2. **Copie de `0068_contas_fase2.sql:1338` até `:1400`**, assinatura
+   `create or replace function public.posicao_de_caixa(p_espaco uuid) returns table (conta_id uuid, nome text, tipo public.tipo_conta, saldo_efetivado numeric, saldo_projetado numeric, entra_no_total boolean) language plpgsql stable security definer set search_path = ''`
+   — abre em `as $fn$` (`:1351`), fecha em `$fn$;` (`:1400`).
+3. **Copie de `0068_contas_fase2.sql:1426` até `:1494`**, assinatura
+   `create or replace function public.titulos_por_faixa(p_espaco uuid, p_tipo public.tipo_transacao) returns table (faixa text, quantidade integer, total numeric) language plpgsql stable security definer set search_path = ''`
+   — abre em `as $fn$` (`:1439`), fecha em `$fn$;` (`:1494`).
+4. **Copie de `0068_contas_fase2.sql:1584` até `:1798`**, assinatura
+   `create or replace function public.projecao_de_caixa(p_espaco uuid, p_semanas integer) returns table (semana_inicio date, entradas numeric, saidas numeric, saldo_acumulado numeric) language plpgsql stable security definer set search_path = ''`
+   — abre em `as $fn$` (`:1598`), fecha em `$fn$;` (`:1798`). **É a maior das
+   sete: 215 linhas.**
+5. **Copie de `supabase/migrations/0064_suporte.sql:1759` até `:1794`**,
+   assinatura
+   `create or replace function public.previa_de_vencimentos(p_politica uuid, p_inicio timestamptz) returns jsonb language plpgsql stable security definer set search_path = ''`
+   — abre em `as $$` (`:1765`), fecha em `end $$;` (`:1794`).
+6. **Copie de `0064_suporte.sql:2214` até `:2286`**, assinatura
+   `create or replace function public.consumo_de_horas(p_contrato uuid, p_referencia date) returns jsonb language plpgsql stable security definer set search_path = ''`
+   — abre em `as $$` (`:2220`), fecha em `end $$;` (`:2286`).
+7. **Copie de `0064_suporte.sql:2637` até `:2702`**, assinatura
+   `create or replace function public.horas_a_faturar(p_espaco uuid) returns jsonb language plpgsql stable security definer set search_path = ''`
+   — abre em `as $$` (`:2643`), fecha em `end $$;` (`:2702`).
+
+🔴 **O que NÃO vai junto:** a guarda `if not coalesce(... espacos_onde_posso ...)`,
+a constante `c_sem_ver` / `c_sem_ver_sup` / `c_sem_ver_fat`, e as pernas de
+`ver_contas` que a Task 6 acrescentou às três subconsultas de
+`saldo_efetivado_da_conta`. O texto copiado é o **de origem**, que não tem nada
+disso. A assinatura, sim, tem de ser idêntica à da subida — senão o
+`create or replace` cria **sobrecarga** e a versão com a guarda continua viva.
+
+- [ ] **Step 6b: Provar que o `0071_down.sql` roda SOZINHO, antes de seguir**
+
+O teste do rollback executa `db.exec(lerDown())` — o arquivo **inteiro**, de uma
+vez. Rode só ele agora, para que uma falha aponte o arquivo em vez de aparecer
+misturada no resto da suíte:
+
+Run: `cd app && npx playwright test --project=unit tests/migration-0071-coerencia.spec.ts -g "0071_down"`
+Expected: `1 passed`. **Se aparecer erro de sintaxe SQL, é o DOWN-5 incompleto**
+— o teste executa `db.exec(lerDown())` literalmente.
 
 - [ ] **Step 7: Esvaziar `MOTOR_PENDENTE` — os oito ganharam motor**
 
@@ -3756,25 +4583,35 @@ const MOTOR_PENDENTE: Record<string, string> = {
   // RPCs e no gatilho de coerencia. Foi o teste logo abaixo ("a excecao
   // declarada continua sendo verdade") que exigiu a remocao -- e para isso que
   // ele existe.
+  //
+  // `ver_dre_analises` SAIU JUNTO, e o caso dele e o unico que nao e obvio: ele
+  // nao tem tabela propria (nao ha `dre` nem `analises`) e nao entra em policy
+  // nem no gatilho. O ponto de aplicacao dele na 0071 e OUTRO, e e codigo
+  // executavel: a CONCESSAO EM MASSA do BLOCO E
+  // (`permissoes || array['ver_dre_analises']`) e a assercao G2 do BLOCO G.
+  // O varredor o encontra ali -- por isso ele NAO pode entrar em
+  // INERTE_POR_DECISAO nem voltar para esta lista: o teste "todo verbo tem
+  // ponto de aplicacao" ja passa, e o teste "a excecao declarada continua sendo
+  // verdade" REPROVARIA a declaracao.
+  //
+  // 🔴 O MOTOR DE VERDADE DELE E NAVEGACAO, NO CLIENTE: a aba (itensParaNav), a
+  // rota (RotaPorModulo) e os blocos de tendencia do Painel. `transacoes` -- a
+  // tabela que DRE e Analises somam -- CONTINUA recortada so por escopo, e nao
+  // pelo verbo. Consequencia real: quem nao tem `ver_dre_analises` ainda
+  // consegue somar a DRE pela API, lendo `transacoes` direto. Isso e a divida
+  // 269 do ROADMAP-EMPRESA, registrada no fecho da fase -- nao uma excecao
+  // declarada, porque nao e ausencia de mecanismo: e alcance limitado de um
+  // mecanismo que existe.
 };
 ```
 
-⚠️ **`ver_dre_analises` é o caso a conferir com atenção:** ele não tem tabela
-própria e só aparece na `0071` se você o tiver nomeado em algum lugar
-executável. **Ele NÃO está no gatilho** (o módulo `dre_analises` não tem ações) e
-**não está em nenhuma policy**. Se o teste acusar que ele não tem ponto de
-aplicação, **não invente um**: mova-o para `INERTE_POR_DECISAO` com este motivo:
-
-```ts
-const INERTE_POR_DECISAO: Record<string, string> = {
-  anexar_nota: /* ... o texto existente, intacto ... */,
-  ver_dre_analises:
-    'Nao ha tabela `dre` nem `analises`: as duas abas calculam sobre `transacoes`, ' +
-    'que continua recortada so por escopo. O verbo governa a ABA, a ROTA e os blocos ' +
-    'do Painel (app/src/features/empresa/*), e `app/src/lib/permissoes.ts` e DECLARACAO, ' +
-    'fora do corpus deste varredor. Registrado como divida no fecho da fase.',
-};
-```
+⚠️ **`INERTE_POR_DECISAO` fica EXATAMENTE como está** — só `anexar_nota`. Não
+acrescente `ver_dre_analises` a ele: a `0071` cita o verbo em código executável
+(concessão do BLOCO E e asserção G2), e `permissoes.spec.ts:179-182` só descarta
+**comentário** SQL, nunca `update` nem `raise`. Uma entrada em
+`INERTE_POR_DECISAO` deixaria o teste "a excecao declarada continua sendo
+verdade" **vermelho** (`app/tests/permissoes.spec.ts:262-269`), e o conserto
+seria apagar a entrada — não apagar a concessão.
 
 - [ ] **Step 8: Rodar e ver passar**
 
@@ -3818,7 +4655,7 @@ git commit -m "feat(hierarquia): 0071 blocos E, F e G -- concessao a todo cargo,
 - Modify: `app/src/features/empresa/components/PaletaComandos.tsx` e
   `TopbarEmpresa.tsx` (a mesma prop)
 - Modify: `app/src/features/empresa/AppShellEmpresa.tsx:309-325`
-- Modify: **treze** arquivos de teste que chamam `itensParaNav` (Step 4)
+- Modify: **onze** arquivos de teste que chamam `itensParaNav` (Step 5)
 - Test: `app/tests/nav-por-modulo.spec.ts`
 
 **Interfaces:**
@@ -3832,7 +4669,12 @@ git commit -m "feat(hierarquia): 0071 blocos E, F e G -- concessao a todo cargo,
 🔴 **O segundo parâmetro é obrigatório de propósito, e não tem default.** Um
 default "vê tudo" faria toda chamada esquecida devolver a barra inteira — uma
 falha de permissão que ninguém notaria. Sendo obrigatório, o TypeScript strict
-vira a lista de tarefas: ele aponta as dezesseis chamadas, uma a uma.
+vira a lista de tarefas: ele aponta as **dezenove** chamadas de teste, uma a uma.
+
+⚠️ **Números MEDIDOS em 22/09:** `itensParaNav(` aparece **22** vezes em **14**
+arquivos — **3** em `src/` (os três componentes do Step 4) e **19 em 11 arquivos
+de teste** (o Step 5). Os onze arquivos estão listados lá, e a lista está certa;
+eram os dois números que estavam errados.
 
 ⚠️ **`VINCULO_QUE_VE_TUDO` existe por um motivo real, não por conveniência de
 teste:** as rotas `/__preview/empresa*` montam `AppShellEmpresa` **sem sessão**
@@ -3913,7 +4755,7 @@ test('3.5: Hierarquia continua sendo decidida pela RPC, nao por verbo do vinculo
   expect(itensParaNav(false, VINCULO_QUE_VE_TUDO).map((i) => i.rotulo)).not.toContain('Hierarquia');
 });
 
-test('3.5: todo item com `modulo` aponta para um ModuloId conhecido', () => {
+test('3.5: exatamente dez itens sao condicionados, e tres sao o chao do produto', () => {
   const itens = itensParaNav(true, VINCULO_QUE_VE_TUDO);
   const comModulo = itens.filter((i) => i.modulo !== undefined);
   // ANCORA POSITIVA: a maioria dos itens E condicionada -- se esta contagem
@@ -4070,11 +4912,12 @@ Em `AppShellEmpresa.tsx`, logo depois do bloco de `podeGerirPessoas`
 e passe `vinculo={vinculoParaNav}` a `<NavEmpresa>`, `<PaletaComandos>` e
 `<TopbarEmpresa>`.
 
-- [ ] **Step 5: Corrigir as dezesseis chamadas restantes — o compilador é a lista**
+- [ ] **Step 5: Corrigir as dezenove chamadas restantes — o compilador é a lista**
 
 Run: `cd app && npm run build`
 Expected: FAIL, com um erro `TS2554` por chamada de `itensParaNav` com um
-argumento só. São **treze arquivos de teste**:
+argumento só. São **dezenove chamadas em onze arquivos de teste** (medido em
+22/09 — alguns arquivos chamam mais de uma vez):
 `tests/nav-item-wip.spec.ts`, `tests/rede-da-absorcao.spec.ts`,
 `tests/visual/empresa-shell.spec.ts`,
 `tests/visual-empresa/cadastro-pendente.spec.ts`,
@@ -4157,6 +5000,13 @@ chegar a uma tela vazia por URL salva.
 usa. Trocá-la por `RotaPorModulo modulo="equipe"` moveria o veredito do servidor
 para o vínculo espelhado no cliente, que é mais fraco. **Fica como está.**
 
+🔴 **DIVERGÊNCIA DECLARADA, e ela é uma frase só:** `RotaHierarquia`
+(`router.tsx:142`) devolve `null` enquanto o vínculo voa; **não é alterada nesta
+fase**; a spec §6.3 manda esqueleto, e ele **nasce aqui**, em `RotaPorModulo`.
+Quem revisar as duas rotas lado a lado vai ver dois comportamentos em voo, e isso
+é escolha registrada — uniformizar `RotaHierarquia` é candidata a dívida, não
+efeito colateral desta tarefa.
+
 - [ ] **Step 1: Escrever o componente, ao lado de `RotaHierarquia`**
 
 ```tsx
@@ -4173,13 +5023,37 @@ para o vínculo espelhado no cliente, que é mais fraco. **Fica como está.**
  * `useMeuVinculo()` é o MESMO hook que `AppShellEmpresa` consulta para a nav —
  * nunca uma segunda consulta que pudesse divergir sobre a mesma pessoa.
  *
- * Enquanto o vínculo está em voo, esta guarda não decide nada (`null`): a
- * página só monta DEPOIS do veredito, como `RotaHierarquia` já faz. Erro é
- * fail-closed: manda para o Painel, que é visível para todo membro (D2).
+ * Enquanto o vínculo está em voo, esta guarda não decide nada: a página só monta
+ * DEPOIS do veredito — nem por um instante ela dispara a própria rede sem a
+ * permissão confirmada. Erro é fail-closed: manda para o Painel, que é visível
+ * para todo membro (D2).
+ *
+ * 🔴 EM VOO ELA DESENHA UM ESQUELETO, NUNCA `null`. A spec §6.3 é explícita
+ * ("enquanto o vínculo carrega, mostra o esqueleto"), e o motivo é de produto:
+ * `null` é a tela EM BRANCO — a pessoa clica na aba, a casca fica, o miolo some,
+ * e não há sinal nenhum de que algo está acontecendo. São doze rotas, todas com
+ * a mesma latência de vínculo.
+ *
+ * ⚠️ MEDIDO em 22/09: `RotaHierarquia` (`router.tsx:142`) faz `return null` em
+ * voo. O molde dela vale para o resto (mesmo hook, mesmo fail-closed, mesmo
+ * destino de erro), mas NÃO para este ponto — a spec pede esqueleto e ele nasce
+ * aqui. `RotaHierarquia` **não é alterada nesta fase**: é uma rota só, fora do
+ * escopo desta tarefa, e uniformizá-la é candidata a dívida, não a efeito
+ * colateral. **Divergência registrada.**
  *
  * `exigeTambem` é o verbo de AÇÃO extra — hoje só `/empresa/perfil/suporte`, que
  * é a tela de configuração do Suporte e pede `gerir_suporte` além de ver a aba.
  */
+function EsqueletoDeRota() {
+  return (
+    <div className="flex flex-col gap-4 p-6 lg:p-8" data-esqueleto-de-rota aria-hidden>
+      <div className="h-7 w-48 animate-pulse rounded-glass-sm bg-surface-hover" />
+      <div className="h-4 w-72 animate-pulse rounded-glass-sm bg-surface-hover" />
+      <div className="h-40 w-full animate-pulse rounded-glass bg-surface-hover" />
+    </div>
+  );
+}
+
 function RotaPorModulo({
   modulo,
   exigeTambem,
@@ -4191,7 +5065,7 @@ function RotaPorModulo({
 }) {
   const { vinculo, isPending, isError } = useMeuVinculo();
 
-  if (isPending) return null;
+  if (isPending) return <EsqueletoDeRota />;
   if (isError) return <Navigate to={paths.empresaPainel} replace />;
   if (!podeVerModulo(vinculo, modulo)) return <Navigate to={paths.empresaPainel} replace />;
   if (exigeTambem !== undefined && !temVerbo(vinculo, exigeTambem)) {
@@ -4272,16 +5146,26 @@ git commit -m "feat(hierarquia): RotaPorModulo -- doze rotas de /empresa passam 
 - Create: `app/src/features/empresa/components/painel/blocosDeTendencia.tsx`
 - Create: `app/src/features/empresa/components/painel/BlocoDoConsultor.tsx`
 - Modify: `app/src/features/empresa/pages/PainelPage.tsx:91-442`
+- Modify: `app/src/lib/agregacao.ts` (a função pura `montarSerieDoRio`) e
+  `app/src/features/empresa/components/graficos/RioFluxo.tsx:77-91` (passa a
+  chamá-la)
+- Test: `app/tests/rio-do-painel.spec.ts`
 
 **Interfaces:**
 - Consumes: Task 1 (`podeVerModulo`), Task 8 (o vínculo já é lido no shell).
 - Produces:
-  - `ProjecaoDoHero({ saldo, periodo })` e `AgendaDoPainel()` —
+  - `ProjecaoDoHero({ saldo, saldoResolvido, periodo })` e `AgendaDoPainel()` —
     `blocosDeCaixa.tsx`;
   - `AcumuladoDoAno({ ano, mesCurto, periodo })` e
     `RioDoPainel({ ano, mesAtivo, inicioJanela, periodo, podeVerContas, saldo, saldoResolvido })` —
     `blocosDeTendencia.tsx`;
-  - `BlocoDoConsultor()` — `BlocoDoConsultor.tsx`.
+  - `BlocoDoConsultor()` — `BlocoDoConsultor.tsx`;
+  - `montarSerieDoRio(pontos, projecao)` — `lib/agregacao.ts`.
+
+🔴 **`ProjecaoDoHero` tem TRÊS props, não duas.** `saldoResolvido` é a terceira e
+não é enfeite: sem ela o componente calcularia a projeção com o saldo ainda em
+voo e pintaria um número montado sobre dado incompleto. A chamada da
+`PainelPage` (passo 5 do Step 4) passa as três.
 
 🔴 **D2: o Painel é visível a TODOS, e some BLOCO A BLOCO.** É a porta de
 entrada — esconder a página inteira deixaria quem só lança sem lugar nenhum para
@@ -4577,22 +5461,116 @@ produto, não consequência inevitável da separação em blocos. `RioDoPainel`
 recebe `podeVerContas` e decide por dentro: com `ver_contas` (além de
 `ver_dre_analises`), o ponto projetado continua exatamente como hoje; sem
 `ver_contas`, o rio mostra só os seis pontos reais, sem ponto projetado e sem
-zero fabricado — nunca um número somado a zero. Isso substitui a decisão
-anterior deste plano ("o ponto projetado sai do `RioFluxo`"), registrada como
-dívida 269 e como A5 em "Assumido, revisar" — as duas foram removidas do fecho
-(Task 13) e nada nesta fase deixa de fechar por causa disso: nem migration nem
-policy dependem do formato do rio.
+zero fabricado — nunca um número somado a zero.
 
-⚠️ **Sem teste automatizado dedicado aos dois estados de `RioDoPainel`.** Esta
-tarefa não tinha, e continua sem ter, um teste unit/visual próprio para o bloco
-de tendência — o Step 5 só roda o build e a suíte visual **existente**, e o
-docblock da Task 13 já registra que "o Painel bloco a bloco" é o fino que **o
-dono valida à mão**, no mesmo molde de fumaça-única desde 02/09. Provar as duas
-âncoras (ponto projetado presente com `ver_contas`, série só com pontos reais e
-zero disparo de `useTitulosEmAberto` sem ele) exigiria um teste de browser novo,
-e a regra do repo é **um** teste de fumaça por fase — a fumaça da Task 13 já é
-esse teste. Se o dono quiser essa prova automatizada, é decisão de escopo dele,
-não efeito colateral desta correção.
+⚠️ **Isso substitui uma decisão anterior deste plano** ("o ponto projetado sai do
+`RioFluxo`"). A decisão anterior **não** chegou a virar dívida nem item de
+"Assumido, revisar": os números **269** e **A5** do fecho (Task 13) são de outro
+assunto — `ver_dre_analises` sem ponto de aplicação no banco — e **continuam
+valendo, com o conteúdo que a Task 13 e a tabela "Assumido, revisar" escrevem**.
+Nada desta seção os toca. Nem migration nem policy dependem do formato do rio.
+
+- [ ] **Step 2b: Extrair `montarSerieDoRio` e provar os dois estados**
+
+🔴 **A montagem da série vira função PURA, e é ela que ganha teste.** Hoje a
+lógica do 7º ponto vive dentro de `RioFluxo.tsx:77-91`, presa a um componente
+com `useId`, `useState` e `matchMedia` — impossível de afirmar sem browser. Os
+dois estados do rio são justamente o que esta tarefa introduz como diferença de
+permissão, e eles precisam de prova que não dependa de um teste de fumaça.
+
+Em `app/src/lib/agregacao.ts`, ao lado de `serieMensal`:
+
+```ts
+/**
+ * A serie que o rio DESENHA: os pontos reais, mais o 7o ponto PROJETADO quando
+ * ha projecao. Pura de proposito -- e o unico lugar onde os dois estados do rio
+ * se decidem, e por isso ele e afirmavel sem browser.
+ *
+ * `projecao` nula (ou serie vazia) devolve o MESMO array que entrou, sem copia:
+ * e o que garante que o SVG de quem nao tem `ver_contas` seja identico ao de
+ * antes desta fase.
+ *
+ * O ponto projetado herda `rotulo` do ultimo ponto real e leva o sufixo
+ * `-projecao` no `mesRef` -- e por ele que `RioFluxo` sabe qual tracejar.
+ */
+export function montarSerieDoRio(
+  pontos: PontoMensal[],
+  projecao: { entradas: number; saidas: number } | null,
+): PontoMensal[] {
+  const ultimoReal = pontos.at(-1);
+  if (projecao === null || ultimoReal === undefined) return pontos;
+  return [
+    ...pontos,
+    {
+      mesRef: `${ultimoReal.mesRef}-projecao`,
+      rotulo: ultimoReal.rotulo,
+      entradas: projecao.entradas,
+      saidas: projecao.saidas,
+    },
+  ];
+}
+```
+
+E `RioFluxo.tsx` passa a chamá-la no lugar do bloco vivo (`:77-91`), sem mudar
+mais nada — `emProjecao` continua sendo `serieRender !== serie`, que agora é
+verdade pela mesma razão (a função devolve o array de entrada quando não há
+projeção):
+
+```tsx
+  const serieRender: PontoMensal[] = montarSerieDoRio(serie, projecao ?? null);
+```
+
+```ts
+// app/tests/rio-do-painel.spec.ts
+import { expect, test } from 'playwright/test';
+import { montarSerieDoRio } from '../src/lib/agregacao';
+
+const SEIS_MESES = [
+  { mesRef: '2025-09', rotulo: 'set', entradas: 100, saidas: 40 },
+  { mesRef: '2025-10', rotulo: 'out', entradas: 120, saidas: 50 },
+  { mesRef: '2025-11', rotulo: 'nov', entradas: 90, saidas: 70 },
+  { mesRef: '2025-12', rotulo: 'dez', entradas: 200, saidas: 80 },
+  { mesRef: '2026-01', rotulo: 'jan', entradas: 110, saidas: 60 },
+  { mesRef: '2026-02', rotulo: 'fev', entradas: 130, saidas: 55 },
+];
+
+test('2.3: com `ver_contas` o rio tem SETE pontos, e o setimo e o projetado', () => {
+  const serie = montarSerieDoRio(SEIS_MESES, { entradas: 180, saidas: 95 });
+  // ANCORA POSITIVA: os seis pontos reais chegaram inteiros e na ordem.
+  expect(serie.slice(0, 6)).toEqual(SEIS_MESES);
+  // E o setimo e o projetado, marcado pelo sufixo que o RioFluxo traceja.
+  expect(serie).toHaveLength(7);
+  expect(serie[6].mesRef).toBe('2026-02-projecao');
+  expect(serie[6].rotulo).toBe('fev');
+  expect(serie[6].entradas).toBe(180);
+  expect(serie[6].saidas).toBe(95);
+});
+
+test('2.3: sem `ver_contas` o rio tem SEIS pontos, e nenhum e projetado', () => {
+  const serie = montarSerieDoRio(SEIS_MESES, null);
+  // ANCORA POSITIVA: a serie real continua inteira -- o bloco nao sumiu, so o
+  // ponto projetado nao entrou.
+  expect(serie).toEqual(SEIS_MESES);
+  expect(serie).toHaveLength(6);
+  expect(serie.some((p) => p.mesRef.endsWith('-projecao'))).toBe(false);
+  // E e o MESMO array: `RioFluxo` decide `emProjecao` por identidade
+  // (`serieRender !== serie`), e uma copia aqui acenderia o tracejado sem
+  // nenhum ponto projetado.
+  expect(serie).toBe(SEIS_MESES);
+});
+```
+
+Run: `cd app && npx playwright test --project=unit tests/rio-do-painel.spec.ts`
+Expected: `2 passed`.
+
+⚠️ **O que este teste NÃO prova, e por quê.** Ele prova a *montagem* dos dois
+estados, não que o hook `useTitulosEmAberto` deixa de disparar sem `ver_contas`
+— essa garantia é **estrutural**: `RioComProjecao` é o único componente que o
+chama no rio, e `RioDoPainel` só o monta quando `podeVerContas` é `true`. Hook
+não montado não dispara. A verificação disso é a revisão do diff, não um teste
+de browser novo: a regra do repo é **um** teste de fumaça por fase, e a da Task
+13 já é esse teste. O resto do Painel bloco a bloco o dono valida à mão, como
+combinado desde 02/09.
 
 - [ ] **Step 3: Escrever `BlocoDoConsultor.tsx`**
 
@@ -4664,14 +5642,28 @@ As mudanças, em ordem:
 3. Ler o vínculo e montar os quatro predicados, uma vez:
 
 ```tsx
-  const { vinculo } = useMeuVinculo();
-  const veContas = podeVerModulo(vinculo, 'contas');
-  const veTendencia = podeVerModulo(vinculo, 'dre_analises');
-  const veOrcamento = podeVerModulo(vinculo, 'orcamento');
-  const veConsultor = podeVerModulo(vinculo, 'consultor');
+  // 🔴 `isPending` ENTRA AQUI, E ELE É A DIFERENÇA ENTRE "ainda não sei" E "não
+  // pode". MEDIDO em 22/09: `useMeuVinculo` devolve `{ vinculo: null,
+  // isPending: true }` enquanto as três consultas voam
+  // (`app/src/lib/hooks/useMeuVinculo.ts:114-118`). Sem tratar isso, os quatro
+  // predicados nascem `false` em TODA entrada no Painel — inclusive a do dono —,
+  // `painelEnxuto` nasce `true`, e o atalho "Lançar" PISCA para todo mundo antes
+  // de os blocos aparecerem. É o mesmo defeito que a Task 1 blindou em
+  // `podeVerModulo` para o módulo base, do outro lado.
+  const { vinculo, isPending: vinculoPendente } = useMeuVinculo();
+  const veContas = !vinculoPendente && podeVerModulo(vinculo, 'contas');
+  const veTendencia = !vinculoPendente && podeVerModulo(vinculo, 'dre_analises');
+  const veOrcamento = !vinculoPendente && podeVerModulo(vinculo, 'orcamento');
+  const veConsultor = !vinculoPendente && podeVerModulo(vinculo, 'consultor');
   // D2: sem NENHUM dos quatro, o Painel fica só com o hero — e aí o atalho
   // "Lançar" é o que impede uma tela que não oferece nada para fazer.
-  const painelEnxuto = !veContas && !veTendencia && !veOrcamento && !veConsultor;
+  //
+  // ⚠️ `vinculoPendente` na PRIMEIRA perna: enquanto o vínculo voa, o Painel
+  // NÃO é enxuto nem cheio — ele não monta bloco nenhum E não mostra o atalho.
+  // O hero de saldo, que é incondicional (D2), continua montado; é ele que
+  // segura a tela nesse intervalo.
+  const painelEnxuto =
+    !vinculoPendente && !veContas && !veTendencia && !veOrcamento && !veConsultor;
 ```
 
 4. `algumErro` passa a olhar só a query que sobrou:
@@ -4799,10 +5791,18 @@ atalho "Lançar" — é o único elemento novo desta tarefa. **Nada mais da pág
 redesenhado**, e nenhum valor de classe existente muda: o que esta tarefa faz é
 esconder blocos, não reformular a tela.
 
-- [ ] **Step 5: Rodar o build e a suíte visual**
+- [ ] **Step 5: Rodar o build, a unit e a suíte visual**
 
 Run: `cd app && npm run build`
 Expected: sucesso.
+
+Run: `cd app && npx playwright test --project=unit tests/rio-do-painel.spec.ts`
+Expected: `2 passed`.
+
+Run: `cd app && npx playwright test --project=unit tests/agregacao.spec.ts`
+Expected: todos passam — **é a rede de regressão de `lib/agregacao.ts`**, que
+esta tarefa acabou de tocar. Se o arquivo não existir com esse nome, rode
+`npx playwright test --project=unit` e leia a linha `N failed`.
 
 Run: `cd app && npx playwright test --project=visual-empresa`
 Expected: verde. ⚠️ Specs do Painel que não mockam o vínculo vão ver a tela
@@ -4815,13 +5815,13 @@ Run: `cd app && npm run lint`
 Expected: zero avisos.
 
 ```bash
-git add app/src/features/empresa/components/painel app/src/features/empresa/pages/PainelPage.tsx app/tests
+git add app/src/features/empresa/components/painel app/src/features/empresa/pages/PainelPage.tsx app/src/lib/agregacao.ts app/src/features/empresa/components/graficos/RioFluxo.tsx app/tests
 git commit -m "feat(hierarquia): Painel bloco a bloco -- cada bloco atras do verbo do modulo dele, e o escondido nao monta"
 ```
 
 ---
 
-### Task 11: As listas de escolha — dois hooks e as nove telas (D6, spec §6.6)
+### Task 11: As listas de escolha — dois hooks e as sete telas (D6, spec §6.6)
 
 **Files:**
 - Create: `app/src/types/escolha.ts`
@@ -4830,14 +5830,54 @@ git commit -m "feat(hierarquia): Painel bloco a bloco -- cada bloco atras do ver
 - Modify: `app/src/lib/query-keys.ts` (o ramo `contas`)
 - Modify: `app/src/lib/hooks/index.ts` (o barrel)
 - Modify: `app/src/lib/hooks/useComercial.ts` (a chave nova)
-- Modify as **nove** telas listadas abaixo
+- Modify: `app/src/lib/hooks/useContas.ts:9-16` (a opção `enabled`, aditiva)
+- Modify: `app/src/features/gastos/useGastosData.ts` (a opção `contas`)
+- Modify: `app/src/features/empresa/components/LinhaRapidaLancamento.tsx` (o tipo da prop)
+- Modify: `app/src/features/empresa/components/AddPedidoDialog.tsx` (o tipo da prop)
+- Modify: `app/src/features/empresa/components/DialogoEmitirFatura.tsx` (o tipo da prop)
+- Modify as **sete** telas listadas abaixo
 - Test: `app/tests/escolhas-servico.spec.ts`
 
-⚠️ **A spec §6.6 diz "dez telas"; aqui são nove, e a diferença é contagem, não
-escopo.** A spec lista `FaturamentoPage` e `PedidosDoEspaco` **duas vezes** (uma
-na lista de contas, outra na de clientes) — são nove arquivos, dois deles
-trocando os dois hooks. Nenhuma tela da spec ficou de fora, e a
-`LinhaRapidaLancamento` entrou a mais (ver abaixo).
+⚠️ **A spec §6.6 lista nove entradas; aqui são sete arquivos, e a diferença é
+contagem e uma medição, não escopo.** A conta, por extenso:
+
+- a spec nomeia **nove entradas**, mas `FaturamentoPage` e `PedidosDoEspaco`
+  aparecem **duas vezes cada** (uma na lista de contas, outra na de clientes) —
+  são **sete arquivos distintos**;
+- desses sete **sai `DialogoDePagamentoDeFatura`**, medido em 22/09 como tela
+  dona (a tabela logo abaixo) — ficam **seis**;
+- e **entra `LancamentosPage`**, pela `LinhaRapidaLancamento`, via
+  `useGastosData` — **sete**.
+
+Sete arquivos de tela, que são as **sete linhas** da tabela "Quem troca".
+`DialogoDeTransferencia` não entra nesta conta: a spec já o havia movido para a
+lista das que continuam na tabela completa.
+
+🔴 **A RÉGUA, escrita uma vez (spec §6.6, alterada em 22/09): *a tela DONA do
+cadastro fica na tabela; o CONSUMIDOR CRUZADO vai à view.*** Tela dona é a que já
+está atrás do verbo do módulo dono pela rota e pela policy e precisa do cadastro
+inteiro para editar; consumidor cruzado é a tela de outro módulo que só precisa
+**apontar** o registro.
+
+🔴 **`DialogoDeTransferencia` e `DialogoDePagamentoDeFatura` FICAM em `useContas`
+— os dois medidos, pela mesma régua.** Os dois são diálogos do módulo **Contas**,
+e a pergunta que a régua faz é uma só: **de onde cada um é aberto?**
+
+| Diálogo | Onde é importado e aberto (grep de 22/09) | Veredito |
+|---|---|---|
+| `DialogoDeTransferencia` | `ContasPage.tsx:31` (import) e `:387` (render) — **um lugar só** | tela dona → `useContas` |
+| `DialogoDePagamentoDeFatura` | `ContasPage.tsx:32` (import) e `:405` (render) — **um lugar só**; `CartaoDeCredito.tsx:32` só documenta que o botão "Pagar fatura" chama o `aoPagar` que `ContasPage` liga a ele | tela dona → `useContas` |
+
+`ContasPage` e `CartaoDeCredito` já estão atrás de `ver_contas` pela rota e pela
+policy. Nenhum dos dois diálogos é alcançável de uma tela sem o verbo, então
+trocá-los não abriria nada para ninguém.
+
+⚠️ E o motivo não é técnico: medido, `DialogoDeTransferencia` lê só `id`, `nome`,
+`tipo` e `arquivada` (`:63-67`), que a view tem. Os dois poderiam trocar — e é
+justamente por isso que a régua precisa decidir, e não a conveniência: trocá-los
+só criaria uma segunda origem de dados dentro da mesma tela que `ContasPage` já lê
+inteira. **Se, no futuro, um deles passar a ser aberto de Lançamentos, ele muda de
+lado pela mesma régua.**
 
 **Interfaces:**
 - Consumes: Task 5 (as duas views existem no banco).
@@ -4852,27 +5892,70 @@ reais de `useContas` e `useClientes` listados no levantamento §"Pickers"):
 | Tela | Arquivo | Troca |
 |---|---|---|
 | `DialogoDeBaixa` | `features/empresa/components/financeiro/DialogoDeBaixa.tsx` | contas |
-| `DialogoDePagamentoDeFatura` | `.../financeiro/DialogoDePagamentoDeFatura.tsx` | contas |
-| `DialogoDeTransferencia` | `.../financeiro/DialogoDeTransferencia.tsx` | contas |
 | `PedidosDoEspaco` | `features/empresa/components/PedidosDoEspaco.tsx` | contas **e** clientes |
 | `FichaDoContrato` | `features/empresa/components/FichaDoContrato.tsx` | contas |
 | `FaturamentoPage` | `features/empresa/FaturamentoPage.tsx` | contas **e** clientes |
 | `ContratosPage` | `features/empresa/ContratosPage.tsx` | clientes |
 | `DialogoAbrirChamado` | `features/empresa/components/suporte/DialogoAbrirChamado.tsx` | clientes |
-| `LinhaRapidaLancamento` (em `LancamentosPage`) | `features/empresa/pages/LancamentosPage.tsx` | contas |
+| `LancamentosPage` (via `useGastosData`) | `features/empresa/pages/LancamentosPage.tsx` | contas |
 
 **Continuam na tabela completa, de propósito** — elas são a tela DONA do
 cadastro e já estão atrás do verbo do módulo pela rota e pela policy:
-`ContasPage`, `ExtratoDaConta`, `PainelDeConciliacao`, `CartaoDeCredito`
-(`ver_contas`); `ClientesDoEspaco`, `OportunidadesDoEspaco` (`ver_comercial`).
+`ContasPage`, `ExtratoDaConta`, `PainelDeConciliacao`, `CartaoDeCredito`,
+`DialogoDeTransferencia`, `DialogoDePagamentoDeFatura` (`ver_contas`);
+`ClientesDoEspaco`, `OportunidadesDoEspaco` (`ver_comercial`). **São oito.**
 
-⚠️ **`LinhaRapidaLancamento` entra na lista embora a spec §6.6 não a nomeie.**
+🔴 **REGRA GERAL DESTA TAREFA — o TIPO acompanha a fonte.** Em toda tela trocada,
+os **componentes filhos** que recebem a lista passam a tipar a prop pelo tipo da
+view (`ContaParaEscolha[]` / `ClienteParaEscolha[]`), e não mais por
+`Conta[]` / `Cliente[]`. Sem isso o TypeScript strict reprova a passagem, e
+"consertar" com um cast escondería exatamente o que esta fase quer expor.
+
+Os filhos medidos em 22/09, e o que cada um realmente lê:
+
+| Filho | Prop hoje | Campos que ele lê | Tipo novo |
+|---|---|---|---|
+| `LinhaRapidaLancamento` | `contas: Conta[]` (`:14`) | `id`, `nome`, `tipo` (`:68`), `arquivada` (`:169`) | `ContaParaEscolha[]` |
+| `AddPedidoDialog` | `clientes: readonly Cliente[]` (`:130`) | só `id` e `nome`, no `<select>` (`:328-332`) | `readonly ClienteParaEscolha[]` |
+| `DialogoEmitirFatura` | `contas: readonly Conta[]` (`:71`) | `id` (`:112` e `:273`) e `nome` (`:274`), no `<select>`; e `contas.length` (`:271`) | `readonly ContaParaEscolha[]` |
+
+⚠️ **`DialogoEmitirFatura` é filho de `FaturamentoPage`** (`FaturamentoPage.tsx:4`
+importa, `:232` renderiza), que é tela trocada na tabela acima. Sem ajustar o tipo
+da prop dele, o TypeScript strict reprova a passagem da lista da view — é o mesmo
+efeito que o `AddPedidoDialog` tem em `PedidosDoEspaco`.
+
+🔴 **Se um filho usar um campo que a view NÃO tem, pare e reporte
+`DONE_WITH_CONCERNS`** — a tela é dona e volta para o hook da tabela completa.
+**Não acrescente a coluna à view para calar o compilador.**
+
+⚠️ **Lançamentos entra na lista embora a spec §6.6 não o nomeie.**
 A spec diz, na frase seguinte: *"O lançamento (Lançamentos, base) escolhe conta
 pela view; quem tem `lancar` a lê."* Sem essa troca, o seletor de conta da linha
 rápida — que a T24 da fase Contas acabou de criar — fica vazio para todo cargo
 sem `ver_contas`, e **lançar deixa de funcionar** para o cargo mais comum do
 produto. É o caso 1 de aceitação da spec §7, literal: *"Lançar funciona (view de
 contas responde)"*.
+
+🔴 **MEDIDO em 22/09 — `LancamentosPage.tsx` NÃO chama `useContas`.** A receita
+"troque `useContas()` por `useContasParaEscolha(espacoId)`" **não se aplica a
+este arquivo**. O caminho real é:
+
+- `LancamentosPage.tsx:126` desestrutura `contas` de
+  `useGastosData({ todosOsTipos: true })`;
+- `useGastosData.ts:144` é quem chama `useContas()`;
+- e `contas` é consumida em **três** lugares, e só três (grep de 22/09):
+  `:126` (a desestruturação), `:308` (`useEscritaGuardada(contas.map((c) => c.id))`
+  — **só ids**) e `:431` (a prop `contas` de `LinhaRapidaLancamento`).
+
+**Nenhum outro campo de `Conta` é lido em `LancamentosPage`.** As cinco colunas
+da view cobrem os três consumidores.
+
+🔴 **A troca é no `useGastosData`, com uma opção — e o app Pessoal fica
+intocado.** `useGastosData` é compartilhado com `GastosPage` e
+`CompartilharPage` (app Pessoal), onde a pessoa é **dona** do próprio espaço e a
+tabela completa é o certo. Por isso a origem vira **opção**, no mesmo molde de
+`todosOsTipos` (que a Task 17 já estabeleceu neste arquivo): ausente = o
+comportamento de sempre.
 
 - [ ] **Step 1: Escrever o teste do serviço**
 
@@ -4906,32 +5989,59 @@ test('D6: o servico de escolha le as VIEWS, e nao as tabelas', () => {
   expect(codigo).not.toContain("from('clientes')");
 });
 
-test('D6: o servico NAO pede coluna de valor, saldo, documento ou contato', () => {
+/**
+ * 🔴 SO O CODIGO, NUNCA O COMENTARIO. A mesma classe de defeito que a Global
+ * Constraint proibe no `prosrc` do Postgres vale aqui: um docblock que explique
+ * "esta view NAO traz saldo_inicial" derrubaria o teste, e o conserto que a
+ * pessoa apressada faz e APAGAR O COMENTARIO -- pior que o bug. A linha e
+ * descartada quando comeca com `//`, com `*` (a continuacao e o fechamento de um
+ * bloco de docblock) ou com a abertura de bloco -- as tres formas cobrem o
+ * docblock inteiro deste repo, que sempre alinha o asterisco a esquerda.
+ */
+function linhasDeCodigo(codigo: string): string {
+  return codigo
+    .split('\n')
+    .filter((linha) => {
+      const limpa = linha.trimStart();
+      return !limpa.startsWith('//') && !limpa.startsWith('*') && !limpa.startsWith('/*');
+    })
+    .join('\n');
+}
+
+test('D6: o servico NAO pede coluna de valor, saldo, contato ou o documento em si', () => {
   const codigo = lerServico();
-  // Ancora positiva: ele pede as colunas de identificacao.
-  expect(codigo).toContain('id, espaco_id, nome');
+  const soCodigo = linhasDeCodigo(codigo);
+  // Ancora positiva DUPLA: ele pede as colunas de identificacao, e o recorte de
+  // comentario nao comeu o arquivo inteiro (se `linhasDeCodigo` devolvesse ''
+  // por engano, os `not.toContain` abaixo passariam vazios).
+  expect(soCodigo).toContain('id, espaco_id, nome');
+  expect(soCodigo).toContain("from('contas_para_escolha')");
+  // `tem_documento` E PERMITIDA -- e a marca de completude, coluna real de
+  // `clientes` (0055:738). O que nao pode e a coluna `documento` de
+  // `cliente_documentos`, e por isso o padrao abaixo exige a fronteira de
+  // palavra a esquerda: `tem_documento` nao casa com `\bdocumento\b`.
+  expect(soCodigo).toContain('tem_documento');
   // E nenhuma das proibidas.
-  for (const proibida of ['saldo_inicial', 'limite', 'documento', 'email', 'telefone',
-    'dia_fechamento', 'dia_vencimento', 'incluir_no_saldo_geral']) {
-    expect(codigo, `o servico de escolha pede "${proibida}"`).not.toContain(proibida);
+  for (const proibida of ['saldo_inicial', 'limite', 'email', 'telefone',
+    'dia_fechamento', 'dia_vencimento', 'incluir_no_saldo_geral', 'observacoes']) {
+    expect(soCodigo, `o servico de escolha pede "${proibida}"`).not.toContain(proibida);
   }
+  expect(soCodigo, 'o servico de escolha pede a coluna `documento`')
+    .not.toMatch(/(^|[^_a-z])documento\b/);
 });
 
-test('D6: as dez telas de escolha nao importam mais o hook da tabela completa', () => {
+test('D6: as SETE telas de escolha nao leem mais o hook da tabela completa', () => {
   const RAIZ = join(process.cwd(), 'src');
   const TELAS: [string, ('contas' | 'clientes')[]][] = [
     ['features/empresa/components/financeiro/DialogoDeBaixa.tsx', ['contas']],
-    ['features/empresa/components/financeiro/DialogoDePagamentoDeFatura.tsx', ['contas']],
-    ['features/empresa/components/financeiro/DialogoDeTransferencia.tsx', ['contas']],
     ['features/empresa/components/PedidosDoEspaco.tsx', ['contas', 'clientes']],
     ['features/empresa/components/FichaDoContrato.tsx', ['contas']],
     ['features/empresa/FaturamentoPage.tsx', ['contas', 'clientes']],
     ['features/empresa/ContratosPage.tsx', ['clientes']],
     ['features/empresa/components/suporte/DialogoAbrirChamado.tsx', ['clientes']],
-    ['features/empresa/pages/LancamentosPage.tsx', ['contas']],
   ];
   for (const [caminho, quais] of TELAS) {
-    const codigo = readFileSync(join(RAIZ, caminho), 'utf8');
+    const codigo = linhasDeCodigo(readFileSync(join(RAIZ, caminho), 'utf8'));
     for (const qual of quais) {
       const novo = qual === 'contas' ? 'useContasParaEscolha' : 'useClientesParaEscolha';
       const velho = qual === 'contas' ? 'useContas' : 'useClientes';
@@ -4942,20 +6052,49 @@ test('D6: as dez telas de escolha nao importam mais o hook da tabela completa', 
       expect(codigo, `${caminho} ainda usa ${velho}()`).not.toContain(`${velho}(`);
     }
   }
+
+  // 🔴 A SETIMA TELA E `LancamentosPage`, E ELA NAO CASA COM O MOLDE ACIMA:
+  // medido em 22/09, ela nao chama `useContas` -- as contas vem de
+  // `useGastosData`, que e quem chama. A asserção dela e sobre a OPCAO nova.
+  const lancamentos = linhasDeCodigo(
+    readFileSync(join(RAIZ, 'features/empresa/pages/LancamentosPage.tsx'), 'utf8'),
+  );
+  // Ancora positiva: a pagina continua consumindo `useGastosData`...
+  expect(lancamentos).toContain('useGastosData(');
+  // ...e agora pede a origem da VIEW.
+  expect(lancamentos).toContain("contas: 'para-escolha'");
+  // E ela continua sem chamar `useContas` direto, como sempre foi.
+  expect(lancamentos, 'LancamentosPage passou a chamar useContas(').not.toContain('useContas(');
+
+  // E o `useGastosData` e quem de fato le os dois hooks, um por origem.
+  const gastosData = linhasDeCodigo(
+    readFileSync(join(RAIZ, 'features/gastos/useGastosData.ts'), 'utf8'),
+  );
+  // Ancora positiva: a origem COMPLETA continua la -- o app Pessoal depende dela.
+  expect(gastosData).toContain('useContas(');
+  expect(gastosData).toContain('useContasParaEscolha(');
 });
 
-test('D6: as SEIS telas donas do cadastro CONTINUAM na tabela completa', () => {
+test('D6: as OITO telas donas do cadastro CONTINUAM na tabela completa', () => {
   const RAIZ = join(process.cwd(), 'src');
   const DONAS: [string, string][] = [
     ['features/empresa/pages/ContasPage.tsx', 'useContas('],
     ['features/empresa/components/financeiro/ExtratoDaConta.tsx', 'useContas('],
     ['features/empresa/components/financeiro/PainelDeConciliacao.tsx', 'useContas('],
     ['features/empresa/components/financeiro/CartaoDeCredito.tsx', 'useContas('],
+    // Medido em 22/09: aberto SO de `ContasPage.tsx:387`, que e a tela dona e
+    // ja esta atras de `ver_contas`. Consumidor cruzado ele nao e.
+    ['features/empresa/components/financeiro/DialogoDeTransferencia.tsx', 'useContas('],
+    // Idem, medido em 22/09: importado em `ContasPage.tsx:32` e renderizado em
+    // `:405`, e em lugar nenhum mais. O botao "Pagar fatura" do
+    // `CartaoDeCredito` chama o `aoPagar` que a propria `ContasPage` liga --
+    // nao e uma segunda origem, e o `CartaoDeCredito` tambem e tela dona.
+    ['features/empresa/components/financeiro/DialogoDePagamentoDeFatura.tsx', 'useContas('],
     ['features/empresa/components/ClientesDoEspaco.tsx', 'useClientes('],
     ['features/empresa/components/OportunidadesDoEspaco.tsx', 'useClientes('],
   ];
   for (const [caminho, esperado] of DONAS) {
-    const codigo = readFileSync(join(RAIZ, caminho), 'utf8');
+    const codigo = linhasDeCodigo(readFileSync(join(RAIZ, caminho), 'utf8'));
     // Ancora positiva E o proprio ponto: elas sao a tela DONA e precisam do
     // cadastro inteiro. Se alguem "padronizar" elas para a view, a edicao de
     // conta e de cliente para de funcionar.
@@ -4997,14 +6136,23 @@ export interface ContaParaEscolha {
 /**
  * O cliente como um SELETOR precisa dele.
  *
- * 🔴 SEM documento: o CPF/CNPJ nao mora em `clientes` -- ele vive na tabela irma
- * `cliente_documentos` (0055), lida so por escopo `tudo`, porque RLS e por LINHA
- * e nao por coluna. Acrescentar documento aqui reabriria a divida 78.
+ * 🔴 SEM o DOCUMENTO: o CPF/CNPJ nao mora em `clientes` -- ele vive na tabela
+ * irma `cliente_documentos` (0055), lida so por escopo `tudo`, porque RLS e por
+ * LINHA e nao por coluna. Acrescentar o numero aqui reabriria a divida 78.
+ *
+ * ⚠️ `tem_documento` E OUTRA COISA, e ela ENTRA: e a marca de COMPLETUDE, coluna
+ * real de `public.clientes` (0055:738) mantida pelo gatilho
+ * `trg_cliente_documento_marca` e nao escrivel pelo app. Medido em 22/09:
+ * `FaturamentoPage.tsx:546` e `FichaDoContrato.tsx:197` a leem da carteira e a
+ * passam a `QuadroDeTributos` como `clienteTemDocumento`, que e o que produz o
+ * aviso "Cliente sem documento" (`QuadroDeTributos.tsx:305`). Sem ela na view, as
+ * duas telas trocadas perderiam esse aviso em silencio.
  */
 export interface ClienteParaEscolha {
   id: UUID;
   espaco_id: UUID;
   nome: string;
+  tem_documento: boolean;
 }
 ```
 
@@ -5040,7 +6188,7 @@ export async function listarContasParaEscolha(espacoId: UUID): Promise<ContaPara
 export async function listarClientesParaEscolha(espacoId: UUID): Promise<ClienteParaEscolha[]> {
   const { data, error } = await supabase
     .from('clientes_para_escolha')
-    .select('id, espaco_id, nome')
+    .select('id, espaco_id, nome, tem_documento')
     .eq('espaco_id', espacoId)
     .order('nome', { ascending: true });
 
@@ -5060,11 +6208,13 @@ import type { UUID } from '../../types';
 /**
  * As duas listas de escolha (D6).
  *
- * ⚠️ AS CHAVES FICAM DEBAIXO DAS EXISTENTES (`['contas', espacoId, 'para-escolha']`
- * e `['clientes', 'para-escolha', espacoId]`), e isso NAO e estilo: o
- * `useRealtimeSync` invalida por `['contas']` e por `['clientes']`. Uma chave
- * irma (`['contas-para-escolha']`) ficaria fora dessa invalidacao, e o seletor
- * mostraria a conta que acabou de ser renomeada com o nome velho.
+ * ⚠️ AS CHAVES FICAM DEBAIXO DAS EXISTENTES E SAO SIMETRICAS:
+ * `['contas', 'para-escolha', espacoId]` e `['clientes', 'para-escolha', espacoId]`.
+ * O prefixo importa e NAO e estilo: o `useRealtimeSync` invalida por
+ * `['contas']` e por `['clientes']`. Uma chave irma
+ * (`['contas-para-escolha']`) ficaria fora dessa invalidacao, e o seletor
+ * mostraria a conta que acabou de ser renomeada com o nome velho. A simetria e
+ * o que impede alguem de escrever a segunda pelo molde errado.
  */
 export function useContasParaEscolha(espacoId: UUID | null) {
   return useQuery({
@@ -5092,9 +6242,10 @@ Em `app/src/lib/query-keys.ts`, dentro do ramo `contas`:
     lista: (espacoId: string | null) => [...queryKeys.contas.porEspaco(espacoId), 'lista'] as const,
     /** A lista de ESCOLHA (view `contas_para_escolha`, 0071). Debaixo de
      *  `contas` para o `invalidateQueries({ queryKey: ['contas'] })` do
-     *  `useRealtimeSync` continuar alcancando o seletor. */
+     *  `useRealtimeSync` continuar alcancando o seletor, e na MESMA forma da
+     *  chave de clientes (`['clientes', 'para-escolha', espacoId]`). */
     paraEscolha: (espacoId: string | null) =>
-      [...queryKeys.contas.porEspaco(espacoId), 'para-escolha'] as const,
+      [...queryKeys.contas.all, 'para-escolha', espacoId] as const,
   },
 ```
 
@@ -5117,9 +6268,11 @@ E os tipos no barrel `app/src/types/index.ts`:
 export * from './escolha';
 ```
 
-- [ ] **Step 4: Trocar o hook nas nove telas**
+- [ ] **Step 4: Trocar o hook nas SEIS telas de troca direta**
 
-Em cada uma das telas da tabela do cabeçalho, a troca é literal:
+Em cada uma das seis primeiras linhas da tabela "Quem troca" do cabeçalho
+(`DialogoDeBaixa`, `PedidosDoEspaco`, `FichaDoContrato`, `FaturamentoPage`,
+`ContratosPage`, `DialogoAbrirChamado`), a troca é literal:
 
 ```ts
 // antes
@@ -5142,12 +6295,170 @@ recebe.** A tela que não tiver `espacoId` à mão pega com
 `const { espacoId } = useEspacoAtivo();` — o mesmo hook que `useContas` usa por
 dentro (`useContas.ts:10`).
 
+🔴 **O TIPO DOS FILHOS ACOMPANHA, e são DOIS filhos nesta passada.**
+
+`AddPedidoDialog` recebe a lista de `PedidosDoEspaco` e hoje a tipa como
+`readonly Cliente[]` (`:130`); medido, ele lê só `c.id` e `c.nome`, no `<select>`
+de `:328-332`. A prop passa a:
+
+```ts
+import type { ClienteParaEscolha } from '../../../types';
+// ...
+  clientes: readonly ClienteParaEscolha[];
+```
+
+`DialogoEmitirFatura` recebe a lista de `FaturamentoPage` (`:4` importa, `:232`
+renderiza) e hoje a tipa como `readonly Conta[]` (`:71`); medido, ele lê
+`contas.length` (`:271`), `contas[0]?.id` (`:112`) e, no `<select>`, `c.id` e
+`c.nome` (`:272-275`) — nada fora da view. A prop passa a:
+
+```ts
+import type { ContaParaEscolha } from '../../types';
+// ...
+  contas: readonly ContaParaEscolha[];
+```
+
+⚠️ **O caminho do `import type` é relativo ao arquivo** — `DialogoEmitirFatura`
+vive em `features/empresa/components/`, um nível acima de
+`components/financeiro/`. Confira o caminho que os outros `import type` do mesmo
+arquivo já usam em vez de copiar o do `AddPedidoDialog`.
+
 🔴 **O compilador vai acusar cada campo que a tela lia e a view não tem.** Em
-`DialogoDeTransferencia` e `CartaoDeCredito` o candidato mais provável é
-`saldo_inicial` ou `dia_fechamento`. **Se uma tela da lista realmente precisar de
-um desses campos, ela NÃO pertence à lista** — ela é tela dona e volta para
-`useContas`, e isso vira uma linha de "assumido, revisar" no fecho. **Não
-acrescente a coluna à view para calar o compilador.**
+`CartaoDeCredito` o candidato mais provável é `dia_fechamento`/`dia_vencimento`
+— e é por isso que ela **não** está na lista de troca. **Se uma tela da lista
+realmente precisar de um campo fora da view, pare e reporte
+`DONE_WITH_CONCERNS`:** ela é tela dona e volta para `useContas`, e isso vira uma
+linha de "assumido, revisar" no fecho. **Não acrescente a coluna à view para
+calar o compilador.**
+
+- [ ] **Step 4b: A sétima — Lançamentos, pela opção nova de `useGastosData`**
+
+🔴 **`LancamentosPage` não chama `useContas`** (medido, ver o cabeçalho): a troca
+é em `useGastosData`, e ela é **opt-in**, para o app Pessoal não mudar de
+comportamento.
+
+Em `app/src/features/gastos/useGastosData.ts`, a opção nova, no molde do
+`todosOsTipos` que a Task 17 já estabeleceu ali:
+
+```ts
+export type OpcoesGastosData = {
+  /** (o docblock existente de `todosOsTipos`, intacto) */
+  todosOsTipos?: boolean;
+  /**
+   * DE ONDE vem a lista de contas (fase Hierarquia, 22/09).
+   *
+   * `'completa'` (o padrao) e `useContas()` -- a tabela inteira, com saldo,
+   * limite e ciclo de cartao. E o que `GastosPage` e `CompartilharPage` (app
+   * PESSOAL) continuam recebendo sem mudar a chamada: la a pessoa e DONA do
+   * proprio espaco, e a policy da 0071 nao recorta nada para ela.
+   *
+   * `'para-escolha'` e a view `contas_para_escolha` (0071 BLOCO C): id, nome,
+   * tipo e arquivada, e mais nada. So a `LancamentosPage` (Volt Empresa) pede
+   * essa origem, e o motivo e a regua desta fase -- um cargo com `lancar` e sem
+   * `ver_contas` NAO ve a tabela `contas`, e sem a view o seletor de conta da
+   * linha rapida ficaria VAZIO: lancar deixaria de funcionar para o cargo mais
+   * comum do produto (caso 1 da spec 7).
+   */
+  contas?: 'completa' | 'para-escolha';
+};
+```
+
+O tipo de saída passa a carregar a união, porque é o que o consumidor recebe:
+
+```ts
+export type GastosData = {
+  // ... (o resto intacto)
+  /**
+   * Com `contas: 'para-escolha'` vem o recorte da view; sem a opcao, a `Conta`
+   * completa de sempre. `ContaParaEscolha` e um SUBCONJUNTO de `Conta`, entao
+   * todo consumidor que so le id/nome/tipo/arquivada compila com os dois.
+   */
+  contas: Conta[] | ContaParaEscolha[];
+  // ...
+};
+```
+
+E o corpo do hook. **As duas consultas são declaradas sempre** — hook não se
+chama condicionalmente —, e `enabled` é quem decide qual sai para a rede:
+
+```ts
+export function useGastosData(opcoes: OpcoesGastosData = {}): GastosData {
+  const { todosOsTipos = false, contas: origemDasContas = 'completa' } = opcoes;
+  const { espacoId } = useEspacoAtivo();
+  const paraEscolha = origemDasContas === 'para-escolha';
+
+  // 🔴 OS DOIS HOOKS SAO SEMPRE CHAMADOS, e so um deles vai a rede. Chamar
+  // condicionalmente quebraria a ordem dos hooks do React; `enabled: false`
+  // deixa a query parada, sem requisicao e sem dado.
+  const contasQuery = useContas({ enabled: !paraEscolha });
+  const contasEscolhaQuery = useContasParaEscolha(paraEscolha ? espacoId : null);
+
+  const contas: Conta[] | ContaParaEscolha[] = paraEscolha
+    ? (contasEscolhaQuery.data ?? [])
+    : (contasQuery.data ?? []);
+  const contasPendente = paraEscolha ? contasEscolhaQuery.isLoading : contasQuery.isLoading;
+  const contasComErro = paraEscolha ? contasEscolhaQuery.isError : contasQuery.isError;
+  // ... e `loading`/`erro` passam a usar `contasPendente`/`contasComErro` no
+  // lugar de `contasQuery.isLoading`/`contasQuery.isError`.
+```
+
+⚠️ **`useContasParaEscolha(null)` já não dispara** (`enabled: espacoId !== null`,
+Step 3) — é por isso que o `espacoId` vai condicionado, sem `enabled` extra.
+
+🔴 **MEDIDO — `useContas()` hoje não aceita argumento nenhum**
+(`app/src/lib/hooks/useContas.ts:9-16`). Acrescente a opção lá, no molde do
+`enabled` que ele já usa, **aditiva** (sem argumento = comportamento de sempre):
+
+```ts
+export function useContas(opcoes: { enabled?: boolean } = {}) {
+  const { enabled = true } = opcoes;
+  const { espacoId } = useEspacoAtivo();
+  return useQuery({
+    queryKey: queryKeys.contas.lista(espacoId),
+    // `enabled` do chamador ENTRA JUNTO da guarda de espaço, nunca no lugar
+    // dela: `useGastosData` com `contas: 'para-escolha'` desliga esta consulta,
+    // e o espaço nulo continua desligando as duas.
+    enabled: espacoId !== null && enabled,
+    queryFn: () => listarContas(exigirEspaco(espacoId)),
+  });
+}
+```
+
+**Nenhum chamador existente muda:** todos chamam `useContas()`, e o default
+`enabled = true` é o comportamento de hoje, letra por letra.
+
+Em `app/src/features/empresa/pages/LancamentosPage.tsx:126`, a chamada:
+
+```tsx
+  const { loading, erro, categorias, contas, transacoes, adicionarGasto, editarGasto } = useGastosData({
+    todosOsTipos: true,
+    // Fase Hierarquia (22/09): a lista de contas vem da view, e nao da tabela.
+    // Um cargo com `lancar` e sem `ver_contas` nao alcanca `public.contas` --
+    // sem isto, o seletor da linha rapida ficaria vazio e lancar pararia de
+    // funcionar para o cargo mais comum do produto.
+    contas: 'para-escolha',
+  });
+```
+
+**Nada mais muda nesta página.** Medido em 22/09, `contas` é consumida em três
+lugares e os três cabem no recorte da view: `:308`
+(`useEscritaGuardada(contas.map((c) => c.id))`, só ids) e `:431` (a prop de
+`LinhaRapidaLancamento`), além da própria desestruturação.
+
+Em `app/src/features/empresa/components/LinhaRapidaLancamento.tsx`, a prop muda
+de tipo (`:10` e `:14`) — e **só** de tipo:
+
+```ts
+import type { Categoria, TipoTransacao } from '../../../types';
+import type { ContaParaEscolha } from '../../../types';
+// ...
+  contas: ContaParaEscolha[];
+```
+
+e as duas funções auxiliares do arquivo acompanham: `contaPadrao(contasAtivas:
+ContaParaEscolha[], ...)` (`:65`) e `mensagemContaSumiu(anterior:
+ContaParaEscolha | undefined, nova: ContaParaEscolha)` (`:79`). Medido, elas leem
+`id`, `nome`, `tipo` e `arquivada` — as quatro estão na view.
 
 - [ ] **Step 5: Rodar e ver passar**
 
@@ -5169,7 +6480,7 @@ Expected: zero avisos.
 
 ```bash
 git add app/src/types app/src/lib app/src/features app/tests
-git commit -m "feat(hierarquia): listas de escolha pela view -- nove telas escolhem conta e cliente sem ver o cadastro"
+git commit -m "feat(hierarquia): listas de escolha pela view -- sete telas escolhem conta e cliente sem ver o cadastro"
 ```
 
 ---
@@ -5182,6 +6493,7 @@ git commit -m "feat(hierarquia): listas de escolha pela view -- nove telas escol
 - Modify: `app/src/features/empresa/components/EditorDeCargo.tsx:138-146,229-233`
 - Modify: `app/src/features/empresa/hierarquia/DialogoCriarCargo.tsx:317-329`
 - Test: `app/tests/visual-empresa/matriz-de-cargo.spec.ts`
+- Test: `app/tests/cargo-novo-nasce-base.spec.ts` (unit puro, caso 7.6 da spec)
 
 **Interfaces:**
 - Consumes: Task 1 (`MODULOS`, `ACOES_SEM_VER`, `fecharCoerencia`,
@@ -5243,7 +6555,7 @@ async function prepararRede(page: import('playwright/test').Page) {
   await injetarSessaoFake(page, UID);
 }
 
-test('3.1: a matriz tem UMA linha por modulo, com o rotulo do modulo', async ({ page }) => {
+test('3.1: a matriz tem UMA linha por modulo, e nada alem delas', async ({ page }) => {
   await prepararRede(page);
   await page.goto('/empresa/pessoas');
   await page.getByRole('button', { name: 'Faturista' }).click();
@@ -5255,8 +6567,14 @@ test('3.1: a matriz tem UMA linha por modulo, com o rotulo do modulo', async ({ 
       modulo.id,
     ).toBeVisible();
   }
-  // E os dois grupos ANTIGOS sumiram.
+  // E sao EXATAMENTE doze linhas de corpo: uma por modulo, sem linha extra e
+  // sem modulo repetido. Sem esta contagem, uma matriz com treze linhas (ou com
+  // a mesma linha duas vezes) passaria no laco acima.
+  await expect(page.getByRole('row').filter({ has: page.getByRole('rowheader') }))
+    .toHaveCount(MODULOS.length);
+  // E os DOIS grupos ANTIGOS sumiram -- conferir so um deixaria o outro vivo.
   await expect(page.getByText('Gestão e equipe')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Lançamentos' })).toHaveCount(0);
 });
 
 test('3.1: marcar `Emitir faturas` marca `Ver faturas` sozinho (fecharCoerencia)', async ({ page }) => {
@@ -5275,50 +6593,92 @@ test('3.1: marcar `Emitir faturas` marca `Ver faturas` sozinho (fecharCoerencia)
   await expect(ver).toBeChecked();
 });
 
-test('3.1: desmarcar `Ver faturas` desmarca as acoes do modulo, com aviso na tela', async ({ page }) => {
+test('3.1: a implicacao e de MAO UNICA -- desmarcar a acao preserva o `Ver`, desmarcar o `Ver` leva as acoes', async ({ page }) => {
   await prepararRede(page);
   await page.goto('/empresa/pessoas');
   await page.getByRole('button', { name: 'Faturista' }).click();
 
+  // 🔴 A REGRA DA SPEC §6.5 TEM UM SENTIDO SO: "marcar acao marca o ver;
+  // desmarcar o ver desmarca as acoes". O caminho de volta NAO existe -- modulo
+  // so de leitura (`ver` marcado, nenhuma acao) e estado VALIDO e comum: e o
+  // cargo que consulta o Faturamento sem poder emitir nada. Um teste que
+  // exigisse "desmarcar a ultima acao desmarca o ver" estaria cobrando o
+  // contrario da spec, e o conserto seria estragar `alternarAcao`.
   const ver = page.getByRole('checkbox', { name: 'Ver faturas' });
-  const acao = page.getByRole('checkbox', { name: 'Emitir faturas' });
-  await acao.check();
-  // ANCORA POSITIVA: o cenario montou -- os dois estao marcados.
-  await expect(ver).toBeChecked();
-  await expect(acao).toBeChecked();
+  const emitir = page.getByRole('checkbox', { name: 'Emitir faturas' });
+  const anular = page.getByRole('checkbox', { name: 'Anular faturas e emitir notas de crédito' });
 
+  // ANCORA POSITIVA: os tres comecam desmarcados, e marcar as duas acoes
+  // arrasta o `Ver` (o mecanismo de `fecharCoerencia` esta vivo).
+  await expect(ver).not.toBeChecked();
+  await emitir.check();
+  await anular.check();
+  await expect(ver).toBeChecked();
+
+  // IDA: desmarcar UMA acao nao mexe no `Ver` -- e nem na outra acao.
+  await emitir.uncheck();
+  await expect(emitir).not.toBeChecked();
+  await expect(ver).toBeChecked();
+  await expect(anular).toBeChecked();
+
+  // E desmarcar a ULTIMA acao tambem nao: o modulo fica so de leitura.
+  await anular.uncheck();
+  await expect(anular).not.toBeChecked();
+  await expect(ver).toBeChecked();
+
+  // VOLTA: com as acoes de novo marcadas, desmarcar o `Ver` leva as duas.
+  await emitir.check();
+  await anular.check();
+  await expect(ver).toBeChecked();
   await ver.uncheck();
   await expect(ver).not.toBeChecked();
-  await expect(acao).not.toBeChecked();
+  await expect(emitir).not.toBeChecked();
+  await expect(anular).not.toBeChecked();
   await expect(page.getByText('As ações deste módulo foram desmarcadas junto.')).toBeVisible();
 });
 
-test('3.1: o `Ver` do modulo BASE fica marcado e desabilitado', async ({ page }) => {
+test('3.1: o modulo BASE nao tem caixa `Ver` -- ele diz "sempre visivel"', async ({ page }) => {
   await prepararRede(page);
   await page.goto('/empresa/pessoas');
   await page.getByRole('button', { name: 'Faturista' }).click();
 
-  const verBase = page.getByRole('checkbox', { name: 'Ver Lançamentos' });
-  // ANCORA POSITIVA: ele existe e esta marcado -- todo cargo ve Lancamentos.
-  await expect(verBase).toBeChecked();
-  await expect(verBase).toBeDisabled();
+  const linhaBase = page.getByRole('row').filter({
+    has: page.getByRole('rowheader', { name: 'Lançamentos' }),
+  });
+  // ANCORA POSITIVA: a linha existe e mostra as ACOES de Lancamentos...
+  await expect(linhaBase.getByRole('checkbox', { name: 'Lançar despesa e receita' })).toBeVisible();
+  // ...e o texto no lugar da caixa "Ver".
+  await expect(linhaBase.getByText('sempre visível')).toBeVisible();
+  // E NAO ha caixa "Ver" nenhuma nesta linha: uma caixa marcada e desabilitada
+  // seria um controle que mente. A contagem e a das acoes, nao acoes + 1.
+  await expect(linhaBase.getByRole('checkbox')).toHaveCount(5);
+  // E o rotulo inventado nunca existiu na tela.
+  await expect(page.getByRole('checkbox', { name: 'Ver Lançamentos' })).toHaveCount(0);
 });
 
-test('3.1: `Criar e apagar categorias do setor` NAO arrasta o `Ver` de Equipe', async ({ page }) => {
+test('3.1: NENHUMA acao de Equipe arrasta `Gerir pessoas e cargos`', async ({ page }) => {
   await prepararRede(page);
   await page.goto('/empresa/pessoas');
   await page.getByRole('button', { name: 'Faturista' }).click();
 
-  const verEquipe = page.getByRole('checkbox', { name: 'Ver Equipe' });
+  // O rotulo do `ver` de Equipe e o da §4.1 -- `ROTULO_PERMISSAO.gerir_pessoas`,
+  // medido em `app/src/lib/permissoes.ts:95`. "Ver Equipe" nao existe.
+  const verEquipe = page.getByRole('checkbox', { name: 'Gerir pessoas e cargos' });
   const categorias = page.getByRole('checkbox', { name: 'Criar e apagar categorias do setor' });
-  // ANCORA POSITIVA: o vizinho arrasta -- `gerir_cargos` marca o `Ver`.
-  await page.getByRole('checkbox', { name: 'Criar e apagar cargos abaixo do dela' }).check();
-  await expect(verEquipe).toBeChecked();
-  await page.getByRole('checkbox', { name: 'Criar e apagar cargos abaixo do dela' }).uncheck();
+  const cargos = page.getByRole('checkbox', { name: 'Criar e apagar cargos abaixo do dela' });
 
-  // E `gerir_categorias` nao: categorias sao base.
+  // ANCORA POSITIVA: o mecanismo de arrasto ESTA VIVO -- em outro modulo ele
+  // funciona. Sem esta ancora, os dois `not.toBeChecked()` abaixo passariam com
+  // `fecharCoerencia` apagada.
+  await page.getByRole('checkbox', { name: 'Emitir faturas' }).check();
+  await expect(page.getByRole('checkbox', { name: 'Ver faturas' })).toBeChecked();
+
+  // E as DUAS acoes de Equipe nao arrastam nada (`ACOES_SEM_VER`).
   await categorias.check();
   await expect(categorias).toBeChecked();
+  await expect(verEquipe).not.toBeChecked();
+  await cargos.check();
+  await expect(cargos).toBeChecked();
   await expect(verEquipe).not.toBeChecked();
 });
 
@@ -5332,6 +6692,51 @@ test('3.1: o aviso do `anexar_nota` continua na tela', async ({ page }) => {
   await expect(page.getByText(/qualquer pessoa logada consegue anexar nota hoje/)).toBeVisible();
 });
 ```
+
+- [ ] **Step 1b: O caso 7.6, em unit puro**
+
+🔴 **Cargo NOVO nasce só com Lançamentos, e isso ganha prova própria** (spec §7,
+caso 6). É unit puro porque a afirmação é sobre uma **constante** — não precisa de
+browser, e um teste de fumaça a mais violaria a regra de um por fase.
+
+```ts
+// app/tests/cargo-novo-nasce-base.spec.ts
+import { expect, test } from 'playwright/test';
+import { MODULOS, VERBOS_DE_PARTIDA } from '../src/features/empresa/hierarquia/DialogoCriarCargo';
+import { fecharCoerencia } from '../src/lib/permissoes';
+import type { Permissao } from '../src/lib/permissoes';
+
+test('7.6: o formulario de cargo novo nasce com os tres verbos do modulo BASE', () => {
+  // ANCORA POSITIVA: sao exatamente os tres do default da 0030 (:80-87).
+  expect([...VERBOS_DE_PARTIDA].sort()).toEqual(['anexar_nota', 'editar_proprio', 'lancar']);
+
+  // E NENHUM `ver` -- nem os oito novos, nem `parametrizar_fiscal`,
+  // `usar_consultor` ou `gerir_pessoas`, que sao o `ver` dos outros modulos.
+  const versDeTodosOsModulos = MODULOS
+    .map((m) => m.ver)
+    .filter((v): v is Permissao => v !== null);
+  expect(versDeTodosOsModulos.length).toBeGreaterThan(0); // a lista nao esta vazia
+  for (const ver of versDeTodosOsModulos) {
+    expect(VERBOS_DE_PARTIDA, `o cargo novo nasce com ${ver}`).not.toContain(ver);
+  }
+});
+
+test('7.6: o conjunto de partida ja e COERENTE -- o gatilho da 0071 nao o recusaria', () => {
+  const fechado = fecharCoerencia(VERBOS_DE_PARTIDA);
+  // Ancora positiva: os tres sobreviveram ao fechamento...
+  expect(fechado.size).toBe(VERBOS_DE_PARTIDA.length);
+  // ...e nada entrou sozinho. Se o fechamento acrescentasse um `ver`, o
+  // formulario estaria nascendo com alcada que ninguem pediu.
+  expect([...fechado].sort()).toEqual([...VERBOS_DE_PARTIDA].sort());
+});
+```
+
+⚠️ **`VERBOS_DE_PARTIDA` precisa ser exportado.** Medido em 22/09, ele existe em
+`app/src/features/empresa/hierarquia/DialogoCriarCargo.tsx:100` como constante de
+módulo **sem `export`**; acrescente o `export` — nada mais muda no arquivo.
+
+Run: `cd app && npx playwright test --project=unit tests/cargo-novo-nasce-base.spec.ts`
+Expected: `2 passed`.
 
 ⚠️ **Confira os helpers de mock antes de escrever:** `interceptarPerfilAcesso`,
 `interceptarRest` e `injetarSessaoFake` vivem em `tests/visual/helpers/` e são
@@ -5447,23 +6852,39 @@ export function CampoDePermissoes({
                     {modulo.rotulo}
                   </th>
                   <td className="py-1.5 pr-2">
-                    <CaixaDeVerbo
-                      // O módulo base não tem `ver`: a caixa fica marcada e
-                      // desabilitada, porque todo cargo vê Lançamentos.
-                      rotulo={`Ver ${modulo.rotulo}`}
-                      marcado={marcado}
-                      desabilitado={modulo.ver === null || foraDoAlcance}
-                      titulo={
-                        modulo.ver === null
-                          ? 'Todo cargo vê os lançamentos que o escopo dele alcança.'
-                          : foraDoAlcance
+                    {modulo.ver === null ? (
+                      // 🔴 O MÓDULO BASE NÃO TEM CAIXA "Ver", e isso não é
+                      // economia de pixel: uma caixa marcada e desabilitada é um
+                      // controle que mente — ela parece ter estado, e não tem.
+                      // Todo cargo vê Lançamentos, sempre, e o texto diz isso.
+                      <span className="px-3 text-[13px] text-text-muted">sempre visível</span>
+                    ) : (
+                      <CaixaDeVerbo
+                        // 🔴 O RÓTULO É O DA §4.1, lido de `ROTULO_PERMISSAO` —
+                        // "Ver faturas", "Ver contas, saldos e títulos",
+                        // "Gerir pessoas e cargos". NUNCA `Ver ${modulo.rotulo}`:
+                        // isso produziria "Ver Faturamento" e "Ver Equipe", que
+                        // não existem em lugar nenhum do produto, e a tela
+                        // passaria a ter DUAS convenções de rótulo para o mesmo
+                        // verbo — a da matriz e a de `ROTULO_PERMISSAO`.
+                        rotulo={ROTULO_PERMISSAO[modulo.ver]}
+                        marcado={marcado}
+                        desabilitado={foraDoAlcance}
+                        titulo={
+                          foraDoAlcance
                             ? 'Fora do seu alcance: você não tem este verbo.'
                             : undefined
-                      }
-                      aoAlternar={(v) => alternarVer(modulo, v)}
-                    />
+                        }
+                        aoAlternar={(v) => alternarVer(modulo, v)}
+                      />
+                    )}
                   </td>
-                  <td className="flex flex-col py-1.5">
+                  {/* ⚠️ O `<td>` NÃO é `flex flex-col`: trocar o `display` de uma
+                      célula a tira do algoritmo de tabela, e as colunas param de
+                      alinhar entre as linhas. O empilhamento vai num `<div>`
+                      DENTRO dela. */}
+                  <td className="py-1.5">
+                    <div className="flex flex-col">
                     {modulo.acoes.map((acao) => (
                       <div key={acao} className="flex flex-col">
                         <CaixaDeVerbo
@@ -5491,6 +6912,7 @@ export function CampoDePermissoes({
                         As ações deste módulo foram desmarcadas junto.
                       </p>
                     )}
+                    </div>
                   </td>
                 </tr>
               );
@@ -5605,6 +7027,9 @@ com a matriz, o que ela controla é a largura mínima da tabela dentro do
 Run: `cd app && npm run build`
 Expected: sucesso.
 
+Run: `cd app && npx playwright test --project=unit tests/cargo-novo-nasce-base.spec.ts`
+Expected: `2 passed`.
+
 Run: `cd app && npx playwright test --project=visual-empresa tests/visual-empresa/matriz-de-cargo.spec.ts`
 Expected: `6 passed`.
 
@@ -5642,9 +7067,21 @@ git commit -m "feat(hierarquia): a tela de cargo vira matriz por modulo, com a c
 🔴 **UM teste de browser de fumaça, e só.** É a regra do repo desde 02/09: unit
 nas puras + **um** teste de fumaça por fase, sem simular ponteiro. O fino — a
 matriz de cargo bloco a bloco, o Painel enxuto — o dono valida à mão. O que este
-arquivo prova é o que a spec §8 pede: **três itens na barra com só Consultor, e
-`/empresa/contratos` redirecionando ao Painel**; **treze itens com todos os
-`ver`**.
+arquivo prova é o que a spec §8 pede: **três itens na barra com só Consultor**,
+**`/empresa/contratos` redirecionando ao Painel**, **o seletor de conta da linha
+rápida com opções mesmo sem `ver_contas`** e **doze itens com todos os `ver`**.
+
+⚠️ **"DOZE itens", e não treze.** O cenário mocka `espacos_onde_posso` devolvendo
+`[]` e monta um cargo **sem `gerir_pessoas`** — de propósito, porque Hierarquia é
+decidida pela RPC e não por verbo do vínculo. Logo `itensParaNav(false, …)`
+entrega a barra inteira **menos Hierarquia**: doze. O teste sempre derivou a
+contagem de `itensParaNav`, então ele já estava certo; era a frase que não estava.
+
+⚠️ **O que a fumaça NÃO precisa provar, porque o PGlite já provou:** os casos
+**7.2** (`ver_vendas` + escopo próprios: vê só os pedidos que criou, `select *
+from clientes` → 0) e **7.4** (o dono vê tudo sem verbo marcado) são provados nas
+Tasks 3, 5 e 7, sob RLS de verdade. Duplicá-los num browser com rede mockada
+provaria menos, não mais: o mock devolve o que o teste mandou devolver.
 
 🔴 **REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real.**
 Nenhum teste pode criar usuário no Supabase de produção.
@@ -5745,16 +7182,62 @@ test(`7.1: cargo só com Consultor — a barra tem ${ROTULOS_SO_CONSULTOR.length
   await expect(page.getByRole('link', { name: 'Faturamento' })).toHaveCount(0);
 });
 
-test('7.1: cargo só com Consultor — /empresa/contratos por URL cai no Painel', async ({ page }) => {
+test('7.1: cargo só com Consultor — as DOZE rotas de módulo caem no Painel', async ({ page }) => {
   await prepararRede(page, SO_CONSULTOR);
 
-  await page.goto('/empresa/contratos');
+  // 🔴 AS DOZE, EM LAÇO, NUM TESTE SÓ. Provar `/empresa/contratos` e parar
+  // aferiria `RotaPorModulo` numa das doze aplicações — e é justamente a rota
+  // esquecida no registro (Task 9, Step 2) que este teste existe para pegar.
+  // A lista é a MESMA do Step 2 da Task 9, na mesma ordem.
+  const ROTAS_DE_MODULO = [
+    '/empresa/contas',
+    '/empresa/comercial',
+    '/empresa/vendas',
+    '/empresa/contratos',
+    '/empresa/faturamento',
+    '/empresa/suporte',
+    '/empresa/dre',
+    '/empresa/analises',
+    '/empresa/orcamento',
+    '/empresa/consultor',
+    '/empresa/perfil/fiscal',
+    '/empresa/perfil/suporte',
+  ];
+  expect(ROTAS_DE_MODULO).toHaveLength(12); // âncora: a lista não encolheu
 
-  // A URL prova o redirect — uma tela em branco no caminho certo passaria por
-  // uma asserção só de conteúdo.
-  await expect(page).toHaveURL(/\/empresa$/);
+  for (const rota of ROTAS_DE_MODULO) {
+    await page.goto(rota);
+    // A URL prova o redirect — uma tela em branco no caminho certo passaria por
+    // uma asserção só de conteúdo.
+    await expect(page, rota).toHaveURL(/\/empresa$/);
+  }
+
+  // ÂNCORA POSITIVA, no fim: o Painel realmente monta (D2 — ele é visível para
+  // todo membro). Sem ela, doze redirects para uma tela quebrada passariam.
   await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Contratos' })).toHaveCount(0);
+});
+
+test('7.1: cargo só com Consultor — o seletor de conta da linha rápida TEM opções', async ({ page }) => {
+  // 🔴 ESTA É A PROVA REAL DO CAMINHO DA VIEW, e é o caso 1 de aceitação da spec
+  // §7, literal: *"Lançar funciona (view de contas responde)"*. Um cargo com
+  // `lancar` e sem `ver_contas` não alcança `public.contas`; se a linha rápida
+  // ainda lesse a tabela, o seletor viria VAZIO — e nada mais nesta fase acusaria
+  // isso, porque a tela não dá erro, ela só não oferece conta nenhuma.
+  await prepararRede(page, SO_CONSULTOR);
+  // A view é a fonte da linha rápida (Task 11). A tabela `contas` fica no
+  // `page.route` genérico, devolvendo `[]`: é o que a policy da 0071 faria.
+  await interceptarRest(page, 'contas_para_escolha', [
+    { id: 'conta-fumaca', espaco_id: EMPRESA_ID, nome: 'Banco Principal', tipo: 'banco', arquivada: false },
+  ]);
+
+  await page.goto('/empresa/lancamentos');
+
+  const seletor = page.getByLabel('Conta');
+  // ÂNCORA POSITIVA: o seletor existe...
+  await expect(seletor.first()).toBeVisible();
+  // ...e tem a conta que a VIEW devolveu.
+  await expect(seletor.first().getByRole('option', { name: 'Banco Principal' })).toHaveCount(1);
 });
 
 test(`7.5: cargo com todos os verbos — a barra tem ${ROTULOS_TODOS.length} itens e Contratos abre`, async ({ page }) => {
@@ -5769,13 +7252,25 @@ test(`7.5: cargo com todos os verbos — a barra tem ${ROTULOS_TODOS.length} ite
   await expect(page.getByRole('link', { name: 'Faturamento' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Suporte' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Consultor' })).toBeVisible();
+  // E Hierarquia NÃO está lá: o cenário mocka `espacos_onde_posso` com `[]`, e
+  // ela é decidida pela RPC. São doze, não treze — e é por isso que a contagem
+  // acima é DERIVADA de `itensParaNav`, nunca cravada.
+  await expect(page.getByRole('link', { name: 'Hierarquia' })).toHaveCount(0);
 });
 ```
+
+⚠️ **O seletor `getByLabel('Conta')` tem de casar com o que a linha rápida
+renderiza.** Abra `app/src/features/empresa/components/LinhaRapidaLancamento.tsx`
+e use o rótulo real do `<label>` do campo de conta; se ele não tiver rótulo
+acessível, use o `data-testid` que a T24 da fase Contas deixou. **Não invente o
+seletor** — um `toHaveCount(1)` sobre um seletor que não existe falha, mas um
+`toBeVisible()` sobre o elemento errado passa por acaso.
 
 - [ ] **Step 2: Rodar e ver passar**
 
 Run: `cd app && npx playwright test --project=visual-empresa tests/visual-empresa/ver-por-modulo-fumaca.spec.ts`
-Expected: `3 passed`.
+Expected: `4 passed`. **São 4 `test(` neste arquivo** — os três do desenho
+original mais o do seletor de conta da linha rápida.
 
 ⚠️ Se a contagem do primeiro teste vier maior que 3, o `interceptarRest` do
 vínculo não pegou e `useMeuVinculo` caiu no `page.route` genérico. **Confira a
@@ -5811,18 +7306,20 @@ Três edições:
 
 2. **Uma seção nova da fase**, no molde das anteriores, com a entrega, as duas
    migrations, os números medidos (27 valores no enum, 14 policies reescritas, 2
-   views, 7 RPCs, 1 coluna com backfill, 1 gatilho, 9 telas trocando de hook) e a
+   views, 7 RPCs, 1 coluna com backfill, 1 gatilho, 8 telas trocando de hook) e a
    nota de que **nada foi aplicado em produção**.
 
-3. **As dívidas novas**, a partir de **266** (a última hoje é a 265):
+3. **As dívidas novas, 266 a 273** (a última hoje é a 265):
 
 ```md
 | 266 | **Escopo em `clientes`, `contas` e `fornecedores` continua sendo só o espaço** — cadastro não tem setor nem autor. Vhsys tem "Somente deste usuário" para Clientes; é candidato de fase futura (spec §9) |
 | 267 | **`projetos` continua transversal** — decisão de 03/09, não reaberta nesta fase |
 | 268 | **Policies de ESCRITA não ganharam a perna do `ver`** — a coerência é imposta pelo gatilho `trg_cargos_coerencia_de_modulo`, que torna impossível ter a ação sem o `ver`. Se o gatilho cair, escrever sem poder ler volta a ser possível |
-| 269 | **`ver_dre_analises` não tem ponto de aplicação no banco** — não há tabela `dre` nem `analises`; as duas abas calculam sobre `transacoes`, recortada só por escopo. Ele governa aba, rota e blocos do Painel, e está declarado em `INERTE_POR_DECISAO` (`permissoes.spec.ts`). Consequência real: **quem não tem o verbo continua podendo somar a DRE pela API**, lendo `transacoes` direto |
+| 269 | **`ver_dre_analises` não recorta nenhuma tabela** — não há `dre` nem `analises`; as duas abas calculam sobre `transacoes`, que continua recortada só por escopo. Ele governa aba, rota e blocos do Painel, e o ponto de aplicação dele na `0071` é a concessão em massa (BLOCO E) e a asserção G2 — ele **não** está em `INERTE_POR_DECISAO` nem em `MOTOR_PENDENTE`, e não pode estar (o varredor o encontra na migration). Consequência real: **quem não tem o verbo continua podendo somar a DRE pela API**, lendo `transacoes` direto |
 | 270 | **O Consultor de quem não tem `ver_orcamento` fica mais pobre** — `useInsightProativo` lê orçamentos e metas, que agora exigem o verbo. Texto mais pobre, nunca número errado |
 | 271 | **A concessão em massa da 0071 dá os oito verbos a TODO cargo** (D5) — ninguém perde acesso no deploy, e por isso **nenhum controle novo vale até o dono apertar os cargos na tela** |
+| 272 | **Um cargo legado sem `usar_consultor` PERDE a aba Consultor no instante do deploy** (D7) — hoje ela aparece para todo membro, e a concessão em massa dá só os **oito** `ver_<módulo>`; `usar_consultor` não é um deles. A spec autoriza D7 explicitamente, então a concessão **não** muda; conceder o verbo aos cargos que devem manter o Consultor é **decisão do dono**, e vai para `PENDENTE-DO-DONO` |
+| 273 | **`gerir_cargos` NÃO implica `gerir_pessoas`** — o módulo Equipe ficou fora da tabela do gatilho e as duas ações dele estão em `ACOES_SEM_VER`. O motivo é medido: a concessão em massa não dá `gerir_pessoas`, e exigir a implicação deixaria todo cargo legado com `gerir_cargos` impossível de salvar (`22023`), com a tela "consertando" por conta própria e alargando alçada. **Fechar essa coerência é decisão do dono** |
 ```
 
 🔴 **A dívida 269 é a mais importante da lista, e ela é honesta:** esta fase
@@ -5830,11 +7327,16 @@ Três edições:
 continua sendo o único recorte dessa tabela, e mudá-lo mexeria em Lançamentos,
 que é o módulo base. **Não a esconda no meio das outras.**
 
+🔴 **A 272 é a única em que alguém PERDE acesso no deploy**, e ela contrasta com
+D5 ("ninguém perde acesso"). A spec resolve a tensão a favor de D7 — o Consultor
+passa a exigir `usar_consultor` — mas o dono tem de **saber** disso antes de
+aplicar, não descobrir pelo funcionário reclamando.
+
 - [ ] **Step 5: `docs/PENDENTE-DO-DONO.md`**
 
-Dois itens novos, numerados a partir de **79** (o último hoje é o 78), na seção
-**"Configuração que só o dono faz"** o primeiro e em **"🔴 Prova que nenhum teste
-substitui"** o segundo:
+**Três** itens novos, numerados a partir de **79** (o último hoje é o 78): o 79 e
+o 81 na seção **"Configuração que só o dono faz"**, e o 80 em **"🔴 Prova que
+nenhum teste substitui"**.
 
 ```md
 ### 79. Apertar os verbos dos cargos das empresas já existentes
@@ -5871,6 +7373,31 @@ que não ter feito nada**, porque parece resolvido.
 
 **Detalhe:** as duas são separadas por causa do `55P04` (valor de enum não é
 utilizável na transação que o cria). A `0070` é oito `alter type` e nada mais.
+
+### 81. Decidir quem mantém a aba Consultor, e se `gerir_cargos` passa a exigir `gerir_pessoas`
+
+**O que fazer:** duas decisões de alçada, as duas na tela Hierarquia.
+
+1. **Consultor (D7).** Até esta fase a aba aparecia para **todo** membro. Agora
+   ela exige `usar_consultor`, e a concessão em massa da `0071` dá só os **oito**
+   `ver_<módulo>` — `usar_consultor` não está entre eles. Então, no instante do
+   deploy, **todo cargo que não tinha o verbo perde a aba**. Marque `usar_consultor`
+   nos cargos que devem continuar com ela.
+2. **Equipe.** Hoje um cargo pode ter `gerir_cargos` (criar e apagar cargos abaixo
+   do dela) **sem** `gerir_pessoas` (ver a aba Hierarquia), e o sistema aceita. A
+   fase deixou assim de propósito: exigir a implicação travaria todo cargo legado
+   nessa situação, e a tela o "consertaria" concedendo `gerir_pessoas` sozinha —
+   alargando alçada sem você mandar. **Se você quiser a regra**, ela entra numa
+   migration futura, junto de um backfill explícito.
+
+**Por que só você:** é a matriz de alçadas da SUA empresa (`3.1`). Nenhum agente
+sabe quem deve falar com o Consultor nem quem deve enxergar a Hierarquia.
+
+**Custo de não fazer:** (1) funcionário abre o app e a aba Consultor sumiu, sem
+aviso; (2) a incoerência de Equipe continua possível — sem prejuízo de segurança,
+mas com uma tela de cargo que aceita um estado que a régua da fase não abençoa.
+
+**Detalhe:** dívidas 272 e 273 do `ROADMAP-EMPRESA.md`; spec D7 e §4.2.
 ```
 
 - [ ] **Step 6: `docs/MAPA-DE-PROCESSOS.md` — só se o placar mudar**
@@ -5909,7 +7436,7 @@ git commit -m "docs(hierarquia): fecho da fase -- divida 157 fechada, dividas 26
 | 8 | navegação | a barra depende do cargo |
 | 9 | `RotaPorModulo` | doze rotas guardadas |
 | 10 | Painel | bloco a bloco, e o escondido não monta |
-| 11 | listas de escolha | dois hooks + nove telas |
+| 11 | listas de escolha | dois hooks + sete telas |
 | 12 | tela de cargo | a matriz |
 | 13 | fumaça + docs | o portão e o registro |
 
@@ -5924,10 +7451,15 @@ que vem depois. O resto da divisão é a da spec, com **duas correções medidas
   `0057:1259-1261` e `0058:854-861`). Sem reescrevê-las, o plano de cobrança de
   todo contrato da empresa continuaria à vista para quem perdeu o contrato, e a
   dívida 157 só ficaria meio fechada.
-- **A Task 11 ganhou `LinhaRapidaLancamento`** (em `LancamentosPage`), que a
-  spec §6.6 não nomeia mas a frase seguinte exige ("o lançamento escolhe conta
-  pela view"). Sem ela, **lançar para de funcionar** para todo cargo sem
-  `ver_contas` — que é o cargo mais comum do produto.
+- **A Task 11 ganhou `LancamentosPage`** (pela opção nova de `useGastosData`,
+  que alimenta a `LinhaRapidaLancamento`), que a spec §6.6 não nomeia mas a frase
+  seguinte exige ("o lançamento escolhe conta pela view"). Sem ela, **lançar para
+  de funcionar** para todo cargo sem `ver_contas` — que é o cargo mais comum do
+  produto. E **perdeu `DialogoDeTransferencia`** (já fora da lista da spec) **e
+  `DialogoDePagamentoDeFatura`**: medido em 22/09, os dois são abertos só de
+  `ContasPage.tsx` (`:387` e `:405`), que é tela dona e já está atrás de
+  `ver_contas`. As nove entradas da spec são **sete** arquivos distintos; menos o
+  diálogo de pagamento, mais `LancamentosPage`: **sete** arquivos de tela.
 
 🔴 **A Task 7 é o portão da metade de banco.** Se ela não fechar, **pare e
 relate**: nada das Tasks 8–13 tem valor sobre um modelo que não se sustenta.
@@ -5938,16 +7470,18 @@ relate**: nada das Tasks 8–13 tem valor sobre um modelo que não se sustenta.
 
 🔴 **Ao reler cada justificativa abaixo, a pergunta é: ela fala do NEGÓCIO ou do
 meu trabalho?** Em Faturamento, seis das dez "assumido, revisar" citavam custo de
-construir, e **as seis mudaram**. Estas seis falam de domínio ou de medição —
+construir, e **as seis mudaram**. Estas sete falam de domínio ou de medição —
 mas releia mesmo assim.
 
 | # | O que foi assumido | Por quê | Como invalidar |
 |---|---|---|---|
 | A1 | **`saldo_efetivado_da_conta` FILTRA (devolve 0) em vez de levantar `42501`**, divergindo da §5.2 da spec | Ela é `language sql`, recebe uma **conta** e não um espaço, e o próprio SQL da `0068:703` a declara espelho da policy: *"saldo_efetivado_da_conta FILTRA"*. Quatro funções a chamam **por linha** dentro de agregados. Fazê-la levantar mudaria o contrato de uma função que se comporta como policy desde que nasceu | O dono dizer que um saldo `0` exibido sem aviso é pior que um erro na tela |
 | A2 | **`metas` (+ `aportes`) recebe `ver_orcamento`**, mesmo sendo tabela do app **Pessoal** | Medido: na Empresa nenhuma aba lê `metas`; o único consumidor é `useInsightProativo` (Consultor). O verbo entra por ser a mesma família de planejamento, e no Pessoal nada muda porque lá a pessoa é dona do espaço | Descobrir uma tela de Empresa que leia `metas` fora do Consultor — aí o verbo é o daquela aba |
-| A3 | **`clientes_para_escolha` sai sem documento e sem `tem_documento`** | Medido: `clientes` **não tem** coluna de documento — ele vive em `cliente_documentos` (`0055:648-666`), lido só por escopo `tudo`, e trazê-lo de volta reabriria a dívida 78. `tem_documento` é completude de cadastro, não identificação | Um seletor de cliente real precisar distinguir dois homônimos, e o nome não bastar |
+| A3 | **`clientes_para_escolha` sai sem o documento, mas COM `tem_documento`** (alterado em 22/09, após auditoria) | Medido: `clientes` **não tem** coluna de documento — ele vive em `cliente_documentos` (`0055:653-663`), lido só por escopo `tudo`, e trazê-lo de volta reabriria a dívida 78. Mas `tem_documento` **é** coluna real de `clientes` (`0055:738`), e `FaturamentoPage:546` / `FichaDoContrato:197` a leem da carteira para alimentar o aviso "Cliente sem documento" de `QuadroDeTributos` — sem ela na view, as duas telas trocadas perderiam o aviso em silêncio. É completude, não o número | Um seletor de cliente real precisar distinguir dois homônimos, e o nome não bastar |
 | A4 | **`fornecedores` fica atrás de `ver_contas` e NÃO ganha view de escolha** | Grep de 22/09: nenhuma tela de outro módulo consome `useFornecedores` hoje. A view nasceria sem consumidor | Uma tela de Vendas, Contratos ou Lançamentos passar a oferecer fornecedor |
-| A5 | **`ver_dre_analises` fica em `INERTE_POR_DECISAO`**, sem ponto de aplicação no banco (dívida 269) | Não há tabela `dre` nem `analises`: as duas abas somam `transacoes`, que continua recortada só por escopo. Recortá-la pelo verbo mexeria em **Lançamentos**, que é o módulo base — a mesma tabela | O dono aceitar que a DRE seja somada sobre um subconjunto declarado de `transacoes`, e não sobre a tabela |
+| A5 | **`ver_dre_analises` fica na lista NORMAL de verbos**, com ponto de aplicação na `0071` (concessão do BLOCO E + asserção G2), e **não** em `INERTE_POR_DECISAO` (alterado em 22/09, após auditoria) | Medido: a `0071` nomeia o verbo em código executável, e `permissoes.spec.ts:179-182` só descarta comentário — o varredor o encontra. Uma entrada em `INERTE_POR_DECISAO` deixaria o teste "a exceção declarada continua sendo verdade" vermelho. O que continua verdade é a dívida **269**: não há tabela `dre` nem `analises`, as duas abas somam `transacoes`, e recortá-la pelo verbo mexeria em **Lançamentos**, o módulo base | O dono aceitar que a DRE seja somada sobre um subconjunto declarado de `transacoes`, e não sobre a tabela |
+| A6 | **`gerir_cargos` entra em `ACOES_SEM_VER` e o módulo Equipe fica fora do gatilho** | A concessão em massa dá os **oito** `ver_<módulo>`, e `gerir_pessoas` não é um deles: exigir `gerir_cargos ⇒ gerir_pessoas` deixaria todo cargo legado nessa situação impossível de salvar (`22023`), e `fecharCoerencia` o consertaria concedendo `gerir_pessoas` sozinha — alargamento de alçada sem decisão do dono. **A justificativa é de alçada, não de esforço** | O dono decidir que quem cria cargo tem de ver a Hierarquia — aí a regra entra numa migration com backfill explícito (dívida 273) |
+| A7 | **`DialogoDeTransferencia` E `DialogoDePagamentoDeFatura` ficam na tabela completa** (o segundo entrou em 22/09, 2ª onda) | Medido: cada um é aberto de um lugar só, `ContasPage.tsx:387` e `ContasPage.tsx:405`, que é tela dona e já está atrás de `ver_contas` (o `CartaoDeCredito`, que dispara o `aoPagar` do segundo, é tela dona também). Quem só alcança a view não consegue abrir nenhum dos dois de lugar nenhum, então trocá-los não abriria nada a ninguém. **A justificativa é de domínio (quem abre de onde), não de custo** | Um dos dois passar a ser aberto de Lançamentos ou de outra tela sem `ver_contas` |
 
 ---
 
@@ -5987,20 +7521,80 @@ mas releia mesmo assim.
   razão de domínio escrita na Task 6.
 - A spec supunha `clientes.documento` e "metas de receita em `metas`" → os dois
   medidos e corrigidos na seção **"O que foi MEDIDO"**.
-- `ver_dre_analises` não tem ponto de aplicação no banco → tratado na Task 7
-  (Step 7) e registrado como dívida 269.
+- `ver_dre_analises` não recorta tabela nenhuma → tratado na Task 7 (Step 7),
+  **na lista normal de verbos** (a `0071` o nomeia em código executável), e
+  registrado como dívida 269.
+
+**1b. A onda de correções de 22/09 (auditoria de pré-voo + três auditores
+externos), e onde cada uma caiu**
+
+| Achado | Onde foi aplicado |
+|---|---|
+| Rótulo da caixa "Ver" = `ROTULO_PERMISSAO[modulo.ver]`; módulo base sem caixa | Task 12, Step 3 e os testes de `matriz-de-cargo` |
+| `LancamentosPage` não usa `useContas`; a fonte é `useGastosData` | Task 11, cabeçalho e Step 4b |
+| `Expected: 11 passed` na Task 3 (1ª onda; a 2ª levou a **12**); o teste do backfill não executa o `update` | Task 3, Step 5 e o teste `4.2` |
+| `c_sem_ver_sup` no `declare`; as TRÊS RPCs de Suporte/Faturamento exercitadas | Task 6, Step 5 e o teste `8.6/10.5` |
+| `0071_down` DOWN-5 com instrução literal, assinatura e intervalo medido | Task 7, Step 6 e o Step 6b novo |
+| Auto-verificação **parcial** por passada (`docs/HARNESS.md:175-191`) | Tasks 3, 4, 5 e 6 — um `do $$` por passada, substituído pelo seguinte; Task 7 põe o BLOCO G |
+| `ACOES_SEM_VER = ['gerir_categorias', 'gerir_cargos']`; Equipe fora do gatilho | Interfaces, Task 1, Task 7 (BLOCO F e teste), dívida 273 |
+| Teste `7.4` roda sob `comoUsuario(db, a.dono, …)` e exige `tem === true` | Task 7 |
+| `RotaPorModulo` desenha esqueleto em voo, nunca `null` | Task 9, Step 1 |
+| Painel trata `isPending` de `useMeuVinculo`; `ProjecaoDoHero` com 3 props | Task 10, Interfaces e Step 4 |
+| "doze itens", não treze; dívida do Consultor (D7) e item do dono | Task 13, cabeçalho e Steps 4 e 5 |
+| `ver_dre_analises` **fora** de `INERTE_POR_DECISAO`, com comentário no spec | Task 1 (Step 5) e Task 7 (Step 7) |
+| "19 chamadas em 11 arquivos de teste" (medido) | Task 8, Steps 4 e 5 |
+| Teste de colunas proibidas descarta comentário antes de aferir | Task 11, Step 1 (`linhasDeCodigo`) |
+| `clientes_para_escolha` ganha `tem_documento` (coluna real, `0055:738`) | spec §5.2, Interfaces, Tasks 5 e 11, A3 |
+| Filhos tipados pelo tipo da view (`AddPedidoDialog`, `LinhaRapidaLancamento`) | Task 11, tabela de filhos e Steps 4/4b |
+| `DialogoDeTransferencia` fica em `useContas` (medido: só `ContasPage:387`) | spec §6.6, Task 11, A7 |
+| **2ª onda** — `0070` entra em `DECLARACOES` de `permissoes.spec.ts` | Task 2, Step 3b e a recontagem do Step 5 (`26 passed`) |
+| **2ª onda** — `semearOportunidade` aceita `responsavel`; a perna `responsavel_id` ganha caso | Task 3, fábrica e o teste `4.2` novo (11 → 12) |
+| **2ª onda** — `DialogoDePagamentoDeFatura` também fica em `useContas` (medido: só `ContasPage:405`) | Task 11, tabela dos dois diálogos, os dois testes e A7 |
+| **2ª onda** — `DialogoEmitirFatura` (`:71`) entra na tabela de filhos tipados pela view | Task 11, tabela de filhos e Files |
+| **2ª onda** — `p.qual ~* '(public\.)?contratos\M'` no lugar do `like` com prefixo | Tasks 3, 4, 5 (A3 dos parciais) e Task 7 (G3b) |
+| **2ª onda** — a implicação de coerência é de mão única, e o teste a percorre nos dois sentidos | Task 12, teste `3.1` reescrito em Faturamento |
+| **2ª onda** — divergência declarada: `RotaHierarquia` devolve `null`, o esqueleto nasce em `RotaPorModulo` | Task 9, cabeçalho e docblock |
+| `ver_contas` e `ver_comercial` nas uniões das views | spec §5.2, Task 5 |
+| Rollback comparado a uma FOTO do banco parado na `0070` | Task 7, `fotoDoCatalogo` e o teste `0071_down` |
+| Fumaça percorre as DOZE rotas em laço | Task 13 |
+| Filhas de contrato: semear as três, aferir as três | Task 3, teste `6.5/6.6` |
+| `montarSerieDoRio` pura, com teste dos dois estados | Task 10, Step 2b |
+| 7.2/7.4 já provados no PGlite (anotado); 7.6 em unit; fumaça da linha rápida | Task 13 (cabeçalho), Task 12 (Step 1b), Task 13 (teste novo) |
+| Ator negativo das RPCs isolado da alçada velha — **pela MENSAGEM, não por cargo semeado torto** (revisto na 2ª onda: o gatilho desligado saiu) | Task 6, Step 5 (as `raise` citam `ver_suporte` / `ver_faturamento`) e o teste `8.6/10.5`, com o dono de âncora positiva em `horas_a_faturar` |
+| Cosméticos (F15): `TresAtores` com `conta`/`cliente`, `criarUsuario`, chaves de cache simétricas, `<td>` sem `flex`, marcador do gatilho depois do `begin`, citações das filhas iguais às da T3, nomes de teste | Interfaces, Tasks 1, 3, 5, 6, 7, 8, 11, 12 |
 
 **2. Varredura de placeholders**
 
 Nenhum "TBD", "TODO", "implementar depois", "adicione tratamento de erro",
-"escreva os testes" ou "similar à Task N". As duas passagens que **não** trazem
-o código inteiro são as republicações de função da Task 6 e do `0071_down` — e
-elas trazem **assinatura exata, intervalo de linhas de origem, as duas edições
+"escreva os testes", "similar à Task N" ou "cole aqui". As passagens que **não**
+trazem o código inteiro são as republicações de função da Task 6 e do `0071_down`
+— e elas trazem **assinatura exata, intervalo de linhas de origem medido em
+22/09 (primeira linha, linha que abre o corpo e linha que fecha), as duas edições
 permitidas e o texto literal de cada guarda**, que é a mesma forma que
-`0069_down.sql` usa e que a asserção `G5` verifica. Todo `expect` negativo do
-plano tem âncora positiva no mesmo teste. Toda asserção de `update`/`delete`
-sob RLS usaria `affectedRows === 0` + releitura — **esta fase não tem nenhuma**,
-porque só mexe em SELECT, e isso está dito nas Global Constraints.
+`0069_down.sql` usa e que a asserção `G5` verifica. O DOWN-5, que era um
+comentário "cole aqui", virou um **passo** com sete instruções numeradas e um
+Step 6b que roda o arquivo isolado. Todo `expect` negativo do plano tem âncora
+positiva no mesmo teste. Toda asserção de `update`/`delete` sob RLS usaria
+`affectedRows === 0` + releitura — **esta fase não tem nenhuma**, porque só mexe
+em SELECT, e isso está dito nas Global Constraints.
+
+**2b. As contagens `Expected: N passed`, recontadas depois das mudanças**
+
+| Tarefa | Arquivo | `N passed` |
+|---|---|---|
+| 1 | `permissoes-modulos.spec.ts` | 9 (e `permissoes.spec.ts` com **1 failed**, de propósito) |
+| 2 | `migration-0070.spec.ts` | 3 · `permissoes.spec.ts` volta a **26 passed, 0 failed** (23 escritos + 3 do laço de escopo) |
+| 3 | `migration-0071-vendas-contratos.spec.ts` | **12** (era 11 — entrou a perna `responsavel_id`) |
+| 4 | `migration-0071-faturas-chamados.spec.ts` | 8 |
+| 5 | `migration-0071-cadastros-views.spec.ts` | **12** (era 11 — entrou o de `tem_documento`) |
+| 6 | `migration-0071-rpcs.spec.ts` | 7 |
+| 7 | `migration-0071-coerencia.spec.ts` | 7 |
+| 8 | `nav-por-modulo.spec.ts` | 7 |
+| 9 | — (coberta pelo `build` e pela fumaça da Task 13) | — |
+| 10 | `rio-do-painel.spec.ts` | **2** (novo) |
+| 11 | `escolhas-servico.spec.ts` | 4 |
+| 12 | `cargo-novo-nasce-base.spec.ts` · `matriz-de-cargo.spec.ts` | **2** (novo) · 6 |
+| 13 | `ver-por-modulo-fumaca.spec.ts` | **4** (era 3) |
 
 **3. Consistência de tipos e nomes**
 
@@ -6011,9 +7605,16 @@ vinculo)`, `RotaPorModulo({ modulo, exigeTambem, children })`,
 `ContaParaEscolha`, `ClienteParaEscolha`, `listarContasParaEscolha`,
 `listarClientesParaEscolha`, `useContasParaEscolha`, `useClientesParaEscolha`,
 `CampoDePermissoes({ …, aoDefinir })`, `espacoComTresAtores`, `cargoCom`,
-`contarComo`, `TresAtores` — cada um aparece com a **mesma** grafia e a **mesma**
+`contarComo`, `TresAtores`, `montarSerieDoRio`, `EsqueletoDeRota`,
+`VERBOS_DE_PARTIDA` — cada um aparece com a **mesma** grafia e a **mesma**
 assinatura no bloco **Interfaces** e em toda tarefa que o usa. No banco:
 `tg_cargos_coerencia_de_modulo` / `trg_cargos_coerencia_de_modulo` (função e
 gatilho, nomes distintos de propósito), `contas_para_escolha`,
 `clientes_para_escolha`, `oportunidades.criado_por`, e o marcador `-- 0071 `
 com **um** espaço em toda ocorrência.
+
+As duas chaves de cache são **simétricas** (`['contas', 'para-escolha', espacoId]`
+e `['clientes', 'para-escolha', espacoId]`), e as três citações das filhas de
+contrato são as mesmas nas Tasks 3 e 7 (`0057:1258-1261`, `0058:853-856`,
+`0058:858-861`). `ACOES_SEM_VER` tem **dois** verbos em todos os lugares
+(Interfaces, Task 1, gatilho da Task 7, matriz da Task 12).

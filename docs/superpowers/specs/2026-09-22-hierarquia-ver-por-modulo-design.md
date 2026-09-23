@@ -174,10 +174,19 @@ completa da tabela):
 
 | View | Colunas | Quem lê |
 |---|---|---|
-| `contas_para_escolha` | só identificação: `id, espaco_id, nome` e o tipo/flag de arquivada **se a tabela os tiver** (o plano confere o schema real da `contas`) | membro do espaço com **qualquer** um de: `lancar`, `baixar_titulo`, `conciliar_banco`, `ver_vendas`, `ver_contratos`, `ver_faturamento`, `faturar` |
-| `clientes_para_escolha` | só identificação: `id, espaco_id, nome` e o documento **se a tabela o tiver** (idem) | membro com qualquer um de: `ver_vendas`, `ver_contratos`, `ver_faturamento`, `ver_suporte`, `atender_chamados`, `gerir_clientes` |
+| `contas_para_escolha` | só identificação: `id, espaco_id, nome, tipo, arquivada` (medido: `contas` tem as duas últimas, `0003_tables.sql:30-43`) | membro do espaço com **qualquer** um de: `lancar`, `baixar_titulo`, `conciliar_banco`, **`ver_contas`**, `ver_vendas`, `ver_contratos`, `ver_faturamento`, `faturar` |
+| `clientes_para_escolha` | identificação **+ `tem_documento`**: `id, espaco_id, nome, tem_documento` | membro com qualquer um de: **`ver_comercial`**, `ver_vendas`, `ver_contratos`, `ver_faturamento`, `ver_suporte`, `atender_chamados`, `gerir_clientes` |
 
 `grant select` só para `authenticated`; nenhuma coluna de valor, saldo, limite ou contato.
+
+(alterado em 22/09 após auditoria: `tem_documento` entra em `clientes_para_escolha` —
+medido que ela é **coluna real** de `public.clientes`, mantida pelo gatilho
+`trg_cliente_documento_marca` da `0055_vendas_fase2.sql:738-762`, e que
+`FaturamentoPage.tsx:546` e `FichaDoContrato.tsx:197` a leem da carteira para
+alimentar `QuadroDeTributos`. É **completude**, não o documento: o CPF/CNPJ
+continua só em `cliente_documentos`, e a dívida 78 não reabre. E o verbo do
+**módulo dono** entra na união de cada view — quem tem `ver_contas`/`ver_comercial`
+lê a própria lista reduzida sem depender de um verbo consumidor de terceiros.)
 
 **RPCs `security definer` de leitura ganham checagem do verbo** no corpo, com a doutrina
 do nulo (`if not coalesce(p_espaco in (select espacos_onde_posso('<verbo>')), false) then
@@ -234,6 +243,15 @@ quando aplicar; a fase fecha localmente com o PGlite verde.
 - `fecharCoerencia(permissoes)`: devolve o conjunto com os `ver` implicados pelas ações
   marcadas (usada pela tela ao marcar).
 
+(alterado em 22/09 após auditoria: **`lib/permissoes.ts` NÃO conta como ponto de
+aplicação** — ele está em `DECLARACOES` (`app/tests/permissoes.spec.ts:145-158`) e é
+retirado do corpus antes da varredura. O ponto de aplicação dos oito é a `0071`. E
+**`ver_dre_analises` NÃO vai para `INERTE_POR_DECISAO` nem para `MOTOR_PENDENTE`**: a
+`0071` o nomeia em código executável — na concessão em massa do BLOCO E e na asserção
+G2 do BLOCO G —, então o varredor o encontra e a declaração de exceção seria falsa. O
+motor **de navegação** dele é a rota e os blocos do Painel, no cliente; `transacoes`
+segue recortada só por escopo, e isso é a dívida 269, não uma exceção declarada.)
+
 ### 6.2 Navegação (`itensDeNavegacao.ts`, `NavEmpresa.tsx`, `AppShellEmpresa.tsx`)
 
 - `ItemDeNavegacao` ganha `modulo?: ModuloId`. `itensParaNav(vinculo)` filtra por
@@ -285,12 +303,30 @@ gráfico vazio.
 - Hooks novos em `app/src/lib/hooks/`: `useContasParaEscolha(espacoId)` e
   `useClientesParaEscolha(espacoId)`, lendo as views. Serviços correspondentes em
   `app/src/lib/services/`.
-- Trocam para a view: `DialogoDeBaixa`, `DialogoDePagamentoDeFatura`,
-  `DialogoDeTransferencia`, `PedidosDoEspaco`, `FichaDoContrato`, `FaturamentoPage`
-  (contas); `PedidosDoEspaco`, `ContratosPage`, `FaturamentoPage`, `DialogoAbrirChamado`
-  (clientes). Continuam na tabela completa: `ContasPage`, `ExtratoDaConta`,
-  `PainelDeConciliacao`, `CartaoDeCredito`, `ClientesDoEspaco`, `OportunidadesDoEspaco`.
+- **A régua de quem troca (alterado em 22/09 após auditoria):** *a tela **dona** do
+  cadastro fica na tabela; o **consumidor cruzado** vai à view.* Tela dona é a que já
+  está atrás do verbo do módulo dono pela rota e pela policy, e que precisa do cadastro
+  inteiro para editar. Consumidor cruzado é a tela de outro módulo que só precisa
+  **apontar** o registro.
+- Trocam para a view: `DialogoDeBaixa`, `PedidosDoEspaco`, `FichaDoContrato`,
+  `FaturamentoPage` (contas); `PedidosDoEspaco`, `ContratosPage`, `FaturamentoPage`,
+  `DialogoAbrirChamado` (clientes). Continuam na tabela completa: `ContasPage`,
+  `ExtratoDaConta`, `PainelDeConciliacao`, `CartaoDeCredito`,
+  **`DialogoDeTransferencia`**, **`DialogoDePagamentoDeFatura`**,
+  `ClientesDoEspaco`, `OportunidadesDoEspaco`.
 - O lançamento (Lançamentos, base) escolhe conta pela view; quem tem `lancar` a lê.
+
+(alterado em 22/09 após auditoria: `DialogoDeTransferencia` estava nas duas listas.
+Medido — ele é aberto de **um** lugar só, `ContasPage.tsx:387`, que é a tela dona e já
+está atrás de `ver_contas`. Pela régua acima ele **fica em `useContas`**. Em troca, a
+`LinhaRapidaLancamento` de `LancamentosPage` entra na lista da view, pela frase abaixo.)
+
+(alterado em 22/09, 2ª onda de auditoria: a mesma régua vale para
+`DialogoDePagamentoDeFatura`, que é diálogo do módulo Contas. Medido — importado em
+`ContasPage.tsx:32` e renderizado em `:405`, e em lugar nenhum mais; o botão "Pagar
+fatura" do `CartaoDeCredito`, que também é tela dona, só dispara o `aoPagar` que a
+`ContasPage` liga. Ele **fica em `useContas`**, e a lista da view passa a ter **sete**
+arquivos distintos.)
 
 ## 7. Casos de aceitação
 
@@ -320,9 +356,16 @@ gráfico vazio.
   aplicação — passa sem alteração de regra, só com os oito verbos na lista.
 - **Unit puro:** `itensParaNav` com vínculos variados; `podeVerModulo`; `fecharCoerencia`.
 - **Browser de fumaça (um, rede mockada, `visual-empresa`):** vínculo mockado só com
-  Consultor → três itens na barra e `/empresa/contratos` redireciona ao Painel; vínculo
-  com todos os `ver` → treze itens. O fino (matriz de cargo, Painel bloco a bloco) o dono
-  valida à mão, como combinado desde 02/09.
+  Consultor → três itens na barra, `/empresa/contratos` redireciona ao Painel e o seletor
+  de conta da linha rápida de Lançamentos tem opções (a prova real do caminho da view);
+  vínculo com todos os `ver` → **doze itens** (Hierarquia depende da RPC `gerir_pessoas`,
+  que o cenário não concede), e as doze rotas de módulo abrem. O fino (matriz de cargo,
+  Painel bloco a bloco) o dono valida à mão, como combinado desde 02/09.
+
+(alterado em 22/09 após auditoria: era "treze itens". O cenário do teste monta um cargo
+sem `gerir_pessoas` e mocka `espacos_onde_posso` devolvendo `[]`, então `itensParaNav`
+entrega **doze** — a barra inteira menos Hierarquia. O teste sempre derivou a contagem;
+a frase é que estava errada.)
 - **Portão de fecho:** `lint`, `build`, `unit`, `visual-empresa`, `visual --workers=1`,
   em série.
 
