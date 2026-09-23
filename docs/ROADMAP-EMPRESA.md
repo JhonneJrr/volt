@@ -3456,6 +3456,9 @@ em §2.1 da spec.
   `alter type ... add value`, sozinhos numa transação própria — o `55P04` não
   deixa usar um valor de enum na MESMA transação que o cria, e por isso ela é
   uma tarefa própria do plano (a spec original a contava junto da fase).
+  Com ela, `permissao_cargo` passa de **19 para 27 valores** — o número que
+  `app/tests/permissoes.spec.ts` afere contra o enum lido das migrations, e a
+  razão de a Task 1 deixar um teste vermelho de propósito até a Task 2 fechar.
 - **`0071_ver_por_modulo.sql`** (+ `rollback/0071_down.sql`): quatorze
   policies de SELECT reescritas (pedidos, contratos + as três filhas
   `contrato_aditivos`/`contrato_cobrancas`/`contrato_assinaturas`,
@@ -3481,6 +3484,11 @@ em §2.1 da spec.
   restritas — a linha rápida de Lançamentos (`useGastosData`) incluída, achado
   da execução que a spec não nomeava e que, sem ele, deixaria "lançar" de
   funcionar para o cargo mais comum do produto (sem `ver_contas`).
+  ⚠️ **Sete, não oito**: o plano contava `LancamentosPage` e `useGastosData`
+  como duas telas, e são o mesmo caminho — a página recebe a lista do hook.
+  Medido no fecho: nove arquivos de `features/` consomem os hooks de escolha
+  (quatro páginas, quatro componentes de diálogo/ficha) mais o próprio
+  `useGastosData`; "sete telas" é a contagem de TELAS que o usuário abre.
 - **A fumaça** (Task 13, este fecho): `ver-por-modulo-fumaca.spec.ts` — quatro
   casos provando a prova de aceitação do dono, literal.
 
@@ -3758,3 +3766,15 @@ autorizado em 24/08, não é mais pendente. Smoke pós-deploy: sem
 Contas de teste QA (dona e funcionário) existem e seguem disponíveis para
 qualquer verificação manual — credenciais na memória do assistente
 (`project-volt-empresa-conta-teste`), **nunca neste arquivo**.
+
+### Sonda de compilação do fecho (HARNESS §4) — medida em 24/09
+
+Três `as unknown as` sobre retorno de RPC, **todos em
+`app/src/lib/services/faturamento.ts`** (linhas 411, 459, 502) — arquivo que
+esta fase não tocou; a dívida é pré-existente, da fase Faturamento. Removidos
+um a um com `npx tsc -b` a cada remoção: os de `:459` e `:502` são **ruído**
+(o compilador não reclama, podem sair do código); o de `:411` **revela tipo mal
+declarado** — `TS2339` em `t.geracao`, e o conserto pertence ao tipo de retorno
+de `previa_de_fatura` em `app/src/types/database.ts`, não ao arquivo do sintoma.
+Âncora positiva: um erro de tipo deliberado produziu `TS2322`, provando que a
+sonda consegue ficar vermelha. Árvore restaurada e limpa depois da medição.
