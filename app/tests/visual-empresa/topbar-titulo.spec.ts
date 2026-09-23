@@ -1,8 +1,10 @@
 import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const EMPRESA_ID = 'empresa-topbar-titulo';
+const USUARIO_MOCK = 'usuario-topbar-titulo';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
@@ -10,7 +12,13 @@ test.beforeEach(async ({ page }) => {
   );
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Topbar', pessoal: false }]);
-  await injetarSessaoFake(page, 'usuario-topbar-titulo');
+  //  Fase Hierarquia (Task 9): `/empresa/contas` e `/empresa/dre` passaram a
+  //  exigir `ver_contas`/`ver_dre_analises` pela rota (`RotaPorModulo`). Sem
+  //  este mock, `espaco_membros`/`cargos` caem no catch-all acima (`[]`), o
+  //  vinculo resolve fail-closed e as duas telas redirecionam pro Painel --
+  //  nada a ver com o titulo da Topbar. Dono ve tudo.
+  await mockarVinculoDoDono(page, USUARIO_MOCK);
+  await injetarSessaoFake(page, USUARIO_MOCK);
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 
