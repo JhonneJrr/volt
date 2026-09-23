@@ -1164,24 +1164,195 @@ end $$;
 revoke all on function public.horas_a_faturar(uuid) from public, anon;
 grant execute on function public.horas_a_faturar(uuid) to authenticated;
 
--- === BLOCO G (PARCIAL -- Task 6) ===========================================
--- ELE AFERE SO O QUE EXISTE NESTA PASSADA (BLOCOS A, B, C e D), e isso e regra do
--- repo (docs/HARNESS.md:175-191): a migration roda como UMA transacao, e uma
--- assercao que falha da `raise exception` -> ROLLBACK DE TUDO. Nenhuma tabela
--- fica criada, o helper que monta o banco de teste estoura, e TODOS os casos
--- ficam vermelhos pelo mesmo motivo -- apagando o sinal que esta passada existe
--- para colher. "O bloco vai reclamar nesta passada" NAO e instrucao aceitavel.
+-- === BLOCO E -- A CONCESSAO EM MASSA (D5) ==================================
+-- ESTE BLOCO VEM ANTES DO GATILHO, E ISSO NAO E ESTILO. O gatilho do BLOCO F
+-- e `before insert or update of permissoes` em `public.cargos`, e isto aqui e um
+-- `update public.cargos`. Na ordem inversa, o gatilho dispararia sobre cada
+-- cargo LEGADO no meio do backfill -- e um cargo legado com `faturar` e sem
+-- `ver_faturamento` abortaria a migration inteira com 22023.
 --
--- A TASK 7 SUBSTITUI ESTE BLOCO PELO BLOCO G COMPLETO. E a UNICA excecao a
--- regra "nenhuma tarefa reescreve bloco de tarefa anterior": o bloco parcial e
--- andaime, nao entrega. Este e o ULTIMO parcial.
+-- D5, LITERAL: NINGUEM PERDE ACESSO NO DEPLOY. A concessao vai para TODO
+-- cargo, nao so para o Admin protegido -- e essa e a diferenca para o BLOCO 9
+-- da 0068 (`where nivel = 1 and protegido`, 0068:2028-2036). Uma concessao so
+-- ao Admin faria doze abas sumirem para todo funcionario no instante da
+-- aplicacao. Apertar os verbos e ato do dono na tela Hierarquia, depois do
+-- deploy (docs/PENDENTE-DO-DONO.md).
 --
---  NAO HA `raise` FORA DESTE BLOCO em nenhuma das Tasks 3-6 -- nenhuma funcao
--- nova e chamada aqui, e o gatilho so nasce na Task 7.
+--  SAO NOVE CONCESSOES E UM BACKFILL DE IMPLICACAO: os oito `ver_<modulo>`,
+-- mais `usar_consultor` (o `ver` do modulo Consultor), mais `gerir_pessoas`
+-- para quem ja tem `gerir_cargos`. As duas ultimas entraram por decisao do dono
+-- em 23/09, junto com a entrada de `gerir_cargos` na regra de coerencia.
+--
+--  IDEMPOTENTE por verbo (`not (permissoes @> array[...])`): reaplicar do zero
+-- nao duplica nada.
+--  Espaco criado DEPOIS nao depende deste bloco: `criar_espaco_empresa` grava
+-- `enum_range(null::public.permissao_cargo)` no Admin desde a 0054 (0054:1168).
+
+update public.cargos
+   set permissoes = permissoes || array['ver_contas']::public.permissao_cargo[]
+ where not (permissoes @> array['ver_contas']::public.permissao_cargo[]);
+
+update public.cargos
+   set permissoes = permissoes || array['ver_orcamento']::public.permissao_cargo[]
+ where not (permissoes @> array['ver_orcamento']::public.permissao_cargo[]);
+
+update public.cargos
+   set permissoes = permissoes || array['ver_dre_analises']::public.permissao_cargo[]
+ where not (permissoes @> array['ver_dre_analises']::public.permissao_cargo[]);
+
+update public.cargos
+   set permissoes = permissoes || array['ver_comercial']::public.permissao_cargo[]
+ where not (permissoes @> array['ver_comercial']::public.permissao_cargo[]);
+
+update public.cargos
+   set permissoes = permissoes || array['ver_vendas']::public.permissao_cargo[]
+ where not (permissoes @> array['ver_vendas']::public.permissao_cargo[]);
+
+update public.cargos
+   set permissoes = permissoes || array['ver_contratos']::public.permissao_cargo[]
+ where not (permissoes @> array['ver_contratos']::public.permissao_cargo[]);
+
+update public.cargos
+   set permissoes = permissoes || array['ver_faturamento']::public.permissao_cargo[]
+ where not (permissoes @> array['ver_faturamento']::public.permissao_cargo[]);
+
+update public.cargos
+   set permissoes = permissoes || array['ver_suporte']::public.permissao_cargo[]
+ where not (permissoes @> array['ver_suporte']::public.permissao_cargo[]);
+
+--  `usar_consultor` ENTRA NA MESMA CONCESSAO, e pelo MESMO D5 (decisao do dono,
+-- 23/09). Ele e o `ver` do modulo Consultor, e a aba dele passa a ser governada
+-- pelo verbo como as outras doze -- logo, sem esta linha, todo cargo legado
+-- perderia o Consultor no instante da aplicacao. Apertar depois e ato do dono na
+-- tela Hierarquia, como nos oito.
+update public.cargos
+   set permissoes = permissoes || array['usar_consultor']::public.permissao_cargo[]
+ where not (permissoes @> array['usar_consultor']::public.permissao_cargo[]);
+
+--  E `gerir_pessoas` PARA QUEM JA TEM `gerir_cargos`. Esta nao e concessao em
+-- massa: e o BACKFILL DA IMPLICACAO que o BLOCO F passa a cobrar (decisao do
+-- dono, 23/09 -- `gerir_cargos` saiu da lista de excecoes). Sem ela, todo cargo
+-- legado com `gerir_cargos` e sem `gerir_pessoas` sobreviveria a migration e
+-- ficaria IMPOSSIVEL DE SALVAR na tela dali em diante (22023).
+--  ELA VEM DEPOIS DAS NOVE ACIMA e ANTES do gatilho, pela mesma razao de ordem
+-- do cabecalho deste bloco.
+update public.cargos
+   set permissoes = permissoes || array['gerir_pessoas']::public.permissao_cargo[]
+ where permissoes @> array['gerir_cargos']::public.permissao_cargo[]
+   and not (permissoes @> array['gerir_pessoas']::public.permissao_cargo[]);
+
+-- === BLOCO F -- O GATILHO DE COERENCIA (Vhsys) =============================
+--  A REGRA: acao sem o `ver` do modulo dela e cargo invalido. A tela marca o
+-- `ver` sozinha (`fecharCoerencia`, app/src/lib/permissoes.ts); o banco e a
+-- porta, e recusa com 22023.
+--  FONTE DA VERDADE DA LISTA: o mesmo mapa de `MODULOS` no cliente. Modulo cujo
+-- `ver` e null (Lancamentos) nao entra -- nao ha o que exigir.
+--
+-- O MODULO `Equipe` ENTRA NA LISTA, COM UMA ACAO SO. Decisao do dono em 23/09,
+-- revertendo a excecao que a versao anterior deste bloco tinha: `gerir_cargos`
+-- PASSA a exigir `gerir_pessoas`. No cliente a excecao que sobra mora em
+-- `ACOES_SEM_VER` (`['gerir_categorias']`), e e uma so.
+--
+--  `gerir_categorias` CONTINUA FORA: categorias sao BASE (spec 4.2). Quem cria
+-- categoria do setor nao precisa ver a aba Equipe.
+--
+--  `gerir_cargos` ENTRA. O que tornava a exigencia perigosa era o cargo LEGADO
+-- com `gerir_cargos` e sem `gerir_pessoas`, que sobreviveria a migration e
+-- ficaria impossivel de salvar (22023) -- e o conserto na tela seria
+-- `fecharCoerencia` concedendo `gerir_pessoas` sozinha, alargando alcada sem
+-- decisao do dono. O BLOCO E agora faz esse backfill EXPLICITAMENTE, na mesma
+-- transacao e ANTES deste gatilho: a alcada alargada passou a ser ato declarado
+-- da migration, e nao efeito colateral da tela.
+--
+--  `coalesce(new.permissoes, '{}')`: array nulo nao pode virar fail-open --
+-- `null && array[...]` e NULL, e `if NULL then raise` nao entra no ramo. Aqui o
+-- coalesce e o que garante que a comparacao seja sempre booleana de verdade.
+create or replace function public.tg_cargos_coerencia_de_modulo()
+returns trigger
+language plpgsql
+set search_path = ''
+as $fn$
+declare
+  c_msg  constant text := U&'este cargo tem uma a\00E7\00E3o de um m\00F3dulo sem o verbo de ver esse m\00F3dulo: ';
+  v_perm public.permissao_cargo[] := coalesce(new.permissoes, '{}'::public.permissao_cargo[]);
+  v_m    record;
+begin
+  -- 0071 -- acao sem o verbo de leitura do modulo e cargo invalido
+  --  O MARCADOR VAI AQUI, DEPOIS DO `begin`, e nao no `declare`: e a regra do
+  -- cabecalho desta migration, e e onde D1 e o teste de sobrecarga o procuram.
+  for v_m in
+    select * from (values
+      ('Contas',          'ver_contas'::public.permissao_cargo,
+         array['baixar_titulo','conciliar_banco']::public.permissao_cargo[]),
+      ('Comercial',       'ver_comercial'::public.permissao_cargo,
+         array['gerir_clientes']::public.permissao_cargo[]),
+      ('Vendas',          'ver_vendas'::public.permissao_cargo,
+         array['aprovar_desconto']::public.permissao_cargo[]),
+      ('Contratos',       'ver_contratos'::public.permissao_cargo,
+         array['gerir_contratos']::public.permissao_cargo[]),
+      ('Faturamento',     'ver_faturamento'::public.permissao_cargo,
+         array['faturar','creditar_fatura']::public.permissao_cargo[]),
+      ('Suporte',         'ver_suporte'::public.permissao_cargo,
+         array['atender_chamados','gerir_suporte']::public.permissao_cargo[]),
+      -- A LINHA DE `Equipe` TEM UMA ACAO SO, e a que FALTA nela e o ponto:
+      -- `gerir_categorias` NAO esta aqui de proposito (categorias sao base), e
+      -- `gerir_cargos` esta. Sao SETE modulos nesta tabela.
+      ('Equipe',          'gerir_pessoas'::public.permissao_cargo,
+         array['gerir_cargos']::public.permissao_cargo[])
+    ) as m(modulo, ver, acoes)
+  loop
+    if v_perm && v_m.acoes and not (v_perm @> array[v_m.ver]) then
+      raise exception '%', c_msg || v_m.modulo || ' (falta ' || v_m.ver::text || ')'
+        using errcode = '22023';
+    end if;
+  end loop;
+  return new;
+end
+$fn$;
+
+comment on function public.tg_cargos_coerencia_de_modulo() is
+  U&'Recusa (22023) um cargo que tenha uma a\00E7\00E3o de um m\00F3dulo sem o verbo de leitura daquele m\00F3dulo. Espelho da regra que `fecharCoerencia` (app/src/lib/permissoes.ts) aplica na tela. S\00E3o SETE m\00F3dulos: os seis com `ver_<modulo>` mais Equipe, onde `gerir_cargos` exige `gerir_pessoas` (decis\00E3o do dono, 23/09). A \00FAnica a\00E7\00E3o de fora \00E9 `gerir_categorias`, porque categorias s\00E3o base.';
+
+drop trigger if exists trg_cargos_coerencia_de_modulo on public.cargos;
+create trigger trg_cargos_coerencia_de_modulo
+  before insert or update of permissoes on public.cargos
+  for each row execute function public.tg_cargos_coerencia_de_modulo();
+
+-- === BLOCO G -- AS ASSERCOES. SEMPRE O ULTIMO EXECUTAVEL ===================
+--  Elas ABORTAM a transacao: nenhuma rede do modelo cai em silencio.
+--
+--  ATE AQUI a migration teve um bloco PARCIAL por passada (Tasks 3, 4, 5 e 6),
+-- cada um aferindo so os objetos que ja existiam naquele momento
+-- (docs/HARNESS.md:175-191). Este e o COMPLETO, e substitui o ultimo parcial:
+-- ele cobre tudo o que os parciais cobriam, mais E, F e o backfill.
+--
+--  ORDEM INTERNA: as ancoras positivas (o objeto EXISTE, com a forma esperada)
+-- vem antes das negativas (a perna que NAO pode estar la). Uma negativa
+-- sozinha conta zero tambem quando o objeto sumiu.
 do $$
 declare
-  v_n integer;
+  v_n     integer;
+  v_falta text;
+  --  O PADRAO DE POSICAO, MONTADO UMA VEZ SO. Ele nao pergunta se o verbo
+  -- APARECE no predicado -- pergunta se a perna dele e um `AND` DE TOPO, logo
+  -- depois da perna de `espacos_meus`. Presenca nao e posicao: uma perna escrita
+  -- com `or` mencionaria o verbo do mesmo jeito e seria fail-open TOTAL.
+  --  `%s` e trocado pelo verbo. O `\s+` em vez de espaco literal e tolerancia
+  -- ao deparser: `pg_get_expr` e quem escreve este texto, e a producao (17.6) nao
+  -- e a mesma versao do PGlite (18.3). MEDIDO em 23/09 no PGlite: ele emite
+  -- `(espaco_id IN ( SELECT espacos_meus() AS espacos_meus)) AND (espaco_id IN
+  -- ( SELECT espacos_onde_posso('ver_contas'::permissao_cargo) ...`, SEM prefixo
+  -- de schema -- por isso o `(public\.)?` opcional, como em A3.
+  c_pos constant text :=
+    'espacos_meus\(\)\s+AS\s+espacos_meus\)\)\s+AND\s+\(espaco_id\s+IN\s+\(\s*SELECT\s+(public\.)?espacos_onde_posso\(''%s''::';
 begin
+  -- G1. Os 27 valores do enum. A 0070 poe os oito; esta conta e o guarda de que
+  -- a 0071 nao esta rodando sobre um banco que perdeu a 0070 pelo caminho.
+  select count(*) into v_n from unnest(enum_range(null::public.permissao_cargo));
+  if v_n <> 27 then
+    raise exception '0071 G1: esperava 27 valores em permissao_cargo, achei %', v_n;
+  end if;
+
   -- A1. As SEIS policies do BLOCO A existem, CADA UMA NA SUA TABELA.
   --  O par (tabela, policy) e nao so o nome: nome de policy e unico por TABELA,
   -- nao por schema. Contando so por nome, uma policy homonima numa tabela
@@ -1199,29 +1370,42 @@ begin
     raise exception '0071 A1: esperava 6 policies no BLOCO A, achei %', v_n;
   end if;
 
-  -- A2. As tres que cobram verbo cobram O verbo certo.
-  select count(*) into v_n from pg_policies p
-   where p.schemaname = 'public'
-     and ( (p.policyname = 'pedidos_select'       and p.qual like '%ver_vendas%')
-        or (p.policyname = 'contratos_select'     and p.qual like '%ver_contratos%')
-        or (p.policyname = 'oportunidades_select' and p.qual like '%ver_comercial%') );
-  if v_n <> 3 then
-    raise exception '0071 A2: esperava 3 policies cobrando o verbo, achei %', v_n;
-  end if;
+  -- A2. As tres que cobram verbo cobram O verbo certo, E EM `AND` DE TOPO.
+  for v_falta in
+    select x.policyname from (values
+      ('pedidos',       'pedidos_select',       'ver_vendas'),
+      ('contratos',     'contratos_select',     'ver_contratos'),
+      ('oportunidades', 'oportunidades_select', 'ver_comercial')
+    ) as x(tablename, policyname, verbo)
+    where not exists (
+      select 1 from pg_policies p
+       where p.schemaname = 'public'
+         and (p.tablename, p.policyname) = (x.tablename, x.policyname)
+         and p.qual ~ replace(c_pos, '%s', x.verbo))
+  loop
+    raise exception '0071 A2: a policy % nao poe a perna do verbo em AND de topo, logo depois de espacos_meus', v_falta;
+  end loop;
 
-  -- A3. As TRES filhas de contrato delegam ao pai (hoje elas sao planas).
+  -- A3. As TRES filhas de contrato delegam ao pai, POR contrato_id.
   --  REGEX, E NAO `like` COM O PREFIXO DE SCHEMA: `pg_get_expr` descompila o
   -- predicado SEM o prefixo de schema quando `public` esta no `search_path`,
   -- entao o `like` com prefixo acha ZERO, o `raise` dispara e a 0071 INTEIRA
-  -- rola de volta. `\M` e a fronteira de fim de palavra: casa `contratos` e
-  -- `public.contratos`, e nao casa `contratos_lixo`.
+  -- rola de volta. `\m` e `\M` sao as fronteiras de palavra: casam `contratos` e
+  -- `public.contratos`, e nao casam `contratos_lixo` nem `xcontratos`.
+  --  `contrato_id` NO PADRAO, E NAO SO O NOME DA TABELA: um `exists (select 1
+  -- from public.contratos)` SEM correlacao tambem nomeia `contratos` e tambem
+  -- delega a policy dela -- so que devolve TRUE para qualquer filha assim que o
+  -- usuario alcance UM contrato qualquer, o que e o oposto do recorte.
   select count(*) into v_n from pg_policies p
    where p.schemaname = 'public'
-     and p.policyname in ('contrato_aditivos_select','contrato_cobrancas_select',
-                          'contrato_assinaturas_select')
-     and p.qual ~* '(public\.)?contratos\M';
+     and (p.tablename, p.policyname) in (
+           ('contrato_aditivos',    'contrato_aditivos_select'),
+           ('contrato_cobrancas',   'contrato_cobrancas_select'),
+           ('contrato_assinaturas', 'contrato_assinaturas_select'))
+     and p.qual ~* '\m(public\.)?contratos\M'
+     and p.qual ~* '\mcontrato_id\M';
   if v_n <> 3 then
-    raise exception '0071 A3: esperava 3 filhas de contrato delegando, achei %', v_n;
+    raise exception '0071 A3: esperava 3 filhas de contrato delegando ao pai POR contrato_id, achei %', v_n;
   end if;
 
   -- A4. A coluna `criado_por` existe e o backfill COPIOU `responsavel_id`.
@@ -1239,38 +1423,41 @@ begin
   end if;
 
   -- B1. As CINCO policies do BLOCO B existem, CADA UMA NA SUA TABELA, e cobram
-  -- O verbo certo. O par (tabela, policy) pelo mesmo motivo de A1: nome de
-  -- policy e unico por TABELA, nao por schema.
-  select count(*) into v_n from pg_policies p
-   where p.schemaname = 'public'
-     and ( ((p.tablename, p.policyname) = ('faturas',      'faturas_select')
-            and p.qual like '%ver_faturamento%')
-        or ((p.tablename, p.policyname) = ('fatura_itens', 'fatura_itens_select')
-            and p.qual like '%ver_faturamento%')
-        or ((p.tablename, p.policyname) = ('chamados',     'chamados_select')
-            and p.qual like '%ver_suporte%')
-        or ((p.tablename, p.policyname) = ('orcamentos',   'orcamentos_select')
-            and p.qual like '%ver_orcamento%')
-        or ((p.tablename, p.policyname) = ('metas',        'metas_select')
-            and p.qual like '%ver_orcamento%') );
-  if v_n <> 5 then
-    raise exception '0071 B1: esperava 5 policies do BLOCO B cobrando o verbo, achei %', v_n;
-  end if;
+  -- O verbo certo EM `AND` DE TOPO. O par (tabela, policy) pelo mesmo motivo de
+  -- A1: nome de policy e unico por TABELA, nao por schema.
+  for v_falta in
+    select x.policyname from (values
+      ('faturas',      'faturas_select',      'ver_faturamento'),
+      ('fatura_itens', 'fatura_itens_select', 'ver_faturamento'),
+      ('chamados',     'chamados_select',     'ver_suporte'),
+      ('orcamentos',   'orcamentos_select',   'ver_orcamento'),
+      ('metas',        'metas_select',        'ver_orcamento')
+    ) as x(tablename, policyname, verbo)
+    where not exists (
+      select 1 from pg_policies p
+       where p.schemaname = 'public'
+         and (p.tablename, p.policyname) = (x.tablename, x.policyname)
+         and p.qual ~ replace(c_pos, '%s', x.verbo))
+  loop
+    raise exception '0071 B1: a policy % nao poe a perna do verbo em AND de topo, logo depois de espacos_meus', v_falta;
+  end loop;
 
   -- B2. `fatura_itens_select` continua chamando `fatura_emitida_por_mim` e NAO
   -- nomeia `faturas` -- se alguem trocar a funcao por um `exists` sobre
   -- `public.faturas`, o ciclo faturas <-> fatura_itens volta e derruba as duas
   -- leituras com 42P17 EM RUNTIME, sem que nenhum `create policy` reclame
   -- (0060:2043-2050).
-  --  REGEX E NAO `like` COM PREFIXO DE SCHEMA, pelo motivo de A3: `pg_get_expr`
-  -- descompila sem o prefixo quando `public` esta no `search_path`. `\M` e a
-  -- fronteira de fim de palavra: casa `faturas` e `public.faturas`, e NAO casa
-  -- `fatura_itens` nem `fatura_emitida_por_mim`.
+  --  REGEX E NAO `like` COM PREFIXO DE SCHEMA, pelo motivo de A3, e com as DUAS
+  -- fronteiras (`\m` e `\M`): sem a da esquerda, `!~* 'faturas\M'` tambem casaria
+  -- `xfaturas`; com as duas, a negativa mede o que promete. `fatura_itens` e
+  -- `fatura_emitida_por_mim` continuam de fora por construcao.
+  --  ANCORA POSITIVA no MESMO predicado: a policy existe e chama a funcao. Sem
+  -- ela, a negativa contaria 1 tambem numa policy apagada.
   select count(*) into v_n from pg_policies p
    where p.schemaname = 'public'
-     and p.tablename = 'fatura_itens' and p.policyname = 'fatura_itens_select'
-     and p.qual like '%fatura_emitida_por_mim%'
-     and p.qual !~* '(public\.)?faturas\M';
+     and (p.tablename, p.policyname) = ('fatura_itens', 'fatura_itens_select')
+     and p.qual ~* '\mfatura_emitida_por_mim\M'
+     and p.qual !~* '\m(public\.)?faturas\M';
   if v_n <> 1 then
     raise exception '0071 B2: fatura_itens_select nao chama mais fatura_emitida_por_mim, ou voltou a nomear faturas (ciclo 42P17)';
   end if;
@@ -1278,39 +1465,46 @@ begin
   -- B3. AS TRES FILHAS QUE DELEGAM CONTINUAM SEM O VERBO. `fatura_creditos`,
   -- `chamado_interacoes` e `aportes` alcancam pelo pai; um verbo repetido nelas
   -- seria uma SEGUNDA escrita da mesma regra, e e assim que duas regras divergem.
+  --  A ANCORA POSITIVA E O CONSERTO DE UM VERDE FALSO MEDIDO: a versao
+  -- anterior contava as que TINHAM `espacos_onde_posso` e exigia zero -- e zero
+  -- e tambem o que se conta quando a policy NAO EXISTE (o revisor apagou
+  -- `aportes_select` antes da 0071 e a assercao passou). Aqui as tres primeiro
+  -- tem de EXISTIR e DELEGAR ao pai, pela coluna de correlacao; so depois vem a
+  -- negativa.
   select count(*) into v_n from pg_policies p
    where p.schemaname = 'public'
-     and (p.tablename, p.policyname) in (
-           ('fatura_creditos',    'fatura_creditos_select'),
-           ('chamado_interacoes', 'chamado_interacoes_select'),
-           ('aportes',            'aportes_select'))
-     and p.qual like '%espacos_onde_posso%';
-  if v_n <> 0 then
-    raise exception '0071 B3: % policies que delegam ao pai ganharam perna de verbo propria', v_n;
+     and ( ((p.tablename, p.policyname) = ('fatura_creditos', 'fatura_creditos_select')
+            and p.qual ~* '\m(public\.)?faturas\M' and p.qual ~* '\mfatura_id\M')
+        or ((p.tablename, p.policyname) = ('chamado_interacoes', 'chamado_interacoes_select')
+            and p.qual ~* '\m(public\.)?chamados\M' and p.qual ~* '\mchamado_id\M')
+        or ((p.tablename, p.policyname) = ('aportes', 'aportes_select')
+            and p.qual ~* '\m(public\.)?metas\M' and p.qual ~* '\mmeta_id\M') )
+     and p.qual !~* '\mespacos_onde_posso\M';
+  if v_n <> 3 then
+    raise exception '0071 B3: esperava 3 filhas delegando ao pai e SEM perna de verbo propria, achei %', v_n;
   end if;
 
   -- C1. As TRES policies de cadastro existem, CADA UMA NA SUA TABELA, e cobram
-  -- o verbo do MODULO DONO. O par (tabela, policy) pelo motivo de A1: nome de
-  -- policy e unico por TABELA, nao por schema.
-  --  O PADRAO E A CHAMADA, E NAO O NOME DO VERBO SOLTO. Com `like '%ver_contas%'`
-  -- um predicado que apenas MENCIONE o texto -- um comentario, um `or true` ao
-  -- lado, uma coluna homonima -- passaria verde sem governar nada. O que se mede
-  -- e `espacos_onde_posso('<verbo>'::`. MEDIDO em 23/09 no PGlite: `pg_get_expr`
-  -- descompila SEM prefixo de schema na funcao E no cast --
-  -- `espacos_onde_posso('ver_contas'::permissao_cargo)` --, entao o prefixo vai
-  -- opcional (como em A3) e o padrao PARA no `::`, casando tanto
-  -- `::permissao_cargo` quanto `::public.permissao_cargo`.
-  select count(*) into v_n from pg_policies p
-   where p.schemaname = 'public'
-     and ( ((p.tablename, p.policyname) = ('contas',       'contas_select')
-            and p.qual ~ '(public\.)?espacos_onde_posso\(''ver_contas''::')
-        or ((p.tablename, p.policyname) = ('fornecedores', 'fornecedores_select')
-            and p.qual ~ '(public\.)?espacos_onde_posso\(''ver_contas''::')
-        or ((p.tablename, p.policyname) = ('clientes',     'clientes_select')
-            and p.qual ~ '(public\.)?espacos_onde_posso\(''ver_comercial''::') );
-  if v_n <> 3 then
-    raise exception '0071 C1: esperava 3 policies de cadastro CHAMANDO espacos_onde_posso com o verbo do modulo dono, achei %', v_n;
-  end if;
+  -- o verbo do MODULO DONO em `AND` de topo. O par (tabela, policy) pelo motivo
+  -- de A1: nome de policy e unico por TABELA, nao por schema.
+  --  O PADRAO E A CHAMADA EM POSICAO, E NAO O NOME DO VERBO SOLTO. Com
+  -- `like '%ver_contas%'` um predicado que apenas MENCIONE o texto -- um
+  -- comentario, um `or true` ao lado, uma coluna homonima -- passaria verde sem
+  -- governar nada.
+  for v_falta in
+    select x.policyname from (values
+      ('contas',       'contas_select',       'ver_contas'),
+      ('fornecedores', 'fornecedores_select', 'ver_contas'),
+      ('clientes',     'clientes_select',     'ver_comercial')
+    ) as x(tablename, policyname, verbo)
+    where not exists (
+      select 1 from pg_policies p
+       where p.schemaname = 'public'
+         and (p.tablename, p.policyname) = (x.tablename, x.policyname)
+         and p.qual ~ replace(c_pos, '%s', x.verbo))
+  loop
+    raise exception '0071 C1: a policy % nao poe a perna do verbo do modulo dono em AND de topo', v_falta;
+  end loop;
 
   -- C2. As duas views existem, NAO sao security_invoker, SAO security_barrier, e
   -- pertencem AO MESMO DONO da tabela de baixo.
@@ -1400,23 +1594,37 @@ begin
   select count(*) into v_n from pg_policies p
    where p.schemaname = 'public'
      and (p.tablename, p.policyname) = ('conciliacoes', 'conciliacoes_select')
-     and p.qual ~* '(public\.)?contas\M'
-     and p.qual ~* 'conta_id'
-     and p.qual not like '%espacos_onde_posso%';
+     and p.qual ~* '\m(public\.)?contas\M'
+     and p.qual ~* '\mconta_id\M'
+     and p.qual !~* '\mespacos_onde_posso\M';
   if v_n <> 1 then
     raise exception '0071 C5: conciliacoes_select parou de delegar a contas POR conta_id, ou ganhou perna de verbo propria';
   end if;
-  -- D1. As SETE funcoes tem o marcador `-- 0071 `, uma de cada nome. Duas com o
-  -- mesmo nome = assinatura errada no `create or replace` = SOBRECARGA, com a
-  -- regra velha viva e chamavel.
-  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname = 'public'
-     and p.proname in ('saldo_efetivado_da_conta','posicao_de_caixa','titulos_por_faixa',
-                       'projecao_de_caixa','previa_de_vencimentos','consumo_de_horas',
-                       'horas_a_faturar')
-     and p.prosrc like '%-- 0071 %';
+
+  -- D1. As SETE funcoes tem o marcador `-- 0071 ` NA PRIMEIRA LINHA DO CORPO --
+  -- posicao, e nao presenca.
+  --  PRESENCA EM QUALQUER LUGAR NAO BASTA: um `-- 0071 ` largado no meio de um
+  -- comentario de trinta linhas satisfaria `prosrc like '%-- 0071 %'` sem dizer
+  -- nada sobre a republicacao. A regra do cabecalho desta migration e "primeira
+  -- linha do corpo", e e ela que se afere.
+  --  DUAS FORMAS, porque ha dois tipos de corpo: `language sql`
+  -- (`saldo_efetivado_da_conta`) comeca a valer na PRIMEIRA linha nao vazia;
+  -- `language plpgsql` tem `declare` antes, e ali a primeira linha do corpo e a
+  -- que vem logo DEPOIS do `begin`.
+  select count(*) into v_n from (
+    select (select array_agg(btrim(l) order by ord)
+              from unnest(regexp_split_to_array(p.prosrc, E'\n'))
+                   with ordinality as t(l, ord)
+             where btrim(l) <> '') as linhas
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname in ('saldo_efetivado_da_conta','posicao_de_caixa','titulos_por_faixa',
+                         'projecao_de_caixa','previa_de_vencimentos','consumo_de_horas',
+                         'horas_a_faturar')) c
+   where c.linhas[1] like '-- 0071 %'
+      or c.linhas[array_position(c.linhas, 'begin') + 1] like '-- 0071 %';
   if v_n <> 7 then
-    raise exception '0071 D1: esperava 7 funcoes com o marcador -- 0071 , achei %', v_n;
+    raise exception '0071 D1: esperava 7 funcoes com o marcador -- 0071 na PRIMEIRA linha do corpo, achei %', v_n;
   end if;
 
   -- D1b. E UMA ASSINATURA SO POR NOME. A D1 conta linhas de `pg_proc` com o
@@ -1453,14 +1661,86 @@ begin
   -- `coalesce`, argumento nulo faz `in (select ...)` valer NULL, `if not NULL`
   -- nao entra no ramo e a guarda vira FAIL-OPEN (medido em 09/09). A setima,
   -- `saldo_efetivado_da_conta`, e perna de FILTRO e nao entra nesta conta.
+  --  ANINHAMENTO REAL, E NAO DUAS PALAVRAS NA MESMA LINHA: o `[^)]*` entre os
+  -- dois exige que NENHUM parentese tenha fechado no caminho -- e o que separa
+  -- `coalesce(x in (select espacos_onde_posso(...)), false)` de
+  -- `coalesce(a, b) and espacos_onde_posso(...)`, que o `.*` aceitaria.
+  --  E A LINHA E RECORTADA NO `--` ANTES DA REGEX: um `-- coalesce(
+  -- espacos_onde_posso(` de comentario inline, no fim de uma linha de codigo
+  -- qualquer, satisfaria a busca sem que o codigo fizesse nada disso.
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
      and p.proname in ('posicao_de_caixa','titulos_por_faixa','projecao_de_caixa',
                        'previa_de_vencimentos','consumo_de_horas','horas_a_faturar')
      and exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
-                  where linha ~ 'coalesce\(.*espacos_onde_posso' and linha !~ '^\s*--');
+                  where split_part(linha, '--', 1)
+                        ~ 'coalesce\s*\([^)]*espacos_onde_posso\s*\(');
   if v_n <> 6 then
     raise exception '0071 D3: so % das 6 RPCs que levantam checam o verbo dentro de coalesce', v_n;
+  end if;
+
+  -- E1. TODO cargo com os oito `ver` (D5) -- ninguem perde acesso no deploy.
+  --  ZERO CARGOS PASSA POR VACUIDADE, e isso e deliberado: banco recem-criado
+  -- (o do PGlite, ou uma instancia nova) legitimamente nao tem cargo nenhum, e
+  -- abortar ali seria recusar a propria migration. A ancora positiva desta
+  -- promessa vive no teste, que semeia cargos LEGADOS na 0070 e so entao aplica
+  -- a 0071 (app/tests/migration-0071-coerencia.spec.ts).
+  select count(*) into v_n from public.cargos
+   where not (permissoes @> array['ver_contas','ver_orcamento','ver_dre_analises',
+                                  'ver_comercial','ver_vendas','ver_contratos',
+                                  'ver_faturamento','ver_suporte']::public.permissao_cargo[]);
+  if v_n <> 0 then
+    raise exception '0071 E1: % cargos ficaram sem algum verbo ver_<modulo>', v_n;
+  end if;
+
+  -- E2. `ver_dre_analises`, nomeado sozinho -- e a assercao NAO e redundante.
+  --  Ele e o unico dos oito que nao entra em policy nenhuma, em view nenhuma e
+  -- na tabela do gatilho: DRE e Analises somam `transacoes`, que continua
+  -- recortada so por escopo. O ponto de aplicacao dele nesta migration e a
+  -- concessao do BLOCO E e esta linha -- e e por isso que ele saiu de
+  -- MOTOR_PENDENTE (app/tests/permissoes.spec.ts). Apagar o `update` dele do
+  -- BLOCO E deixaria E1 vermelha com uma mensagem que nao diz qual verbo faltou;
+  -- esta diz.
+  select count(*) into v_n from public.cargos
+   where not (permissoes @> array['ver_dre_analises']::public.permissao_cargo[]);
+  if v_n <> 0 then
+    raise exception '0071 E2: % cargos ficaram sem ver_dre_analises', v_n;
+  end if;
+
+  -- E3. `usar_consultor` em TODO cargo -- a nona concessao do BLOCO E.
+  --  Ele nao e um dos oito `ver_<modulo>` e por isso nao entra em E1: e o `ver`
+  -- do modulo Consultor, e a aba dele passou a ser governada pelo verbo. Sem a
+  -- concessao, todo cargo legado perderia o Consultor no deploy (D7 + D5).
+  select count(*) into v_n from public.cargos
+   where not (permissoes @> array['usar_consultor']::public.permissao_cargo[]);
+  if v_n <> 0 then
+    raise exception '0071 E3: % cargos ficaram sem usar_consultor', v_n;
+  end if;
+
+  -- E4. A IMPLICACAO DE EQUIPE, ja backfillada: ninguem tem `gerir_cargos` sem
+  -- `gerir_pessoas`.
+  --  Esta assercao e o PAR do gatilho, e nao um duplicado dele: o gatilho
+  -- governa o que entra DEPOIS da migration; esta governa o que ja estava no
+  -- banco ANTES dela. Sem o backfill do BLOCO E, todo cargo legado com
+  -- `gerir_cargos` ficaria impossivel de salvar na tela (22023) -- e nada
+  -- reclamaria ate o dono tentar editar o cargo.
+  select count(*) into v_n from public.cargos
+   where permissoes @> array['gerir_cargos']::public.permissao_cargo[]
+     and not (permissoes @> array['gerir_pessoas']::public.permissao_cargo[]);
+  if v_n <> 0 then
+    raise exception '0071 E4: % cargos tem gerir_cargos sem gerir_pessoas', v_n;
+  end if;
+
+  -- F1. O gatilho de coerencia esta pendurado em `cargos`, e e `before` de
+  -- `insert or update` -- `after` nao barra nada, so reclama depois do fato.
+  select count(*) into v_n from pg_trigger g join pg_class c on c.oid = g.tgrelid
+   where c.relname = 'cargos' and not g.tgisinternal
+     and g.tgname = 'trg_cargos_coerencia_de_modulo'
+     and (g.tgtype & 2) = 2      -- BEFORE
+     and (g.tgtype & 4) = 4      -- INSERT
+     and (g.tgtype & 16) = 16;   -- UPDATE
+  if v_n <> 1 then
+    raise exception '0071 F1: o gatilho de coerencia nao esta em cargos como BEFORE INSERT OR UPDATE (achei %)', v_n;
   end if;
 end $$;
 

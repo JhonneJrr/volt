@@ -101,7 +101,13 @@ async function montarCenario(db: PGlite): Promise<Cenario> {
   // O GERENTE TEM `aprovar_desconto` E NAO TEM `gerir_contratos` — e este
   // cenario, e nao "vendedor sem verbo nenhum", que prova a divergencia de
   // verbo do caso 2.
-  const cargoGerente = await cargo('Gerente', 'setor', `${VERBOS_BASE},aprovar_desconto`);
+  //  `ver_vendas` VEM COLADO EM `aprovar_desconto` desde a 0071: o gatilho de
+  // coerencia (BLOCO F) recusa com 22023 um cargo com a acao e sem o `ver` do
+  // modulo dela. Ele NAO enfraquece o cenario -- o que este caso prova e a falta
+  // de `gerir_contratos`, e essa continua intacta.
+  const cargoGerente = await cargo(
+    'Gerente', 'setor', `${VERBOS_BASE},aprovar_desconto,ver_vendas`,
+  );
   const cargoGestor = await cargo('Gestor de contratos', 'setor', `${VERBOS_BASE},gerir_contratos`);
 
   const vincular = (uid: string, cargoId: string, setorId: string) =>

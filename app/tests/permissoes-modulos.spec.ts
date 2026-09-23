@@ -96,15 +96,26 @@ test('3.1: fecharCoerencia marca o `ver` de toda acao marcada', () => {
   expect(fechado.size).toBe(4);
 });
 
-test('3.1: fecharCoerencia NAO exige `ver` de Equipe -- nem categorias nem cargos', () => {
+test('3.1: fecharCoerencia -- `gerir_cargos` ARRASTA `gerir_pessoas`, `gerir_categorias` nao', () => {
+  // 🔴 A REGRA VIROU EM 23/09, por decisao do dono: `gerir_cargos` saiu de
+  // `ACOES_SEM_VER` e passou a implicar `gerir_pessoas`, no cliente e no gatilho
+  // da 0071. O que restou de excecao e `gerir_categorias`, e so ele.
   const fechado = fecharCoerencia(['gerir_categorias', 'gerir_cargos']);
   // Ancora positiva: os dois verbos sobreviveram ao fechamento.
   expect(fechado.has('gerir_categorias')).toBe(true);
   expect(fechado.has('gerir_cargos')).toBe(true);
-  // E nenhum dos dois arrastou `gerir_pessoas` (o `ver` de Equipe).
-  expect(fechado.has('gerir_pessoas')).toBe(false);
-  expect(fechado.size).toBe(2);
-  expect([...ACOES_SEM_VER]).toEqual(['gerir_categorias', 'gerir_cargos']);
+  // E `gerir_cargos` trouxe o `ver` de Equipe junto.
+  expect(fechado.has('gerir_pessoas')).toBe(true);
+  expect(fechado.size).toBe(3);
+
+  // E `gerir_categorias` SOZINHO continua nao arrastando nada -- sem este caso,
+  // a lista poderia ter ficado vazia e o teste acima passaria igual.
+  const soCategorias = fecharCoerencia(['gerir_categorias']);
+  expect(soCategorias.has('gerir_categorias')).toBe(true);
+  expect(soCategorias.has('gerir_pessoas')).toBe(false);
+  expect(soCategorias.size).toBe(1);
+
+  expect([...ACOES_SEM_VER]).toEqual(['gerir_categorias']);
 });
 
 test('3.1: desmarcarModulo tira o `ver` E as acoes do modulo, e so dele', () => {
@@ -119,7 +130,7 @@ test('3.1: desmarcarModulo tira o `ver` E as acoes do modulo, e so dele', () => 
   expect(depois.has('creditar_fatura')).toBe(false);
 });
 
-test('3.1: desmarcarModulo em Equipe tira o `ver` mas MANTEM as acoes de ACOES_SEM_VER', () => {
+test('3.1: desmarcarModulo em Equipe leva `gerir_cargos` junto e MANTEM `gerir_categorias`', () => {
   const antes: Permissao[] = ['gerir_pessoas', 'gerir_cargos', 'gerir_categorias'];
   // Ancora positiva: os tres estavam marcados antes do desmarque.
   expect(new Set(antes).has('gerir_pessoas')).toBe(true);
@@ -128,7 +139,9 @@ test('3.1: desmarcarModulo em Equipe tira o `ver` mas MANTEM as acoes de ACOES_S
   const depois = desmarcarModulo(antes, 'equipe');
   // O `ver` de Equipe saiu...
   expect(depois.has('gerir_pessoas')).toBe(false);
-  // ...mas as duas acoes de ACOES_SEM_VER nunca dependeram dele, e ficaram.
-  expect(depois.has('gerir_cargos')).toBe(true);
+  // ...e `gerir_cargos` SAIU JUNTO, porque desde 23/09 ele depende do `ver`:
+  // deixa-lo para tras devolveria um conjunto que o gatilho da 0071 recusaria.
+  expect(depois.has('gerir_cargos')).toBe(false);
+  // Ja `gerir_categorias` nunca dependeu dele, e ficou -- e a unica excecao.
   expect(depois.has('gerir_categorias')).toBe(true);
 });

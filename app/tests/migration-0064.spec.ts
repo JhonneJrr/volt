@@ -138,10 +138,16 @@ export async function montarCenario(db: PGlite): Promise<Cenario> {
     // 🔴 O conserto e dar o verbo ao cargo do cenario, NUNCA afrouxar a policy.
     //  O `comercial` FICA SEM ELE de proposito: ele so aparece como negativa de
     // verbo de ESCRITA (C28/C28b, `atender_chamados`) e nunca le chamado.
+    //  🔴 `ver_comercial` e `ver_contratos` CHEGARAM COM O GATILHO DE COERENCIA
+    // da 0071 (BLOCO F), e nao com uma policy: `gerir_clientes` e acao do modulo
+    // Comercial e `gerir_contratos` e acao de Contratos, e desde a 0071 cargo com
+    // a acao e sem o `ver` do modulo dela NAO EXISTE (22023 no insert). Eles nao
+    // afrouxam negativa nenhuma daqui -- nenhuma delas e sobre ler cliente ou
+    // contrato.
     atendenteA: await usuarioComCargo(db, espaco, 'Atendente A', 'setor', `${VERBOS_BASE},atender_chamados,ver_suporte`, setorA),
     atendenteB: await usuarioComCargo(db, espaco, 'Atendente B', 'setor', `${VERBOS_BASE},atender_chamados,ver_suporte`, setorB),
     proprio: await usuarioComCargo(db, espaco, 'Estagiario', 'proprios', `${VERBOS_BASE},atender_chamados,ver_suporte`, setorA),
-    comercial: await usuarioComCargo(db, espaco, 'Comercial', 'setor', `${VERBOS_BASE},gerir_clientes`, setorA),
+    comercial: await usuarioComCargo(db, espaco, 'Comercial', 'setor', `${VERBOS_BASE},gerir_clientes,ver_comercial`, setorA),
     //  `ver_faturamento` ENTROU NA 0071 (BLOCO D): `horas_a_faturar` passou a
     // cobrar o verbo do modulo Faturamento ANTES da alcada `faturar`. O cargo do
     // gestor ja tinha `faturar`, e no mapa de modulos `faturar` mora DENTRO de
@@ -149,7 +155,7 @@ export async function montarCenario(db: PGlite): Promise<Cenario> {
     // cenario, nunca afrouxando a guarda.
     gestor: await usuarioComCargo(
       db, espaco, 'Gestor de suporte', 'tudo',
-      `${VERBOS_BASE},atender_chamados,gerir_suporte,gerir_contratos,faturar,ver_suporte,ver_faturamento`, null,
+      `${VERBOS_BASE},atender_chamados,gerir_suporte,gerir_contratos,faturar,ver_suporte,ver_faturamento,ver_contratos`, null,
     ),
   };
 }
@@ -1503,9 +1509,9 @@ test('C36: reabrir e REFECHAR o mesmo periodo -- UMA linha, TRES eventos, a corr
 test('C37: reabrir exige gerir_suporte E gerir_contratos, e recusa quando ha periodo POSTERIOR fechado', async () => {
   const db = await banco();
   const c = await montarCenario(db);
-  const soContratos = await usuarioComCargo(db, c.espaco, 'So contratos', 'tudo', 'lancar,gerir_contratos,atender_chamados', null);
+  const soContratos = await usuarioComCargo(db, c.espaco, 'So contratos', 'tudo', 'lancar,gerir_contratos,ver_contratos,atender_chamados,ver_suporte', null);
   //  A OUTRA perna do AND (revisao M9): gerir_suporte sem gerir_contratos tambem nao reabre.
-  const soSuporte = await usuarioComCargo(db, c.espaco, 'So suporte', 'tudo', 'lancar,gerir_suporte,atender_chamados', null);
+  const soSuporte = await usuarioComCargo(db, c.espaco, 'So suporte', 'tudo', 'lancar,gerir_suporte,atender_chamados,ver_suporte', null);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
   const id = await abrir(db, c, c.gestor, { contrato, setor: null });
   const [p1, p2] = [await inicioDoPeriodo(db, 1), await inicioDoPeriodo(db, 2)];

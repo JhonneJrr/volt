@@ -71,7 +71,11 @@ const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
 // anterior (`bancoComMigrationsReais(62)`) pedem `verComercial: false`: o valor
 // nao esta no enum ainda e o `insert` do cargo morreria com 22P02, MUITO antes
 // de chegar ao que aquele caso mede.
-const VERBOS_COMERCIAL = `${VERBOS_BASE},ver_comercial`;
+//  `ver_faturamento` ENTROU JUNTO, e por outro motivo: os DOIS cargos deste
+// arnes tem `faturar`, e o gatilho de coerencia da 0071 (BLOCO F) recusa com
+// 22023 um cargo com acao de modulo e sem o `ver` dele. Cargo assim deixou de
+// existir no produto -- semear um seria provar a RPC num estado inalcancavel.
+const VERBOS_COMERCIAL = `${VERBOS_BASE},ver_comercial,ver_faturamento`;
 
 /**
  * CPF e CNPJ com DIGITO VERIFICADOR VALIDO — o gatilho `cliente_documento_valido`

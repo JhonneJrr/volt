@@ -71,6 +71,36 @@ const CONSUMIDORES_DE_CLIENTE = [
   'gerir_clientes',
 ] as const;
 
+/**
+ * O `ver` que o GATILHO DE COERENCIA (BLOCO F da 0071) passa a exigir de cada
+ * verbo de ACAO. Desde a 0071, um cargo com `baixar_titulo` e SEM `ver_contas`
+ * simplesmente NAO EXISTE -- o banco recusa com 22023. Os casos "um verbo so"
+ * abaixo viram, entao, "o cargo COERENTE MINIMO daquele verbo".
+ *
+ * 🔴 MUDANCA DE COMPORTAMENTO, REGISTRADA E NAO ESCONDIDA: para
+ * `baixar_titulo`, `conciliar_banco` e `gerir_clientes` o `ver` exigido E ELE
+ * PROPRIO um verbo consumidor da MESMA view, entao esses tres casos deixam de
+ * isolar a perna do verbo de ACAO na uniao -- a view responderia pelo `ver`
+ * mesmo se a perna da acao tivesse caido. Quem continua isolando perna a perna e
+ * o caso "as listas de verbos deste spec sao as MESMAS da definicao das views":
+ * ele le `pg_get_viewdef` e CONTA as chamadas, uma a uma. `faturar` e
+ * `atender_chamados` seguem isolados, porque `ver_faturamento` nao consome a
+ * view de contas e `ver_suporte` nao e o verbo que abre a de clientes.
+ */
+const VER_EXIGIDO: Record<string, string | undefined> = {
+  baixar_titulo: 'ver_contas',
+  conciliar_banco: 'ver_contas',
+  faturar: 'ver_faturamento',
+  atender_chamados: 'ver_suporte',
+  gerir_clientes: 'ver_comercial',
+};
+
+/** O cargo COERENTE MINIMO de um verbo: ele mais o `ver` que o gatilho cobra. */
+function cargoMinimoPara(verbo: string): string[] {
+  const ver = VER_EXIGIDO[verbo];
+  return ver === undefined ? [verbo] : [verbo, ver];
+}
+
 /** As colunas da view, na ordem de declaracao, lidas do catalogo SQL padrao. */
 async function colunasDaView(
   db: Awaited<ReturnType<typeof bancoComMigrationsReais>>,
@@ -218,8 +248,11 @@ test('D6: cargo sem NENHUM verbo consumidor le ZERO linhas da view de clientes',
   const a = await espacoComTresAtores(db, { nome: 'Acme sem carteira', ver: 'ver_contas' });
   // `conciliar_banco` consome CONTA, nunca CLIENTE -- e a escolha e de proposito:
   // ela prova que a uniao de cada view e a SUA, e nao a soma das duas.
+  //  `ver_contas` VEM JUNTO porque o gatilho de coerencia (BLOCO F) exige o `ver`
+  // do modulo de toda acao -- e ele tambem so consome CONTA, entao o par nao
+  // enfraquece o caso: nenhum dos dois abre a view de clientes.
   const soConciliador = await membroCom(db, a, {
-    nome: 'So conciliador', escopo: 'proprios', verbos: ['conciliar_banco'],
+    nome: 'So conciliador', escopo: 'proprios', verbos: ['conciliar_banco', 'ver_contas'],
   });
 
   // ANCORA POSITIVA: o cliente existe, o dono o ve pela view, e o conciliador
@@ -579,15 +612,20 @@ test('D6: as listas de verbos deste spec sao as MESMAS da definicao das views', 
 
 // ─── D6 -- um caso POR VERBO CONSUMIDOR, em cada uniao ──────────────────────
 //
-// 🔴 UM VERBO SO EM CADA CARGO. Se o cargo trouxesse `lancar` de brinde (como o
-// da fabrica traz), todo caso da view de contas ficaria verde pelo `lancar` e a
-// queda de qualquer outro verbo da uniao passaria despercebida.
+// 🔴 O CARGO COERENTE MINIMO EM CADA CASO. Ate a 0071 era "um verbo so": se o
+// cargo trouxesse `lancar` de brinde (como o da fabrica traz), todo caso da view
+// de contas ficaria verde pelo `lancar` e a queda de qualquer outro verbo da
+// uniao passaria despercebida. Com o gatilho de coerencia do BLOCO F, verbo de
+// ACAO sem o `ver` do modulo dele NAO E CARGO SALVAVEL -- entao o minimo passou
+// a ser o par. O que isso custa, e quem cobre o que se perdeu, esta no docblock
+// de `VER_EXIGIDO`.
 
 for (const verbo of CONSUMIDORES_DE_CONTA) {
-  test(`D6: \`${verbo}\` sozinho le id e nome na view de contas`, async () => {
+  test(`D6: \`${verbo}\` (cargo coerente minimo) le id e nome na view de contas`, async () => {
     const db = await bancoComMigrationsReais();
     const a = await espacoComTresAtores(db, { nome: `Acme ${verbo}`, ver: 'ver_orcamento' });
-    const so = await membroCom(db, a, { nome: `So ${verbo}`, verbos: [verbo] });
+    const verbos = cargoMinimoPara(verbo);
+    const so = await membroCom(db, a, { nome: `So ${verbo}`, verbos });
 
     // ANCORA POSITIVA: a conta existe e o dono a ve pela view.
     expect(await contarComo(db, a.dono, VIEW_CONTAS_NO_ESPACO, [a.espaco])).toBe(1);
@@ -601,19 +639,22 @@ for (const verbo of CONSUMIDORES_DE_CONTA) {
     });
     expect(linhas).toEqual([{ id: a.conta, nome: 'Banco' }]);
 
-    // E a TABELA continua fechada, a nao ser para o verbo do modulo dono.
+    // E a TABELA continua fechada, a nao ser para o verbo do modulo dono -- que
+    // agora chega junto tambem pelo par coerente de `baixar_titulo` e
+    // `conciliar_banco`. A view e mais larga que a tabela; e esse o desenho.
     expect(await contarComo(db, so, CONTAS_NO_ESPACO, [a.espaco])).toBe(
-      verbo === 'ver_contas' ? 1 : 0,
+      verbos.includes('ver_contas') ? 1 : 0,
     );
     await db.close();
   });
 }
 
 for (const verbo of CONSUMIDORES_DE_CLIENTE) {
-  test(`D6: \`${verbo}\` sozinho le id e nome na view de clientes`, async () => {
+  test(`D6: \`${verbo}\` (cargo coerente minimo) le id e nome na view de clientes`, async () => {
     const db = await bancoComMigrationsReais();
     const a = await espacoComTresAtores(db, { nome: `Acme cli ${verbo}`, ver: 'ver_orcamento' });
-    const so = await membroCom(db, a, { nome: `So ${verbo}`, verbos: [verbo] });
+    const verbos = cargoMinimoPara(verbo);
+    const so = await membroCom(db, a, { nome: `So ${verbo}`, verbos });
 
     // ANCORA POSITIVA: o cliente existe e o dono o ve pela view.
     expect(await contarComo(db, a.dono, VIEW_CLIENTES_NO_ESPACO, [a.espaco])).toBe(1);
@@ -627,9 +668,10 @@ for (const verbo of CONSUMIDORES_DE_CLIENTE) {
     });
     expect(linhas).toEqual([{ id: a.cliente, nome: 'Padaria Central' }]);
 
-    // E a TABELA continua fechada, a nao ser para o verbo do modulo dono.
+    // E a TABELA continua fechada, a nao ser para o verbo do modulo dono -- que
+    // agora chega junto tambem pelo par coerente de `gerir_clientes`.
     expect(await contarComo(db, so, CLIENTES_NO_ESPACO, [a.espaco])).toBe(
-      verbo === 'ver_comercial' ? 1 : 0,
+      verbos.includes('ver_comercial') ? 1 : 0,
     );
     await db.close();
   });

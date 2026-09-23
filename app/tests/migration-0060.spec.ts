@@ -1011,7 +1011,7 @@ test('caso 3: a alcada e o estado — o verbo separado, a alcada multi-setor com
   // verbo nenhum": com o outro, uma implementacao que tivesse deixado a alcada
   // em `gerir_contratos` passaria verde.
   const semFaturar = await membroCom(db, c, {
-    permissoes: `${VERBOS_BASE},gerir_contratos`,
+    permissoes: `${VERBOS_BASE},${VERBOS_VER},gerir_contratos`,
     setor: c.setorA,
   });
 
@@ -1080,7 +1080,7 @@ test('caso 3: a alcada e o estado — o verbo separado, a alcada multi-setor com
 
   // (a) O VERBO SEPARADO, com ancora dos dois lados.
   const soFaturar = await membroCom(db, c, {
-    permissoes: `${VERBOS_BASE},gerir_contratos,faturar`,
+    permissoes: `${VERBOS_BASE},${VERBOS_VER},gerir_contratos,faturar`,
     setor: c.setorA,
   });
   const rA = await emitir(db, c, soFaturar, { cobrancas: [cb[1].id] });
@@ -1287,7 +1287,7 @@ test('caso 4: as DEZOITO negativas de 22023, uma por `if` com mensagem propria �
   // mesmo tempo, aferindo QUAL codigo sai. A assercao e sobre o CODIGO, nunca
   // sobre o texto — redacao muda, codigo e contrato.
   const semVerbo = await membroCom(db, c, {
-    permissoes: `${VERBOS_BASE},gerir_contratos`,
+    permissoes: `${VERBOS_BASE},${VERBOS_VER},gerir_contratos`,
     setor: c.setorA,
   });
 
@@ -1960,7 +1960,7 @@ test('caso 8: emitir_credito_de_fatura — as QUATRO pernas do efeito, a TRILHA 
   expect(eCancelada.code).toBe('42501');
   // quem tem `faturar` e nao tem `creditar_fatura` -> 42501.
   const soFaturar = await membroCom(db, c, {
-    permissoes: `${VERBOS_BASE},gerir_contratos,faturar`,
+    permissoes: `${VERBOS_BASE},${VERBOS_VER},gerir_contratos,faturar`,
     setor: c.setorA,
   });
   const eSemVerbo = await erroDe(() => creditar(db, soFaturar, fUm.id, tUm.id, 5));
@@ -2096,7 +2096,7 @@ test('caso 9: previa_de_fatura (N6) — ela CONCORDA com a emissao contra o GRAV
   );
   expect(eVazia.code).toBe('22023');
   const semVerbo = await membroCom(db, c, {
-    permissoes: `${VERBOS_BASE},gerir_contratos`,
+    permissoes: `${VERBOS_BASE},${VERBOS_VER},gerir_contratos`,
     setor: c.setorA,
   });
   const eSemVerbo = await erroDe(() =>

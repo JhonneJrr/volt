@@ -436,22 +436,23 @@ export const MODULOS: readonly Modulo[] = [
 ];
 
 /**
- * AS EXCECOES da regra de coerencia: acao que NAO implica o `ver` do modulo.
- * As duas sao de Equipe, e por isso o modulo `equipe` nao entra na tabela do
- * gatilho da 0071 (BLOCO F) -- a omissao la e a mesma lista daqui.
+ * A EXCECAO da regra de coerencia: acao que NAO implica o `ver` do modulo.
+ * E UMA SO, e ela e de Equipe -- por isso o modulo `equipe` ENTRA na tabela do
+ * gatilho da 0071 (BLOCO F) com uma acao so (`gerir_cargos`), e `gerir_categorias`
+ * fica de fora la pelo mesmo motivo que fica de fora aqui.
  *
  *  `gerir_categorias` (spec 4.2): categorias sao BASE. Quem cria categoria do
  * setor nao precisa ver a aba Equipe.
  *
- *  `gerir_cargos` (decidido em 22/09, depois da auditoria de pre-voo): a
- * concessao em massa da 0071 da os OITO `ver_<modulo>`, e `gerir_pessoas` NAO e
- * um deles. Exigir `gerir_cargos => gerir_pessoas` deixaria todo cargo legado
- * com `gerir_cargos` e sem `gerir_pessoas` IMPOSSIVEL de salvar (22023), e esta
- * funcao o "consertaria" concedendo `gerir_pessoas` sozinha -- alargamento de
- * alcada sem decisao do dono. A implicacao fica para o dono decidir (divida
- * registrada no fecho da fase).
+ * 🔴 `gerir_cargos` SAIU DESTA LISTA em 23/09, por decisao do dono, revertendo a
+ * excecao aberta em 22/09. Ele PASSA a implicar `gerir_pessoas`. O que tornava a
+ * exigencia perigosa era o cargo legado com `gerir_cargos` e sem `gerir_pessoas`,
+ * que ficaria impossivel de salvar (22023) e seria "consertado" por esta funcao
+ * concedendo `gerir_pessoas` sozinha -- alargamento de alcada sem decisao do
+ * dono. O BLOCO E da 0071 passou a fazer esse backfill EXPLICITAMENTE, antes do
+ * gatilho: a alcada alargada virou ato declarado da migration.
  */
-export const ACOES_SEM_VER: readonly Permissao[] = ['gerir_categorias', 'gerir_cargos'];
+export const ACOES_SEM_VER: readonly Permissao[] = ['gerir_categorias'];
 
 /** O recorte do vinculo que os espelhos de modulo leem (`useMeuVinculo`). */
 export type VinculoParaModulo = {

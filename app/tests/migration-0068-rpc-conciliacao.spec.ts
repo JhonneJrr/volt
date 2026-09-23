@@ -145,6 +145,11 @@ test('12.4: fechar_conciliacao EXIGE escopo tudo, igual a abertura', async () =>
   const c = await cenarioDeConciliacao(db);
   // O operador ganha `conciliar_banco` mas segue com escopo de SETOR: e o
   // recorte, nao o verbo, que o impede de assinar um fechamento.
+  //  `ver_contas` VEM JUNTO desde a 0071: `conciliar_banco` e acao do modulo
+  // Contas, e o gatilho de coerencia (BLOCO F) recusa com 22023 o cargo que tem
+  // a acao sem o `ver` dela. Ele NAO enfraquece o caso -- o que barra o operador
+  // aqui e o ESCOPO `setor`, e esse continua o mesmo.
+  await concederVerbo(db, c.cargo, 'ver_contas');
   await concederVerbo(db, c.cargo, 'conciliar_banco');
 
   // ANCORA POSITIVA: o dono abre sem obstaculo.

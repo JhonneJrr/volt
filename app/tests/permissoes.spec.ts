@@ -251,38 +251,30 @@ const MOTOR_PENDENTE: Record<string, string> = {
   // policies de escrita de `cargos`. Foi o teste logo abaixo ("a exceção
   // declarada continua sendo verdade") que exigiu a remoção.
 
-  // Fase Hierarquia (22/09): os OITO verbos de leitura por modulo entram pela
-  // 0070 (que e so o `alter type`, sozinho, por causa do 55P04). O ponto de
-  // aplicacao de todos e a 0071 -- as policies de SELECT, as duas views de
-  // escolha, as sete RPCs e o gatilho de coerencia. As entradas abaixo SAEM
-  // na Task 7, e o teste "a excecao declarada continua sendo verdade" e quem
-  // obriga a tirar.
-  //  `ver_dre_analises` NAO tem tabela propria: DRE e Analises somam
-  // `transacoes`, que continua recortada so por escopo. O ponto de aplicacao
-  // dele na 0071 e a CONCESSAO EM MASSA (BLOCO E) e a assercao G2 (BLOCO G) --
-  // codigo executavel que o nomeia. Ele NAO esta no gatilho de coerencia: o
-  // modulo `dre_analises` nao tem acoes. O motor de NAVEGACAO (aba, rota,
-  // blocos do Painel) vive no cliente, e `lib/permissoes.ts` e DECLARACAO, fora
-  // do corpus deste varredor.
-  ver_dre_analises: 'motor na 0071: concessao em massa (BLOCO E) e assercao G2; a navegacao fica no cliente',
-  //  `ver_comercial`, `ver_vendas` e `ver_contratos` SAIRAM daqui na Task 3, e
-  // NAO na Task 7 como o comentario acima previa: o BLOCO A da 0071 ja e o
-  // motor dos tres (policies de `pedidos`, `contratos` + as tres filhas e
-  // `oportunidades`). Foi o teste logo abaixo ("a excecao declarada continua
-  // sendo verdade") que exigiu a remocao no instante em que o motor chegou --
-  // e para isso que ele existe. Os cinco que sobram saem quando o bloco deles
-  // entrar (Tasks 4-7).
-  //  `ver_faturamento`, `ver_suporte` e `ver_orcamento` SAIRAM daqui na Task 4,
-  // pelo mesmo motivo e pelo mesmo teste: o BLOCO B da 0071 ja e o motor dos
-  // tres (policies de `faturas`/`fatura_itens`, `chamados`, e `orcamentos`/
-  // `metas`). As RPCs de Faturamento e de Suporte que ainda faltam entram na
-  // Task 6 e NAO mudam isto -- o verbo ja governa linha de banco hoje.
-  //  `ver_contas` SAIU daqui na Task 5, pelo mesmo motivo e pelo mesmo teste: o
-  // BLOCO C da 0071 ja e o motor dele (policies de `contas` e `fornecedores`,
-  // mais a uniao de `contas_para_escolha`). `conciliacoes` continua DELEGANDO a
-  // `contas` por `exists` -- ela nao repete o verbo, e isso e desenho, nao
-  // omissao. As RPCs de conta que faltam entram na Task 6 e NAO mudam isto.
-  // Sobra `ver_dre_analises` (Task 7).
+  // Os OITO `ver_<modulo>` SAIRAM daqui na Task 7 da fase Hierarquia: a 0071
+  // os consulta nas policies de SELECT, nas duas views de escolha, nas sete
+  // RPCs e no gatilho de coerencia. Foi o teste logo abaixo ("a excecao
+  // declarada continua sendo verdade") que exigiu a remocao -- e para isso que
+  // ele existe.
+  //
+  // `ver_dre_analises` SAIU JUNTO, e o caso dele e o unico que nao e obvio: ele
+  // nao tem tabela propria (nao ha `dre` nem `analises`) e nao entra em policy
+  // nem no gatilho. O ponto de aplicacao dele na 0071 e OUTRO, e e codigo
+  // executavel: a CONCESSAO EM MASSA do BLOCO E
+  // (`permissoes || array['ver_dre_analises']`) e a assercao E2 do BLOCO G.
+  // O varredor o encontra ali -- por isso ele NAO pode entrar em
+  // INERTE_POR_DECISAO nem voltar para esta lista: o teste "todo verbo tem
+  // ponto de aplicacao" ja passa, e o teste "a excecao declarada continua sendo
+  // verdade" REPROVARIA a declaracao.
+  //
+  // O MOTOR DE VERDADE DELE E NAVEGACAO, NO CLIENTE: a aba (itensParaNav), a
+  // rota (RotaPorModulo) e os blocos de tendencia do Painel. `transacoes` -- a
+  // tabela que DRE e Analises somam -- CONTINUA recortada so por escopo, e nao
+  // pelo verbo. Consequencia real: quem nao tem `ver_dre_analises` ainda
+  // consegue somar a DRE pela API, lendo `transacoes` direto. Isso e a divida
+  // 269 do ROADMAP-EMPRESA, registrada no fecho da fase -- nao uma excecao
+  // declarada, porque nao e ausencia de mecanismo: e alcance limitado de um
+  // mecanismo que existe.
 };
 
 const DECLARADOS: Record<string, string> = { ...INERTE_POR_DECISAO, ...MOTOR_PENDENTE };

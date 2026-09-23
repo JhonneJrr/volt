@@ -53,10 +53,16 @@ test('12.5: posicao_de_caixa recusa com 42501 quem nao tem `ver_contas`', async 
 
   // E quem nao tem leva 42501 -- aqui a RPC LEVANTA, porque e `security
   // definer` e a RLS nao a alcanca.
+  //  O CODIGO SOZINHO NAO SEPARA A GUARDA NOVA DA VELHA, e e por isso que a
+  // mensagem tambem entra: `posicao_de_caixa` ja levantava 42501 por outros
+  // motivos, entao `code === '42501'` ficaria verde com a perna do BLOCO D
+  // apagada. So a guarda do verbo escreve `ver_contas` na mensagem -- mesma
+  // forma dos casos de Suporte/Faturamento abaixo e de 0068-agregacoes:460-461.
   const erro = await comoUsuario(db, a.semVer, () =>
     erroDe(() => db.query(`select * from public.posicao_de_caixa($1)`, [a.espaco])),
   );
   expect(erro.code).toBe('42501');
+  expect(erro.message).toContain('ver_contas');
   await db.close();
 });
 
@@ -78,8 +84,12 @@ test('12.1: titulos_por_faixa e projecao_de_caixa recusam sem `ver_contas`', asy
   const e2 = await comoUsuario(db, a.semVer, () =>
     erroDe(() => db.query(`select * from public.projecao_de_caixa($1, 4)`, [a.espaco])),
   );
+  // O CODIGO E A MENSAGEM, pelo motivo do caso acima: so a guarda do BLOCO D
+  // nomeia `ver_contas`, e e isso que distingue este 42501 dos outros.
   expect(e1.code).toBe('42501');
+  expect(e1.message).toContain('ver_contas');
   expect(e2.code).toBe('42501');
+  expect(e2.message).toContain('ver_contas');
   await db.close();
 });
 

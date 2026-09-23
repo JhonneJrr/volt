@@ -89,7 +89,8 @@ const VERBOS_DO_ADMIN = [
  * **décimo oitavo** verbo ao enum tem de vir aqui e à migration que o
  * concede — é para isso que o teste logo abaixo existe, e foi exatamente assim
  * que ele cobrou o décimo primeiro, o décimo segundo, o décimo terceiro e os
- * dois desta fase.
+ * dois desta fase. E os OITO `ver_<modulo>` da fase Hierarquia entraram pela
+ * mesma porta: enum na 0070, concessao a TODO cargo no BLOCO E da 0071.
  */
 const VERBOS_DO_ADMIN_HOJE = [
   ...VERBOS_DO_ADMIN,
@@ -103,6 +104,20 @@ const VERBOS_DO_ADMIN_HOJE = [
   'gerir_suporte',
   'baixar_titulo',
   'conciliar_banco',
+  // Fase Hierarquia (23/09): a 0070 acrescentou os OITO `ver_<modulo>` ao
+  // enum (um `alter type` por verbo, sozinho, por causa do 55P04) e o BLOCO E
+  // da 0071 os concedeu a TODO cargo -- Admin protegido inclusive (D5:
+  // ninguem perde acesso no deploy). Os cargos que ainda vao NASCER pegam os
+  // oito pelo mesmo `enum_range` da v7 de `criar_espaco_empresa` (0054:1168),
+  // que continua intocada.
+  'ver_contas',
+  'ver_orcamento',
+  'ver_dre_analises',
+  'ver_comercial',
+  'ver_vendas',
+  'ver_contratos',
+  'ver_faturamento',
+  'ver_suporte',
 ];
 
 function arquivoRollback(nome: string): string {
@@ -467,7 +482,7 @@ async function cenarioHierarquiaComAdmin(db: PGlite) {
 
   const { rows: cgDir } = await db.query<{ id: string }>(
     `insert into public.cargos (espaco_id, nome, escopo, permissoes, nivel)
-     values ($1,'Diretor','tudo','{lancar,gerir_cargos}',3) returning id`, [espaco],
+     values ($1,'Diretor','tudo','{lancar,gerir_cargos,gerir_pessoas}',3) returning id`, [espaco],
   );
   const { rows: cgRH } = await db.query<{ id: string }>(
     `insert into public.cargos (espaco_id, nome, escopo, permissoes, nivel)
@@ -512,9 +527,15 @@ test('REGRESSÃO 0045: as nove respostas da hierarquia de nível são IDÊNTICAS
     // (6) NÃO apaga outro N3 — por contagem.
     await db.query(`delete from public.cargos where id = $1`, [c.cargoRH]);
     // (7) NÃO cria cargo com verbo que ele não tem.
+    //  O verbo da armadilha passou a ser `apagar_lancamento`, e não
+    //  `gerir_pessoas`: desde a 0071 o gatilho de coerência exige
+    //  `gerir_cargos => gerir_pessoas`, então o Diretor TEM `gerir_pessoas` e
+    //  ele deixou de ser um verbo que lhe falta. `apagar_lancamento` é do módulo
+    //  base (sem `ver`), continua fora do cargo dele, e a perna medida é a
+    //  mesma: subconjunto de verbos.
     expect((await erroDe(() => db.query(
       `insert into public.cargos (espaco_id, nome, escopo, permissoes, nivel)
-       values ($1,'Cavalo de Troia','setor','{lancar,gerir_pessoas}',6)`, [c.espaco]))).code).toBe('42501');
+       values ($1,'Cavalo de Troia','setor','{lancar,apagar_lancamento}',6)`, [c.espaco]))).code).toBe('42501');
     // (5) APAGA N4 — por último, para não estragar (3).
     await db.query(`delete from public.cargos where id = $1`, [c.cargoGerente]);
   });
@@ -573,7 +594,7 @@ async function cenarioEscopoComAdmin(db: PGlite) {
   const espaco = esp[0].criar_espaco_empresa;
   const { rows: cgGer } = await db.query<{ id: string }>(
     `insert into public.cargos (espaco_id, nome, escopo, permissoes, nivel)
-     values ($1,'Gerente','setor','{lancar,gerir_cargos}',3) returning id`, [espaco],
+     values ($1,'Gerente','setor','{lancar,gerir_cargos,gerir_pessoas}',3) returning id`, [espaco],
   );
   const { rows: cgAna } = await db.query<{ id: string }>(
     `insert into public.cargos (espaco_id, nome, escopo, permissoes, nivel)
