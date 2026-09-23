@@ -59,6 +59,20 @@ export type Cenario = {
 
 const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
 
+//  `ver_comercial` ENTROU NA 0071 (fase Hierarquia, 22/09, BLOCO C): sem o verbo
+// de leitura do modulo, o cargo nao recebe a linha de `clientes` -- e o cargo
+// deste arnes OPERA a carteira (`gerir_clientes`, politica fiscal do tomador,
+// documento do cliente). Os DOIS cargos o recebem: o `operadorSemVerbo` e o par
+// sem `gerir_clientes`, e nao o par sem carteira; sem isto a ancora "os DOIS
+// operadores LEEM a carteira" do caso 30 mediria a ausencia do verbo novo, e nao
+// a escrita que este arnes existe para provar.
+//
+// 🔴 ELE SO EXISTE A PARTIR DA 0070. Os casos que montam o cenario numa EPOCA
+// anterior (`bancoComMigrationsReais(62)`) pedem `verComercial: false`: o valor
+// nao esta no enum ainda e o `insert` do cargo morreria com 22P02, MUITO antes
+// de chegar ao que aquele caso mede.
+const VERBOS_COMERCIAL = `${VERBOS_BASE},ver_comercial`;
+
 /**
  * CPF e CNPJ com DIGITO VERIFICADOR VALIDO — o gatilho `cliente_documento_valido`
  * da 0055 normaliza e CONFERE o DV, recusando com 22023. Um documento inventado
@@ -94,7 +108,11 @@ export async function novoEspacoComDono(
  * e um SEM — os dois de escopo `setor`, que e o recorte para o qual o verbo foi
  * criado e o unico em que a assimetria "escreve sem ler" (4.5) aparece.
  */
-export async function montarCenario(db: PGlite): Promise<Cenario> {
+export async function montarCenario(
+  db: PGlite,
+  opcoes: { verComercial?: boolean } = {},
+): Promise<Cenario> {
+  const base = opcoes.verComercial === false ? VERBOS_BASE : VERBOS_COMERCIAL;
   const sufixo = `${Date.now()}-${Math.random()}`;
   const operador = await criarUsuario(db, { email: `op-${sufixo}@fis062.local` });
   const operadorSemVerbo = await criarUsuario(db, { email: `sem-${sufixo}@fis062.local` });
@@ -122,9 +140,9 @@ export async function montarCenario(db: PGlite): Promise<Cenario> {
   const cargoComVerbo = await cargo(
     'Operador comercial',
     'setor',
-    `${VERBOS_BASE},faturar,gerir_clientes`,
+    `${base},faturar,gerir_clientes`,
   );
-  const cargoSemVerbo = await cargo('Operador base', 'setor', `${VERBOS_BASE},faturar`);
+  const cargoSemVerbo = await cargo('Operador base', 'setor', `${base},faturar`);
 
   const vincular = (uid: string, cargoId: string, setorId: string) =>
     db.query(
@@ -583,7 +601,10 @@ test('caso 24: a 0062 reaplica sem 42710, sem faixa duplicada, e a concessao ret
   // `create or replace` de sete tipos criaria sobrecarga ao lado da
   // `emitir_fatura` de nove. A garantia de HOJE e da migration-0064.
   const db = await bancoComMigrationsReais(62);
-  const c = await montarCenario(db);
+  //  SEM `ver_comercial`: na epoca 62 o valor ainda nao esta no enum (ele entra
+  // na 0070), e o `insert` do cargo morreria com 22P02 antes de este caso medir
+  // qualquer coisa. Este caso nao le `clientes`.
+  const c = await montarCenario(db, { verComercial: false });
 
   const faixasAntes = await db.query<{ n: number }>(
     `select count(*)::int as n from public.simples_faixas`,
