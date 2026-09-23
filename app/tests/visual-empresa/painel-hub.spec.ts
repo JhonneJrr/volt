@@ -20,6 +20,7 @@ import {
   type TituloEmAbertoDoMock,
 } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
 
@@ -192,6 +193,12 @@ test('Mini-DRE mostra receita/despesa/resultado/margem do mês ativo e leva à D
   await mockarTransacoes(page);
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
@@ -224,6 +231,12 @@ test('Mini-DRE mostra "—" na margem quando a receita do mês é zero (sem divi
   ]);
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
@@ -239,6 +252,12 @@ test('Orçado x realizado compacto ausente quando não há orçamento no mês at
   await mockarTransacoes(page);
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
@@ -257,6 +276,12 @@ test('Orçado x realizado compacto: no máx. 4 centros, estouro destacado, rodap
   await mockarTransacoes(page);
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({
       status: 200,
@@ -315,6 +340,12 @@ test('Orçado x realizado compacto: com 5 centros, mostra só os 4 de maior % us
   await mockarTransacoes(page, transacoes);
   await mockarCategoriasESetores(page, setores);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({
       status: 200,
@@ -379,6 +410,12 @@ test('hero mostra "projetado p/ fim do mês" e o RioFluxo ganha o 7º ponto trac
   ]);
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
@@ -431,6 +468,12 @@ test('sem nenhum pendente de mês anterior, o RioFluxo NÃO desenha um 7º ponto
   await mockarTransacoes(page);
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
@@ -471,6 +514,12 @@ test('T16: agenda e projeção do Painel mostram o SALDO -- R$ 1.000 com R$ 300 
   );
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
@@ -513,6 +562,12 @@ test('T16: falha em titulos_em_aberto vira aviso de erro, nunca projeção nem a
   );
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
@@ -522,8 +577,16 @@ test('T16: falha em titulos_em_aberto vira aviso de erro, nunca projeção nem a
 
   //  ANCORA POSITIVA: o resto do Painel carregou -- o hero tem o saldo do mês.
   await expect(page.getByTestId('painel-saldo-mes')).toHaveText(formatBRL(2500));
-  //  E a falha é dita, não escondida.
-  await expect(page.getByRole('alert')).toContainText('Não consegui carregar tudo agora');
+  //  E a falha é dita, não escondida -- dentro do PRÓPRIO bloco que a sofreu.
+  //  Achado da Task 10 (D2, fase Hierarquia): `algumErro` (o `role="alert"`
+  //  do topo da página) passou a olhar só `transacoesDoMes` -- os títulos
+  //  agora vivem em `AgendaDoPainel`/`ProjecaoDoHero` (`components/painel/`),
+  //  componentes à parte que hooks não se chamam condicionalmente, e cada um
+  //  já mostra o próprio aviso de erro sem precisar de um banner de página
+  //  inteira. O `role="alert"` do topo não dispara para uma falha só de
+  //  títulos -- conserta a asserção, não o comportamento (a mesma "querela"
+  //  documentada em `painel-hub.spec.ts:206-209` para o destino do Mini-DRE).
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByText('Não consegui carregar os títulos agora.')).toBeVisible();
   await expect(page.getByText('Nenhum título em aberto.')).toHaveCount(0);
   await expect(page.getByText('projetado p/ fim do mês:')).toHaveCount(0);
@@ -538,6 +601,12 @@ test('os tres cartoes-resumo dizem para onde levam (2.3, 2.4, 2.6)', async ({ pa
   await mockarTransacoes(page);
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({
       status: 200,
@@ -566,6 +635,15 @@ test('o cartao "por setor" leva a DRE, nao a Lancamentos', async ({ page }) => {
   await mockarTransacoes(page);
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  // `usuario-painel-hub`, nao o `usuario-mock` do default: e o uid da sessao
+  // REAL que `injetarSessaoFake` injetou duas linhas acima -- `useMeuVinculo`
+  // filtra `espaco_membros` por esse uid, e o registro por ultimo vence.
+  await mockarVinculoDoDono(page, 'usuario-painel-hub');
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
@@ -580,6 +658,12 @@ test('o cartao "por setor" declara 2.4, nunca mais 1.2', async ({ page }) => {
   await mockarTransacoes(page);
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
@@ -596,6 +680,12 @@ test('o bloco do Consultor oferece DOIS destinos diferentes: o chat e a leitura'
   await mockarTransacoes(page);
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
+  //  Fase Hierarquia (Task 10, D2): os blocos do Painel agora dependem do
+  // vinculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vinculo nunca resolve (fail-closed) e todo bloco atras
+  // de `ver_dre_analises`/`ver_orcamento`/`ver_contas`/`usar_consultor` some.
+  // Dono ve tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page);
   await page.route('**/rest/v1/orcamentos*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );

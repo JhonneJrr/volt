@@ -16,6 +16,7 @@
 import { expect, test } from 'playwright/test';
 import { bloquearRestNaoMockado, interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
 import { paths } from '../../src/routes/paths';
+import { formatBRL } from '../../src/lib/format';
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
 const USUARIO_MOCK = 'usuario-mock';
@@ -225,7 +226,11 @@ test('Gasto por setor: cargo de escopo "setor" mostra "Você vê o setor X" -- h
   await mockarMetasEAportes(page);
   await mockarOrcamentosVazio(page);
   await mockarCargos(page, [
-    { id: 'cargo-vendedor', nome: 'Vendedor', escopo: 'setor', permissoes: ['lancar'] },
+    //  Fase Hierarquia (Task 10, D2): `GastoPorSetor` inteiro agora mora atrás
+    // de `ver_dre_analises` (o bloco não MONTA sem ele -- fail-closed). Este
+    // teste prova a honestidade do RECORTE por setor, um eixo diferente do
+    // verbo de módulo -- o cargo precisa dos DOIS para o cenário continuar de pé.
+    { id: 'cargo-vendedor', nome: 'Vendedor', escopo: 'setor', permissoes: ['lancar', 'ver_dre_analises'] },
   ]);
   await mockarMeuVinculo(page, { papel: 'lancador', cargoId: 'cargo-vendedor', setorId: SETOR_COMERCIAL.id });
 
@@ -249,7 +254,9 @@ test('Gasto por setor: vazio explica o recorte -- "Você está vendo só o setor
   await mockarMetasEAportes(page);
   await mockarOrcamentosVazio(page);
   await mockarCargos(page, [
-    { id: 'cargo-vendedor', nome: 'Vendedor', escopo: 'setor', permissoes: ['lancar'] },
+    //  Fase Hierarquia (Task 10, D2): mesma nota do teste acima -- o bloco
+    // não monta sem `ver_dre_analises`.
+    { id: 'cargo-vendedor', nome: 'Vendedor', escopo: 'setor', permissoes: ['lancar', 'ver_dre_analises'] },
   ]);
   await mockarMeuVinculo(page, { papel: 'lancador', cargoId: 'cargo-vendedor', setorId: SETOR_COMERCIAL.id });
 
@@ -265,7 +272,16 @@ test('Gasto por setor: vazio explica o recorte -- "Você está vendo só o setor
   await expect(vazio).toContainText('Nenhuma saída lançada neste mês.');
 });
 
-test('Gasto por setor: cargos falhando não fabrica "Você vê o setor X" -- o rodapé some (achado #4 da revisão final)', async ({
+// 🔴 Fase Hierarquia (Task 10, D2), achado #4 da revisão final REESCRITO: antes
+// desta fase, `GastoPorSetor` sempre montava e só o RODAPÉ dependia do
+// vínculo -- "cargos falhando" tirava só a honestidade do recorte, o bloco em
+// si continuava. Com D2 o bloco inteiro mora atrás de `ver_dre_analises`
+// (`veTendencia` em `PainelPage`), e `useMeuVinculo` é fail-closed em
+// `isError` (`vinculo: null`, nunca um objeto pela metade) -- `cargos`
+// falhando agora esconde o BLOCO INTEIRO, não só o rodapé. É o mesmo
+// contrato, uma camada acima: nenhuma leitura fica de pé sobre um vínculo que
+// não resolveu.
+test('Gasto por setor: cargos falhando esconde o bloco inteiro (fail-closed, D2) -- nunca "Você vê o setor X" fabricado', async ({
   page,
 }) => {
   await page.clock.setFixedTime(MOMENTO_DO_MOCK);
@@ -288,15 +304,12 @@ test('Gasto por setor: cargos falhando não fabrica "Você vê o setor X" -- o r
   // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
   // (raiz da página) é a âncora "carregou" que sobra.
   await expect(page.locator('[data-painel]')).toBeVisible();
+  // ANCORA POSITIVA: o hero (incondicional, D2) continua de pé -- a página não quebrou.
+  await expect(page.getByTestId('painel-saldo-mes')).toHaveText(formatBRL(-500));
 
-  const bloco = page.getByTestId('gasto-por-setor');
-  await expect(bloco).toBeVisible();
-  // O bloco em si continua mostrando os valores (não depende do vínculo)...
-  await expect(bloco).toContainText('Comercial');
-  // ...mas o rodapé de honestidade do recorte NUNCA aparece sem confirmação
-  // real do escopo -- antes do fix, `escopo` chegava `null` por erro e
-  // `vejoUmSoSetor` ficava falso por acidente; o teste trava esse
-  // comportamento como contrato, não como coincidência.
+  // Sem vínculo resolvido, `veTendencia` é `false`: `GastoPorSetor` NÃO MONTA
+  // -- nem o bloco, nem o rodapé de honestidade do recorte.
+  await expect(page.getByTestId('gasto-por-setor')).toHaveCount(0);
   await expect(page.getByTestId('gasto-por-setor-rodape')).toHaveCount(0);
 });
 
