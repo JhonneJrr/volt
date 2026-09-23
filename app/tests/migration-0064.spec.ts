@@ -131,13 +131,20 @@ export async function montarCenario(db: PGlite): Promise<Cenario> {
     cliente: await novoCliente(db, espaco, 'Padaria Central'),
     cliente2: await novoCliente(db, espaco, 'Mercearia do Bairro'),
     conta: cta[0].id,
-    atendenteA: await usuarioComCargo(db, espaco, 'Atendente A', 'setor', `${VERBOS_BASE},atender_chamados`, setorA),
-    atendenteB: await usuarioComCargo(db, espaco, 'Atendente B', 'setor', `${VERBOS_BASE},atender_chamados`, setorB),
-    proprio: await usuarioComCargo(db, espaco, 'Estagiario', 'proprios', `${VERBOS_BASE},atender_chamados`, setorA),
+    //  `ver_suporte` E A PORTA DE LEITURA DESDE A 0071: `chamados_select` ganhou
+    // uma perna `espacos_onde_posso('ver_suporte')` ANTES do parentese de
+    // escopo. Sem o verbo aqui, C22/C25/C26/C27/C39 leriam zero chamado e o
+    // RECORTE POR SETOR que eles provam ficaria mascarado pela falta do verbo.
+    // 🔴 O conserto e dar o verbo ao cargo do cenario, NUNCA afrouxar a policy.
+    //  O `comercial` FICA SEM ELE de proposito: ele so aparece como negativa de
+    // verbo de ESCRITA (C28/C28b, `atender_chamados`) e nunca le chamado.
+    atendenteA: await usuarioComCargo(db, espaco, 'Atendente A', 'setor', `${VERBOS_BASE},atender_chamados,ver_suporte`, setorA),
+    atendenteB: await usuarioComCargo(db, espaco, 'Atendente B', 'setor', `${VERBOS_BASE},atender_chamados,ver_suporte`, setorB),
+    proprio: await usuarioComCargo(db, espaco, 'Estagiario', 'proprios', `${VERBOS_BASE},atender_chamados,ver_suporte`, setorA),
     comercial: await usuarioComCargo(db, espaco, 'Comercial', 'setor', `${VERBOS_BASE},gerir_clientes`, setorA),
     gestor: await usuarioComCargo(
       db, espaco, 'Gestor de suporte', 'tudo',
-      `${VERBOS_BASE},atender_chamados,gerir_suporte,gerir_contratos,faturar`, null,
+      `${VERBOS_BASE},atender_chamados,gerir_suporte,gerir_contratos,faturar,ver_suporte`, null,
     ),
   };
 }

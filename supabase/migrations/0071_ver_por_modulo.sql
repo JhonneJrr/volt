@@ -174,18 +174,133 @@ create policy oportunidades_select on public.oportunidades
     )
   );
 
--- === BLOCO G (PARCIAL -- Task 3) ===========================================
--- ELE AFERE SO O QUE EXISTE NESTA PASSADA, e isso e regra do repo
--- (docs/HARNESS.md:175-191): a migration roda como UMA transacao, e uma
+-- === BLOCO B -- FATURAMENTO, SUPORTE E ORCAMENTO ============================
+--  AS CINCO JA RECORTAVAM POR ESCOPO. Elas nao ganham predicado novo: so a
+-- perna do verbo, entre o `espacos_meus()` e o parentese de escopo. Todo o
+-- resto e o texto VIVO (0060:2022-2066, 0064:4807-4816, 0037:206-216 e
+-- 0038:149-159), copiado letra por letra.
+
+--  FATURAS (10.1). As quatro pernas de escopo sao as de 0060:2023-2040.
+-- `faturas` NAO tem setor_id: o setor mora nos itens (N5, 0060:105-107), e por
+-- isso a perna de setor pergunta "esta fatura tem ALGUM item no meu setor?" e a
+-- do nulo estrutural e a negacao dela.
+drop policy if exists faturas_select on public.faturas;
+create policy faturas_select on public.faturas
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_onde_posso('ver_faturamento'::public.permissao_cargo))
+    and (
+      espaco_id in (select public.espacos_escopo_tudo())
+      or emitida_por = (select auth.uid())
+      or exists (select 1 from public.fatura_itens i
+                  where i.espaco_id = faturas.espaco_id
+                    and i.fatura_id = faturas.id
+                    and i.setor_id in (select public.meus_setores()))
+      or ( espaco_id in (select public.espacos_sem_setor())
+           and not exists (select 1 from public.fatura_itens i
+                            where i.espaco_id = faturas.espaco_id
+                              and i.fatura_id = faturas.id
+                              and i.setor_id is not null) )
+    )
+  );
+
+--  A QUARTA PERNA CONTINUA SENDO A FUNCAO `public.fatura_emitida_por_mim`,
+-- e NAO um `exists`: qualquer referencia a `public.faturas` DENTRO desta policy
+-- fecha o ciclo faturas <-> fatura_itens e derruba TODA leitura das duas com
+-- 42P17, EM RUNTIME, sem que nenhum `create policy` reclame (0060:2043-2050).
+-- NAO "simplifique" isto. A assercao B2 do BLOCO G abaixo le este predicado.
+drop policy if exists fatura_itens_select on public.fatura_itens;
+create policy fatura_itens_select on public.fatura_itens
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_onde_posso('ver_faturamento'::public.permissao_cargo))
+    and (
+      espaco_id in (select public.espacos_escopo_tudo())
+      or setor_id in (select public.meus_setores())
+      or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
+      or public.fatura_emitida_por_mim(fatura_itens.espaco_id, fatura_itens.fatura_id)
+    )
+  );
+
+--  `fatura_creditos` NAO E TOCADA: ela delega a fatura por `exists`
+-- (0060:2069-2076), e a policy da tabela referenciada E APLICADA dentro do
+-- exists. Quem enxerga a fatura enxerga os creditos dela; repetir o verbo la
+-- seria uma segunda escrita da mesma regra, e e assim que duas regras divergem.
+
+--  CHAMADOS (8.2). As quatro pernas sao as de 0064:4808-4816. A tabela e
+-- SELADA (0064:4921 revoga insert/update/delete de `authenticated`; so RPC
+-- escreve) -- isto aqui e SELECT e so.
+--  `chamados.setor_id` e NOT NULL (0064:456): esta familia NAO tem a perna do
+-- nulo estrutural, e nao e omissao -- nao existe chamado sem setor para ela
+-- alcancar.
+drop policy if exists chamados_select on public.chamados;
+create policy chamados_select on public.chamados
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_onde_posso('ver_suporte'::public.permissao_cargo))
+    and ( espaco_id in (select public.espacos_escopo_tudo())
+          or setor_id in (select public.meus_setores())
+          or responsavel_id = (select auth.uid())
+          or criado_por = (select auth.uid()) )
+  );
+
+--  `chamado_interacoes` NAO E TOCADA: ela sobe pelo chamado (0064:4823-4828),
+-- e `chamados_select` nao nomeia interacoes -- sem ciclo (42P17).
+
+--  ORCAMENTOS (2.6) e METAS (1.2). As tres pernas sao as de 0037:207-216 e
+-- 0038:150-159.
+--  MEDIDO em 22/09: as "metas de receita" da EMPRESA vivem em `orcamentos`
+-- (OrcamentoPage renderiza `OrcadoXRealizado lado="receita"`, que le
+-- `useOrcamentos`). A tabela `metas` e do app PESSOAL -- na Empresa so o
+-- Consultor a le, por dentro de `useInsightProativo`
+-- (app/src/features/consultor/useInsightProativo.ts:69-70). Ela recebe o mesmo
+-- verbo por ser a mesma familia de planejamento; a consequencia MEDIDA e que um
+-- cargo com `usar_consultor` e sem `ver_orcamento` passa a receber o insight
+-- calculado sem metas e sem orcamento -- texto mais pobre, nunca numero errado
+-- (a funcao ja lida com listas vazias). No Pessoal nada muda, porque la a pessoa
+-- e DONA do proprio espaco e `espacos_onde_posso` inclui o dono.
+drop policy if exists orcamentos_select on public.orcamentos;
+create policy orcamentos_select on public.orcamentos
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_onde_posso('ver_orcamento'::public.permissao_cargo))
+    and (
+      espaco_id in (select public.espacos_escopo_tudo())
+      or setor_id in (select public.meus_setores())
+      or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
+    )
+  );
+
+drop policy if exists metas_select on public.metas;
+create policy metas_select on public.metas
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_onde_posso('ver_orcamento'::public.permissao_cargo))
+    and (
+      espaco_id in (select public.espacos_escopo_tudo())
+      or setor_id in (select public.meus_setores())
+      or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
+    )
+  );
+
+--  `aportes` NAO E TOCADA: ela delega a meta por `exists` (0040:93-99).
+
+-- === BLOCO G (PARCIAL -- Task 4) ===========================================
+-- ELE AFERE SO O QUE EXISTE NESTA PASSADA (BLOCOS A e B), e isso e regra do
+-- repo (docs/HARNESS.md:175-191): a migration roda como UMA transacao, e uma
 -- assercao que falha da `raise exception` -> ROLLBACK DE TUDO. Nenhuma tabela
 -- fica criada, o helper que monta o banco de teste estoura, e TODOS os casos
 -- ficam vermelhos pelo mesmo motivo -- apagando o sinal que esta passada existe
 -- para colher. "O bloco vai reclamar nesta passada" NAO e instrucao aceitavel.
 --
--- A TASK 4 SUBSTITUI ESTE BLOCO PELO DELA (que repete estas assercoes e
--- acrescenta as do BLOCO B). E a UNICA excecao a regra "nenhuma tarefa reescreve
--- bloco de tarefa anterior": o bloco parcial e andaime, nao entrega. A Task 7
--- substitui o ultimo parcial pelo BLOCO G completo.
+-- A TASK 5 SUBSTITUI ESTE BLOCO PELO DELA. E a UNICA excecao a regra "nenhuma
+-- tarefa reescreve bloco de tarefa anterior": o bloco parcial e andaime, nao
+-- entrega. A Task 7 substitui o ultimo parcial pelo BLOCO G completo.
 --
 --  NAO HA `raise` FORA DESTE BLOCO em nenhuma das Tasks 3-6 -- nenhuma funcao
 -- nova e chamada aqui, e o gatilho so nasce na Task 7.
@@ -247,6 +362,57 @@ begin
      and criado_por is distinct from responsavel_id;
   if v_n <> 0 then
     raise exception '0071 A4: % oportunidades com responsavel ficaram com criado_por diferente dele -- o backfill nao copiou', v_n;
+  end if;
+
+  -- B1. As CINCO policies do BLOCO B existem, CADA UMA NA SUA TABELA, e cobram
+  -- O verbo certo. O par (tabela, policy) pelo mesmo motivo de A1: nome de
+  -- policy e unico por TABELA, nao por schema.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and ( ((p.tablename, p.policyname) = ('faturas',      'faturas_select')
+            and p.qual like '%ver_faturamento%')
+        or ((p.tablename, p.policyname) = ('fatura_itens', 'fatura_itens_select')
+            and p.qual like '%ver_faturamento%')
+        or ((p.tablename, p.policyname) = ('chamados',     'chamados_select')
+            and p.qual like '%ver_suporte%')
+        or ((p.tablename, p.policyname) = ('orcamentos',   'orcamentos_select')
+            and p.qual like '%ver_orcamento%')
+        or ((p.tablename, p.policyname) = ('metas',        'metas_select')
+            and p.qual like '%ver_orcamento%') );
+  if v_n <> 5 then
+    raise exception '0071 B1: esperava 5 policies do BLOCO B cobrando o verbo, achei %', v_n;
+  end if;
+
+  -- B2. `fatura_itens_select` continua chamando `fatura_emitida_por_mim` e NAO
+  -- nomeia `faturas` -- se alguem trocar a funcao por um `exists` sobre
+  -- `public.faturas`, o ciclo faturas <-> fatura_itens volta e derruba as duas
+  -- leituras com 42P17 EM RUNTIME, sem que nenhum `create policy` reclame
+  -- (0060:2043-2050).
+  --  REGEX E NAO `like` COM PREFIXO DE SCHEMA, pelo motivo de A3: `pg_get_expr`
+  -- descompila sem o prefixo quando `public` esta no `search_path`. `\M` e a
+  -- fronteira de fim de palavra: casa `faturas` e `public.faturas`, e NAO casa
+  -- `fatura_itens` nem `fatura_emitida_por_mim`.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and p.tablename = 'fatura_itens' and p.policyname = 'fatura_itens_select'
+     and p.qual like '%fatura_emitida_por_mim%'
+     and p.qual !~* '(public\.)?faturas\M';
+  if v_n <> 1 then
+    raise exception '0071 B2: fatura_itens_select nao chama mais fatura_emitida_por_mim, ou voltou a nomear faturas (ciclo 42P17)';
+  end if;
+
+  -- B3. AS TRES FILHAS QUE DELEGAM CONTINUAM SEM O VERBO. `fatura_creditos`,
+  -- `chamado_interacoes` e `aportes` alcancam pelo pai; um verbo repetido nelas
+  -- seria uma SEGUNDA escrita da mesma regra, e e assim que duas regras divergem.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and (p.tablename, p.policyname) in (
+           ('fatura_creditos',    'fatura_creditos_select'),
+           ('chamado_interacoes', 'chamado_interacoes_select'),
+           ('aportes',            'aportes_select'))
+     and p.qual like '%espacos_onde_posso%';
+  if v_n <> 0 then
+    raise exception '0071 B3: % policies que delegam ao pai ganharam perna de verbo propria', v_n;
   end if;
 end $$;
 

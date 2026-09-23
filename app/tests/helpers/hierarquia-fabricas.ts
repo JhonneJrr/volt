@@ -245,3 +245,100 @@ export async function semearContrato(
   );
   return rows[0].id;
 }
+
+/**
+ * Uma categoria de despesa do espaco -- `orcamentos.categoria_id` e NOT NULL
+ * (0003:93). `icone`, `cor` e `tipo` tambem sao NOT NULL (0003:53-55).
+ */
+export async function semearCategoria(
+  db: PGlite,
+  a: TresAtores,
+  nome = 'Servicos',
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.categorias (espaco_id, nome, icone, cor, tipo)
+     values ($1, $2, 'tag', '#888888', 'despesa') returning id`,
+    [a.espaco, nome],
+  );
+  return rows[0].id;
+}
+
+/**
+ * Uma fatura emitida com UM item no setor dado, e o id da fatura de volta.
+ *
+ * 🔴 O SETOR MORA NO ITEM, NAO NA FATURA (N5, 0060:105-107). E por isso que a
+ * perna de setor de `faturas_select` e um `exists` sobre `fatura_itens`
+ * ("esta fatura tem ALGUM item no meu setor?") e a do nulo estrutural e a
+ * negacao dele. Sem este semeador escrever as DUAS linhas, nenhuma das duas
+ * pernas seria exercitada.
+ *
+ * As colunas NOT NULL sao `espaco_id`, `cliente_id`, `numero`,
+ * `primeiro_vencimento` e `total` (0060:102-126); o item exige `vencimento`,
+ * `descricao`, `valor` e `valor_integral` (0060:214-224). `numero` e unico por
+ * espaco -- duas faturas no mesmo espaco pedem numeros diferentes.
+ */
+export async function semearFatura(
+  db: PGlite,
+  a: TresAtores,
+  opcoes: { numero: number; emitidaPor: string; setor: string | null },
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.faturas
+       (espaco_id, cliente_id, numero, primeiro_vencimento, total, emitida_por)
+     values ($1, $2, $3, date '2026-02-10', 500, $4) returning id`,
+    [a.espaco, a.cliente, opcoes.numero, opcoes.emitidaPor],
+  );
+  await db.query(
+    `insert into public.fatura_itens
+       (espaco_id, fatura_id, setor_id, vencimento, descricao, valor, valor_integral)
+     values ($1, $2, $3, date '2026-02-10', 'Servico prestado', 500, 500)`,
+    [a.espaco, rows[0].id, opcoes.setor],
+  );
+  return rows[0].id;
+}
+
+/**
+ * Um chamado. A tabela e SELADA para `authenticated` (0064:4921 revoga
+ * `insert/update/delete`; so RPC escreve), mas a fabrica roda como
+ * SUPERUSUARIO -- e semear NAO e o que se prova aqui.
+ *
+ * `origem = 'interno'` dispensa `contato_id` (check
+ * `chamados_contato_obrigatorio`, 0064:485).
+ *
+ * ⚠️ `sla_snapshot` NAO PODE SER `'{}'`: o check `chamados_snapshot_forma`
+ * (0064:495-497) exige as tres chaves `calendario_id`, `dias_para_encerrar` e
+ * `metas`. Nenhum teste desta fase le o snapshot -- ele so precisa ter a FORMA.
+ *
+ * ⚠️ `chamados.setor_id` e NOT NULL (0064:456) -- nao existe chamado do nulo
+ * estrutural, e por isso o par (a)/(b) de `espacos_sem_setor` nao se escreve
+ * para esta familia. Passar `null` aqui morreria com 23502 varios quadros
+ * depois; a guarda abaixo falha no lugar certo, com o motivo.
+ *
+ * `responsavel` existe por uma PERNA DE POLICY: `chamados_select` alcanca
+ * tambem quem RESPONDE pelo chamado (0064:4814), e sem este parametro todo
+ * cenario semearia `responsavel_id` nulo -- apagar aquela perna deixaria a
+ * suite VERDE.
+ */
+export async function semearChamado(
+  db: PGlite,
+  a: TresAtores,
+  opcoes: { numero: number; autor: string; setor: string | null; responsavel?: string },
+): Promise<string> {
+  if (opcoes.setor === null) {
+    throw new Error(
+      'semearChamado: `chamados.setor_id` e NOT NULL (0064:456) -- nao ha chamado sem setor.',
+    );
+  }
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.chamados
+       (espaco_id, numero, cliente_id, setor_id, titulo, descricao, origem,
+        sla_snapshot, primeira_resposta_vence_em, resolucao_vence_em, criado_por,
+        responsavel_id)
+     values ($1, $2, $3, $4, 'Impressora parada', 'Nao liga', 'interno',
+             '{"calendario_id": null, "dias_para_encerrar": 5, "metas": {}}'::jsonb,
+             now() + interval '4 hours', now() + interval '2 days', $5, $6)
+     returning id`,
+    [a.espaco, opcoes.numero, a.cliente, opcoes.setor, opcoes.autor, opcoes.responsavel ?? null],
+  );
+  return rows[0].id;
+}

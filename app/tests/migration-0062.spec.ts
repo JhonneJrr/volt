@@ -2946,12 +2946,16 @@ test('caso 34: o gestor setorial le o quadro fiscal INTEIRO da fatura do setor d
 
   //  O gestor: NAO-DONO, SEM escopo tudo, alcance SO do setor A. Ele NAO emite
   // nenhuma das duas faturas -- as duas sao emitidas pelo dono.
+  //  `ver_faturamento` E A PORTA DE LEITURA DESDE A 0071: `fatura_tributos`
+  // delega a fatura, e `faturas_select` ganhou a perna do verbo. Sem ele o
+  // gestor leria ZERO linha e o recorte por setor que este caso prova ficaria
+  // mascarado. O conserto e dar o verbo ao cargo, nunca afrouxar a policy.
   const gestor = await usuarioComCargo(
     db,
     c,
     'Gestor do setor A',
     'setor',
-    'lancar,anexar_nota,editar_proprio,faturar',
+    'lancar,anexar_nota,editar_proprio,faturar,ver_faturamento',
     c.setorA,
   );
 

@@ -351,7 +351,14 @@ export async function montarCenario(db: PGlite, regime: Regime = 'simples_nacion
     `insert into public.cargos (espaco_id, nome, escopo, permissoes)
      values ($1, 'Gestor de contratos', 'setor'::public.escopo_cargo, $2::public.permissao_cargo[])
      returning id`,
-    [espaco, `{${VERBOS_BASE},gerir_contratos,faturar,creditar_fatura}`],
+    //  OS TRES `ver_*` SAO A PORTA DE LEITURA DESDE A 0071: as policies de
+    // `contratos`, `pedidos` e `faturas`/`fatura_itens` ganharam uma perna
+    // `espacos_onde_posso('ver_*')` ANTES do parentese de escopo. Sem eles o
+    // gestor nao le nada que ele proprio acabou de escrever -- e ate o
+    // `insert ... returning` morre, porque o `returning` passa pela policy de
+    // SELECT. 🔴 O conserto e dar o verbo ao cargo, NUNCA afrouxar a policy: o
+    // que este cenario mede continua sendo alcada de escrita e recorte de setor.
+    [espaco, `{${VERBOS_BASE},gerir_contratos,faturar,creditar_fatura,ver_contratos,ver_vendas,ver_faturamento}`],
   );
   await db.query(
     `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)

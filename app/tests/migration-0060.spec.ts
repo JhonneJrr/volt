@@ -55,6 +55,24 @@ type Cenario = {
 
 const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
 
+/**
+ * OS VERBOS DE LEITURA QUE A 0071 PASSOU A EXIGIR, nos DOIS cargos do cenario.
+ *
+ * Este arquivo mede ALCADA DE ESCRITA e RECORTE POR SETOR, e nenhuma das duas
+ * coisas mudou. O que mudou foi a porta: desde a 0071 as policies de `contratos`,
+ * `pedidos` e `faturas`/`fatura_itens` tem uma perna `espacos_onde_posso('ver_*')`
+ * ANTES do parentese de escopo. Sem os verbos aqui:
+ *  - `insert ... returning` em `contratos`/`pedidos` morre, porque o `returning`
+ *    passa pela policy de SELECT (nove casos deste arquivo);
+ *  - o caso 10 leria zero fatura e o recorte por setor que ele prova ficaria
+ *    mascarado pela falta do verbo.
+ *
+ * 🔴 O CONSERTO E DAR O VERBO AO CARGO DO CENARIO, NUNCA AFROUXAR A POLICY.
+ * Dar os tres aos dois cargos e o que mantem este arquivo medindo o que sempre
+ * mediu: com o verbo concedido, quem decide a linha volta a ser o ESCOPO.
+ */
+const VERBOS_VER = 'ver_contratos,ver_vendas,ver_faturamento';
+
 async function novoEspacoComDono(
   db: PGlite,
   nome: string,
@@ -101,9 +119,9 @@ export async function montarCenario(db: PGlite): Promise<Cenario> {
   const cargoGestor = await cargo(
     'Gestor de contratos',
     'setor',
-    `${VERBOS_BASE},gerir_contratos,faturar,creditar_fatura`,
+    `${VERBOS_BASE},${VERBOS_VER},gerir_contratos,faturar,creditar_fatura`,
   );
-  const cargoBase = await cargo('Operador', 'setor', VERBOS_BASE);
+  const cargoBase = await cargo('Operador', 'setor', `${VERBOS_BASE},${VERBOS_VER}`);
 
   const vincular = (uid: string, cargoId: string, setorId: string) =>
     db.query(

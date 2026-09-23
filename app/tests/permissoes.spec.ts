@@ -258,7 +258,6 @@ const MOTOR_PENDENTE: Record<string, string> = {
   // na Task 7, e o teste "a excecao declarada continua sendo verdade" e quem
   // obriga a tirar.
   ver_contas: 'motor na 0071: policies de contas/conciliacoes/fornecedores, as duas views e quatro RPCs',
-  ver_orcamento: 'motor na 0071: policies de orcamentos e metas',
   //  `ver_dre_analises` NAO tem tabela propria: DRE e Analises somam
   // `transacoes`, que continua recortada so por escopo. O ponto de aplicacao
   // dele na 0071 e a CONCESSAO EM MASSA (BLOCO E) e a assercao G2 (BLOCO G) --
@@ -274,8 +273,12 @@ const MOTOR_PENDENTE: Record<string, string> = {
   // sendo verdade") que exigiu a remocao no instante em que o motor chegou --
   // e para isso que ele existe. Os cinco que sobram saem quando o bloco deles
   // entrar (Tasks 4-7).
-  ver_faturamento: 'motor na 0071: policies de faturas/fatura_itens e a RPC horas_a_faturar',
-  ver_suporte: 'motor na 0071: policy de chamados e as RPCs previa_de_vencimentos/consumo_de_horas',
+  //  `ver_faturamento`, `ver_suporte` e `ver_orcamento` SAIRAM daqui na Task 4,
+  // pelo mesmo motivo e pelo mesmo teste: o BLOCO B da 0071 ja e o motor dos
+  // tres (policies de `faturas`/`fatura_itens`, `chamados`, e `orcamentos`/
+  // `metas`). As RPCs de Faturamento e de Suporte que ainda faltam entram na
+  // Task 6 e NAO mudam isto -- o verbo ja governa linha de banco hoje.
+  // Sobram `ver_contas` (Task 5) e `ver_dre_analises` (Task 7).
 };
 
 const DECLARADOS: Record<string, string> = { ...INERTE_POR_DECISAO, ...MOTOR_PENDENTE };
