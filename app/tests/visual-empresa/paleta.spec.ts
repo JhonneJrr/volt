@@ -19,15 +19,16 @@
 import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
-import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+import { VINCULO_QUE_VE_TUDO, itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 
 // T23 (fase Contas, 16/09): a absorção de Pendências por Contas tirou um item
 // do índice 2 da barra -- a lista caiu de 13/14 para 12/13 e TODO item depois
 // de Lançamentos andou uma posição para cima. As contagens passam a derivar
 // de `itensParaNav`; os índices contratados abaixo foram reescritos (um a
-// menos cada), não relaxados.
-const SEM_HIERARQUIA = itensParaNav(false).length;
-const COM_HIERARQUIA = itensParaNav(true).length;
+// menos cada), não relaxados. `VINCULO_QUE_VE_TUDO` casa com o `espaco_membros`
+// de dono que `mockarSessaoDeEmpresa` mocka abaixo.
+const SEM_HIERARQUIA = itensParaNav(false, VINCULO_QUE_VE_TUDO).length;
+const COM_HIERARQUIA = itensParaNav(true, VINCULO_QUE_VE_TUDO).length;
 
 const MOMENTO_DOS_MOCKS = new Date('2026-08-15T12:00:00');
 
@@ -83,6 +84,12 @@ async function mockarSessaoDeEmpresa(page: import('playwright/test').Page) {
   );
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: 'empresa-paleta', nome: 'Empresa Paleta', pessoal: false }]);
+  // Fase Hierarquia (22/09): a barra passa a depender de `useMeuVinculo`. Este
+  // arquivo prova a paleta (busca, teclado), não a permissão -- o vínculo de
+  // dono mantém a barra completa nos dois cenários (com e sem Hierarquia).
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: 'usuario-teste', papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
   await injetarSessaoFake(page, 'usuario-teste');
   await page.clock.setFixedTime(MOMENTO_DOS_MOCKS);
   await interceptarRest(page, 'categorias', [CATEGORIA]);

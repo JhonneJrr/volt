@@ -4,7 +4,7 @@ import { Building2, CloudOff, Menu } from 'lucide-react';
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
 import { useEspacoAtivo, useEspacos } from '../../lib/espacoAtivoContexto';
-import { useCadastroPendente, useEspacosOndeGerencio, usePerfilAcesso, useSessao } from '../../lib/hooks';
+import { useCadastroPendente, useEspacosOndeGerencio, useMeuVinculo, usePerfilAcesso, useSessao } from '../../lib/hooks';
 import {
   decidirPrimeiraPessoa,
   lerMarcaPrimeiraPessoa,
@@ -17,6 +17,7 @@ import { TopbarEmpresa } from './components/TopbarEmpresa';
 import { PaletaComandos } from './components/PaletaComandos';
 import { ID_NAV_EMPRESA, NavEmpresa, useAbaixoDoBreakpointLg } from './components/NavEmpresa';
 import { ehAtalhoDeRecolher, gravarNavRecolhida, lerNavRecolhida } from './navEmpresaEstado';
+import { VINCULO_QUE_VE_TUDO } from './itensDeNavegacao';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
 // ── Foco da Gaveta (Fix round 1, Critical 2 da revisão) ──────────────────────
@@ -322,6 +323,18 @@ export function AppShellEmpresa() {
   const podeGerirPessoas =
     semSessao || (empresaDoUsuario !== null && (espacosGerencio?.includes(empresaDoUsuario.id) ?? false));
 
+  // ── Fase Hierarquia (22/09): a barra passa a depender do CARGO ────────────
+  // `useMeuVinculo()` é o MESMO hook que o Painel e a guarda de rota
+  // `RotaPorModulo` consultam — nunca uma segunda consulta que pudesse
+  // divergir sobre a mesma pessoa. Ele é espelho de EXIBIÇÃO: a autoridade é o
+  // RLS da 0071.
+  //
+  // `semSessao` (rotas `/__preview/empresa*`) usa `VINCULO_QUE_VE_TUDO` pelo
+  // mesmo motivo que já usa `podeGerirPessoas = true`: a RPC nunca sai sem
+  // sessão, e recortar a nav de uma tela de DEV não protege ninguém.
+  const { vinculo } = useMeuVinculo();
+  const vinculoParaNav = semSessao ? VINCULO_QUE_VE_TUDO : vinculo;
+
   // A RPC acima só importa quando HÁ uma empresa resolvida para perguntar
   // "posso gerir pessoas AQUI" — em qualquer outro ramo (sem sessão, erro,
   // sem empresa) a nav já está suprimida ou é a de preview, por outro motivo.
@@ -584,6 +597,7 @@ export function AppShellEmpresa() {
         <TopbarEmpresa
           nomeEmpresa={empresaDoUsuario.nome}
           podeGerirPessoas={podeGerirPessoas}
+          vinculo={vinculoParaNav}
           gavetaAberta={gavetaAberta}
           aoBuscar={() => setPaletaAberta(true)}
           // Fix round 1 (Important 4 da revisão): a topbar monta neste ramo
@@ -600,6 +614,7 @@ export function AppShellEmpresa() {
         aberta={paletaAberta}
         aoFechar={() => setPaletaAberta(false)}
         podeGerirPessoas={podeGerirPessoas}
+        vinculo={vinculoParaNav}
       />
       <Outlet />
     </>
@@ -625,6 +640,7 @@ export function AppShellEmpresa() {
       {!semNavegacao && (
         <NavEmpresa
           podeGerirPessoas={podeGerirPessoas}
+          vinculo={vinculoParaNav}
           recolhida={navRecolhida}
           aoAlternarRecolhida={alternarNavRecolhida}
           gavetaAberta={gavetaAberta}

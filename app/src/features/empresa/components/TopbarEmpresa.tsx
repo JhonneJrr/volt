@@ -6,6 +6,7 @@ import { itensParaNav } from '../itensDeNavegacao';
 import { MenuAvatar } from './MenuAvatar';
 import { ID_NAV_EMPRESA } from './NavEmpresa';
 import { cn } from '../../../components/ui';
+import type { VinculoParaModulo } from '../../../lib/permissoes';
 
 /**
  * A topbar da casca de Empresa — porta de `.topbar` do protótipo v4
@@ -23,6 +24,8 @@ import { cn } from '../../../components/ui';
 export interface TopbarEmpresaProps {
   nomeEmpresa: string;
   podeGerirPessoas: boolean;
+  /** O vinculo de quem olha. `null` enquanto carrega -- fail-closed. */
+  vinculo: VinculoParaModulo;
   aoBuscar?: () => void;
   /**
    * Abre a Gaveta (<1024px). Opcional pelo mesmo motivo de `aoBuscar`: sem a
@@ -49,6 +52,7 @@ export interface TopbarEmpresaProps {
 export function TopbarEmpresa({
   nomeEmpresa,
   podeGerirPessoas,
+  vinculo,
   aoBuscar,
   aoAbrirNavegacao,
   gavetaAberta = false,
@@ -67,7 +71,7 @@ export function TopbarEmpresa({
   // QUALQUER sub-rota, porque Painel vem primeiro na lista. Checar o `para`
   // mais específico (mais longo) primeiro resolve isso sem precisar
   // hardcodar `/empresa` aqui.
-  const itemAtual = [...itensParaNav(podeGerirPessoas)]
+  const itemAtual = [...itensParaNav(podeGerirPessoas, vinculo)]
     .sort((a, b) => b.para.length - a.para.length)
     .find((item) => pathname.startsWith(item.para));
   // Perfil (fase Perfil, 02/09) não é item da nav — chega pelo menu do

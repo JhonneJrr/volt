@@ -1,5 +1,5 @@
 import { test, expect } from 'playwright/test';
-import { itensParaNav } from '../src/features/empresa/itensDeNavegacao';
+import { VINCULO_QUE_VE_TUDO, itensParaNav } from '../src/features/empresa/itensDeNavegacao';
 
 /**
  * 🔴 NENHUM item nasce marcado como `emDesenvolvimento` desde 16/09.
@@ -13,7 +13,7 @@ import { itensParaNav } from '../src/features/empresa/itensDeNavegacao';
  * registrar o porquê: um LED sem motivo escrito vira decoração permanente.
  */
 test('nenhum item da nav vem marcado como emDesenvolvimento', () => {
-  const itens = itensParaNav(true);
+  const itens = itensParaNav(true, VINCULO_QUE_VE_TUDO);
   // Ancora positiva: a nav existe e tem os 13 itens da absorcao (T23).
   expect(itens).toHaveLength(13);
   expect(itens.map((i) => i.rotulo)).toContain('Contas');

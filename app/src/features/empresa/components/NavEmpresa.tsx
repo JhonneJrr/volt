@@ -5,6 +5,7 @@ import { cn } from '../../../components/ui';
 import { ToggleTemaEmpresa } from './ToggleTemaEmpresa';
 import { itensParaNav, ORDEM_DOS_GRUPOS, type ItemDeNavegacao } from '../itensDeNavegacao';
 import { paths } from '../../../routes/paths';
+import type { VinculoParaModulo } from '../../../lib/permissoes';
 
 /**
  * A navegação lateral do Volt Empresa em três modos (spec §4.3):
@@ -31,11 +32,15 @@ import { paths } from '../../../routes/paths';
  * colidiria em silêncio com a da base (armadilha do `CLAUDE.md`).
  *
  * ── O que NÃO pode mudar aqui (seis arquivos de teste dependem) ─────────────
- * `data-nav-empresa` no `<nav>`; os itens são os ÚNICOS `<a>` dentro dele; a
- * contagem é 9 (8 sem `gerir_pessoas`); `aria-current="page"` e o
- * `box-shadow: inset 3px 0 0 var(--color-accent)` do item ativo — o único
- * traço de cor de marca nesta casca. O rótulo NUNCA sai do DOM: na Trilha ele
- * vira `sr-only`, o que preserva o nome acessível do link.
+ * `data-nav-empresa` no `<nav>`; os itens são os ÚNICOS `<a>` dentro dele;
+ * `aria-current="page"` e o `box-shadow: inset 3px 0 0 var(--color-accent)` do
+ * item ativo — o único traço de cor de marca nesta casca. O rótulo NUNCA sai do
+ * DOM: na Trilha ele vira `sr-only`, o que preserva o nome acessível do link.
+ *
+ * ⚠️ A CONTAGEM NÃO É FIXA, e o número que morava nesta frase ("a contagem é
+ * 9") estava errado desde a fase Comercial. Desde a fase Hierarquia (22/09) ela
+ * depende do CARGO: os testes derivam de `itensParaNav(...).length`, nunca de
+ * um literal.
  */
 
 export const ID_NAV_EMPRESA = 'nav-empresa';
@@ -77,6 +82,8 @@ export function useAbaixoDoBreakpointLg(): boolean {
 
 export interface NavEmpresaProps {
   podeGerirPessoas: boolean;
+  /** O vinculo de quem olha. `null` enquanto carrega -- fail-closed. */
+  vinculo: VinculoParaModulo;
   /** Aberta (`false`) ou Trilha (`true`). Só tem efeito a partir de `lg:`. */
   recolhida: boolean;
   aoAlternarRecolhida: () => void;
@@ -87,12 +94,13 @@ export interface NavEmpresaProps {
 
 export function NavEmpresa({
   podeGerirPessoas,
+  vinculo,
   recolhida,
   aoAlternarRecolhida,
   gavetaAberta,
   aoFecharGaveta,
 }: NavEmpresaProps) {
-  const itens = itensParaNav(podeGerirPessoas);
+  const itens = itensParaNav(podeGerirPessoas, vinculo);
   const IconeDoBotao = recolhida ? PanelLeftOpen : PanelLeftClose;
   const abaixoDoBreakpointLg = useAbaixoDoBreakpointLg();
   // Requisito herdado da revisão da Tarefa 5: abaixo de 1024px, com a Gaveta

@@ -1,13 +1,14 @@
 import { expect, test } from 'playwright/test';
-import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+import { VINCULO_QUE_VE_TUDO, itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 
 // `/__preview/empresa` monta a casca com `gerir_pessoas` — o mesmo predicado
-// que `itensParaNav(true)` recebe. Derivar daqui em vez de cravar o número:
-// a fase Contas funde Pendências em Contas e o número cai de 14 para 13, e um
-// número cravado transforma isso em "teste vermelho que ninguém entende"
-// (T20, rede da absorção, ponto d).
+// que `itensParaNav(true, VINCULO_QUE_VE_TUDO)` recebe (a rota `semSessao` usa
+// `VINCULO_QUE_VE_TUDO`, ver `AppShellEmpresa.tsx`). Derivar daqui em vez de
+// cravar o número: a fase Contas funde Pendências em Contas e o número cai de
+// 14 para 13, e um número cravado transforma isso em "teste vermelho que
+// ninguém entende" (T20, rede da absorção, ponto d).
 // A contagem sozinha é vácua — a âncora NOMEADA abaixo é quem prova QUEM são.
-const ESPERADOS = itensParaNav(true).length;
+const ESPERADOS = itensParaNav(true, VINCULO_QUE_VE_TUDO).length;
 
 // ── A bifurcação do botão "Menu" (Tarefa 6) ─────────────────────────────────
 // `/__preview/empresa` é `semSessao`, e nesse ramo `AppShellEmpresa` renderiza

@@ -3,6 +3,8 @@ import {
   ShoppingCart, Target, Users,
 } from 'lucide-react';
 import { paths } from '../../routes/paths';
+import { podeVerModulo } from '../../lib/permissoes';
+import type { ModuloId, VinculoParaModulo } from '../../lib/permissoes';
 
 /**
  * A FONTE ÚNICA dos destinos de navegação do Volt Empresa.
@@ -54,7 +56,29 @@ export interface ItemDeNavegacao {
    * apagar. LED sem motivo escrito vira decoração permanente.
    */
   emDesenvolvimento?: boolean;
+  /**
+   * O MODULO que este item abre (`MODULOS`, `lib/permissoes.ts`). Sem ele, o
+   * item e INCONDICIONAL -- e hoje isso vale para exatamente tres: Painel e
+   * Lancamentos, que sao o chao do produto, e Hierarquia, decidida pela RPC
+   * `espacos_onde_posso('gerir_pessoas')` e nao por verbo do vinculo.
+   *
+   * ⚠️ Espelho de EXIBICAO. Quem barra de verdade e o RLS (as policies da
+   * 0071) -- esconder o item so evita que a pessoa chegue a uma tela vazia.
+   */
+  modulo?: ModuloId;
 }
+
+/**
+ * O vinculo das rotas `/__preview/empresa*`, que montam `AppShellEmpresa` SEM
+ * SESSAO (`semSessao`, AppShellEmpresa.tsx:305). A RPC de vinculo nunca sai sem
+ * sessao; sem esta constante, toda tela de preview perderia dez itens da barra
+ * -- e nao ha usuario de verdade ali para proteger. Mesmo raciocinio que a
+ * Task 10 da fase anterior ja escreveu para `podeGerirPessoas`.
+ *
+ * Tambem e o vinculo que os testes de CASCA usam, quando o que eles provam nao
+ * e a permissao e sim o layout da barra.
+ */
+export const VINCULO_QUE_VE_TUDO: VinculoParaModulo = { papel: 'dono', permissoes: null };
 
 /**
  * ⚠️ A ORDEM desta lista é contrato. A barra lateral e a paleta `Ctrl+K`
@@ -95,23 +119,40 @@ export interface ItemDeNavegacao {
  * `gerir_pessoas`). É a TERCEIRA absorção desta barra — as duas anteriores
  * estão registradas acima — e os testes de contagem passaram a derivar o
  * número de `itensParaNav`, em vez de cravá-lo.
+ *
+ * A fase Hierarquia (22/09) NAO acrescentou nem tirou item: ela condicionou dez
+ * dos treze ao verbo `ver_<modulo>` do cargo (`MODULOS`, lib/permissoes.ts). A
+ * ORDEM da lista nao mudou -- a barra continua contratada, e os testes que
+ * derivam a contagem de `itensParaNav` continuam valendo, agora com o vinculo
+ * como segundo argumento.
  */
-export function itensParaNav(podeGerirPessoas: boolean): ItemDeNavegacao[] {
+/**
+ * ⚠️ `vinculo` E OBRIGATORIO, e nao tem default. Um default "ve tudo" faria toda
+ * chamada esquecida devolver a barra inteira -- uma falha de permissao que
+ * ninguem notaria. Sendo obrigatorio, o TypeScript strict e quem aponta cada
+ * chamada nova.
+ */
+export function itensParaNav(
+  podeGerirPessoas: boolean,
+  vinculo: VinculoParaModulo,
+): ItemDeNavegacao[] {
   const itens: ItemDeNavegacao[] = [
     { para: paths.empresaPainel,      rotulo: 'Painel',      Icone: PieChart,      grupo: 'operacao' },
     { para: paths.empresaLancamentos, rotulo: 'Lançamentos', Icone: Receipt,       grupo: 'operacao' },
-    { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark,      grupo: 'operacao' },
-    { para: paths.empresaComercial,   rotulo: 'Comercial',   Icone: Target,        grupo: 'operacao' },
-    { para: paths.empresaVendas,      rotulo: 'Vendas',      Icone: ShoppingCart,  grupo: 'operacao' },
-    { para: paths.empresaContratos,   rotulo: 'Contratos',   Icone: FileText,      grupo: 'operacao' },
-    { para: paths.empresaFaturamento, rotulo: 'Faturamento', Icone: ReceiptText,   grupo: 'operacao' },
-    { para: paths.empresaSuporte,     rotulo: 'Suporte',     Icone: LifeBuoy,      grupo: 'operacao' },
-    { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3,     grupo: 'analise'  },
-    { para: paths.empresaAnalises,    rotulo: 'Análises',    Icone: LineChart,     grupo: 'analise'  },
-    { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale,         grupo: 'analise'  },
-    { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare, grupo: 'apoio'    },
+    { para: paths.empresaContas,      rotulo: 'Contas',      Icone: Landmark,      grupo: 'operacao', modulo: 'contas' },
+    { para: paths.empresaComercial,   rotulo: 'Comercial',   Icone: Target,        grupo: 'operacao', modulo: 'comercial' },
+    { para: paths.empresaVendas,      rotulo: 'Vendas',      Icone: ShoppingCart,  grupo: 'operacao', modulo: 'vendas' },
+    { para: paths.empresaContratos,   rotulo: 'Contratos',   Icone: FileText,      grupo: 'operacao', modulo: 'contratos' },
+    { para: paths.empresaFaturamento, rotulo: 'Faturamento', Icone: ReceiptText,   grupo: 'operacao', modulo: 'faturamento' },
+    { para: paths.empresaSuporte,     rotulo: 'Suporte',     Icone: LifeBuoy,      grupo: 'operacao', modulo: 'suporte' },
+    { para: paths.empresaDre,         rotulo: 'DRE',         Icone: BarChart3,     grupo: 'analise',  modulo: 'dre_analises' },
+    { para: paths.empresaAnalises,    rotulo: 'Análises',    Icone: LineChart,     grupo: 'analise',  modulo: 'dre_analises' },
+    { para: paths.empresaOrcamento,   rotulo: 'Orçamento',   Icone: Scale,         grupo: 'analise',  modulo: 'orcamento' },
+    // D7 (22/09): o Consultor aparecia para TODO membro ate esta fase.
+    { para: paths.empresaConsultor,   rotulo: 'Consultor',   Icone: MessageSquare, grupo: 'apoio',    modulo: 'consultor' },
   ];
+  const visiveis = itens.filter((i) => i.modulo === undefined || podeVerModulo(vinculo, i.modulo));
   return podeGerirPessoas
-    ? [...itens, { para: paths.empresaPessoas, rotulo: 'Hierarquia', Icone: Users, grupo: 'apoio' }]
-    : itens;
+    ? [...visiveis, { para: paths.empresaPessoas, rotulo: 'Hierarquia', Icone: Users, grupo: 'apoio' }]
+    : visiveis;
 }

@@ -31,7 +31,7 @@
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real.
  */
 import { expect, test } from 'playwright/test';
-import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+import { VINCULO_QUE_VE_TUDO, itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
@@ -43,7 +43,7 @@ const EMPRESA_ID = 'empresa-topbar-resolucao-nav';
  * tirou um item da barra e o `14` escrito a mao aqui virou falso no mesmo dia.
  * A RPC deste teste devolve a empresa, entao a lista e a COM Hierarquia.
  */
-const ITENS_DA_NAV = itensParaNav(true).length;
+const ITENS_DA_NAV = itensParaNav(true, VINCULO_QUE_VE_TUDO).length;
 
 test('o botão "Abrir navegação" some durante aindaResolvendoNav e volta funcional assim que a RPC responde', async ({
   page,
@@ -73,6 +73,12 @@ test('o botão "Abrir navegação" some durante aindaResolvendoNav e volta funci
     await rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID]) });
   });
 
+  // Fase Hierarquia (22/09): a barra passa a depender de `useMeuVinculo`. Este
+  // arquivo prova a janela `aindaResolvendoNav`, não a permissão -- o vínculo
+  // de dono mantém a barra completa quando a RPC libera o portão.
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: 'usuario-topbar-resolucao-nav', papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
   await injetarSessaoFake(page, 'usuario-topbar-resolucao-nav');
   // Abaixo do breakpoint `lg:` — o botão "Abrir navegação" só existe nesta
   // faixa (`lg:hidden` em `TopbarEmpresa.tsx`); acima dele a barra fica

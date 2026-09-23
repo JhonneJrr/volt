@@ -7,6 +7,7 @@ import { formatBRL } from '../../../lib/format';
 import { cn } from '../../../components/ui';
 import { itensParaNav } from '../itensDeNavegacao';
 import { destinoDeTitulo } from '../destinoDeTitulo';
+import type { VinculoParaModulo } from '../../../lib/permissoes';
 import { alternarTemaCircular } from './ToggleTemaEmpresa';
 
 /**
@@ -41,6 +42,8 @@ export interface PaletaComandosProps {
    * que as duas superfícies nunca possam discordar sobre a mesma pessoa.
    */
   podeGerirPessoas: boolean;
+  /** O vinculo de quem olha. `null` enquanto carrega -- fail-closed. */
+  vinculo: VinculoParaModulo;
 }
 
 interface ItemPaleta {
@@ -75,7 +78,7 @@ const FOCAVEIS = 'a[href], button:not([disabled]), input:not([disabled]), [tabin
 
 const MAXIMO_RESULTADOS_BUSCA = 8;
 
-export function PaletaComandos({ aberta, aoFechar, podeGerirPessoas }: PaletaComandosProps) {
+export function PaletaComandos({ aberta, aoFechar, podeGerirPessoas, vinculo }: PaletaComandosProps) {
   const painelRef = useRef<HTMLDivElement>(null);
 
   // Mesmo cuidado de `Dialog.tsx`/`MenuAvatar.tsx`: `aoFechar` é redefinida a
@@ -153,7 +156,7 @@ export function PaletaComandos({ aberta, aoFechar, podeGerirPessoas }: PaletaCom
         aria-label="Paleta de comandos"
         className="relative z-10 w-[min(580px,92vw)] overflow-hidden rounded-glass-lg border border-border-glass bg-surface shadow-glass-lg"
       >
-        <CorpoDaPaleta aoFechar={aoFechar} podeGerirPessoas={podeGerirPessoas} />
+        <CorpoDaPaleta aoFechar={aoFechar} podeGerirPessoas={podeGerirPessoas} vinculo={vinculo} />
       </div>
     </div>
   );
@@ -165,7 +168,15 @@ export function PaletaComandos({ aberta, aoFechar, podeGerirPessoas }: PaletaCom
  * cabeçalho de `PaletaComandos` acima): monta com a busca zerada, some com
  * ela ao fechar.
  */
-function CorpoDaPaleta({ aoFechar, podeGerirPessoas }: { aoFechar: () => void; podeGerirPessoas: boolean }) {
+function CorpoDaPaleta({
+  aoFechar,
+  podeGerirPessoas,
+  vinculo,
+}: {
+  aoFechar: () => void;
+  podeGerirPessoas: boolean;
+  vinculo: VinculoParaModulo;
+}) {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busca, setBusca] = useState('');
@@ -194,7 +205,7 @@ function CorpoDaPaleta({ aoFechar, podeGerirPessoas }: { aoFechar: () => void; p
       // (`features/empresa/itensDeNavegacao.ts`). Antes de 26/08/2026 esta
       // lista era escrita à mão aqui, e divergiu: ficou sem Contas e sem
       // Análises, e oferecia Hierarquia a quem não pode gerir pessoas.
-      ...itensParaNav(podeGerirPessoas).map((item) => ({
+      ...itensParaNav(podeGerirPessoas, vinculo).map((item) => ({
         chave: `nav-${item.para}`,
         rotulo: `Ir para ${item.rotulo}`,
         Icone: item.Icone,
@@ -222,8 +233,8 @@ function CorpoDaPaleta({ aoFechar, podeGerirPessoas }: { aoFechar: () => void; p
         },
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `ir`/`aoFechar` fecham sobre `navigate`/`aoFechar` estáveis; `podeGerirPessoas` é a única entrada que muda a lista.
-    [podeGerirPessoas],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `ir`/`aoFechar` fecham sobre `navigate`/`aoFechar` estáveis; `podeGerirPessoas` e `vinculo` são as entradas que mudam a lista.
+    [podeGerirPessoas, vinculo],
   );
 
   const q = busca.trim().toLowerCase();
