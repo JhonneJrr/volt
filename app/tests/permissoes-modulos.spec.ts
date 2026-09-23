@@ -118,3 +118,17 @@ test('3.1: desmarcarModulo tira o `ver` E as acoes do modulo, e so dele', () => 
   expect(depois.has('faturar')).toBe(false);
   expect(depois.has('creditar_fatura')).toBe(false);
 });
+
+test('3.1: desmarcarModulo em Equipe tira o `ver` mas MANTEM as acoes de ACOES_SEM_VER', () => {
+  const antes: Permissao[] = ['gerir_pessoas', 'gerir_cargos', 'gerir_categorias'];
+  // Ancora positiva: os tres estavam marcados antes do desmarque.
+  expect(new Set(antes).has('gerir_pessoas')).toBe(true);
+  expect(new Set(antes).has('gerir_cargos')).toBe(true);
+  expect(new Set(antes).has('gerir_categorias')).toBe(true);
+  const depois = desmarcarModulo(antes, 'equipe');
+  // O `ver` de Equipe saiu...
+  expect(depois.has('gerir_pessoas')).toBe(false);
+  // ...mas as duas acoes de ACOES_SEM_VER nunca dependeram dele, e ficaram.
+  expect(depois.has('gerir_cargos')).toBe(true);
+  expect(depois.has('gerir_categorias')).toBe(true);
+});

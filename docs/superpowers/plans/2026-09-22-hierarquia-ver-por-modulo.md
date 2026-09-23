@@ -286,13 +286,13 @@ export type ModuloId =
   | 'vendas' | 'contratos' | 'faturamento' | 'suporte' | 'fiscal'
   | 'consultor' | 'equipe';
 
-export interface Modulo {
+export type Modulo = {
   id: ModuloId;
   rotulo: string;
   /** `null` = módulo base, visível para todo membro. */
   ver: Permissao | null;
   acoes: readonly Permissao[];
-}
+};
 
 export const MODULOS: readonly Modulo[];
 
@@ -722,13 +722,13 @@ export type ModuloId =
   | 'consultor'
   | 'equipe';
 
-export interface Modulo {
+export type Modulo = {
   id: ModuloId;
   rotulo: string;
   /** `null` = modulo base, visivel para todo membro. */
   ver: Permissao | null;
   acoes: readonly Permissao[];
-}
+};
 
 export const MODULOS: readonly Modulo[] = [
   { id: 'lancamentos', rotulo: 'Lançamentos', ver: null,
