@@ -10,9 +10,12 @@ import type { DataHoraISO, DataISO, UUID } from '../../types';
  * Mesma politica de `clientes.ts`: ler e de qualquer membro, escrever e so do
  * dono, e NENHUMA checagem de permissao acontece aqui.
  *
- * O NOME DO CLIENTE vem pelo SELECT ANINHADO do PostgREST
- * (`cliente:clientes(nome)`), que so e possivel porque a FK composta da 0052
- * existe. E leitura, nao escrita: `payload()` nunca manda `cliente` de volta.
+ * 🔴 O NOME DO CLIENTE NAO VEM MAIS POR EMBED (ANEXO 2 da Task 11, 22/09). O
+ * `cliente:clientes(nome)` saiu daqui: embed e leitura SEPARADA sob a RLS de
+ * quem chama, e desde a 0071 `clientes_select` exige `ver_comercial` -- para um
+ * cargo sem aquele verbo ele voltaria `null` e o nome sumiria da lista, em
+ * silencio. A tela resolve o nome pela view `clientes_para_escolha`
+ * (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
  */
 
 export interface Oportunidade {

@@ -1,5 +1,9 @@
 import type { UUID } from './common';
 import type { TipoConta } from './conta';
+// `StatusContrato` vem de `lib/contratos.ts` pelo mesmo motivo de
+// `types/database.ts:50`: o modulo nao importa nada e espelha o enum
+// `status_contrato` do banco, valor a valor.
+import type { StatusContrato } from '../lib/contratos';
 
 /**
  * A conta como um SELETOR precisa dela, e nada mais (D6 da spec de 22/09).
@@ -39,4 +43,30 @@ export interface ClienteParaEscolha {
   espaco_id: UUID;
   nome: string;
   tem_documento: boolean;
+}
+
+/**
+ * O contrato como a LISTA DE PEDIDOS precisa dele (Task 11b, 23/09).
+ *
+ * POR QUE ELE EXISTE. Ate a 0071, a lista de pedidos trazia o contrato por
+ * EMBED (`contrato:contratos(id, numero, status)`), e embed e leitura SEPARADA
+ * sob a RLS de quem chama: com `contratos_select` atras de `ver_contratos`, o
+ * vendedor (que tem `ver_vendas`) receberia lista vazia e a tela ofereceria
+ * "Gerar contrato" num pedido que JA tem contrato. A RPC recusa a duplicata --
+ * quem mentia era a tela.
+ *
+ * `pedido_id` E A CHAVE: e por ela que a lista resolve o contrato de cada linha.
+ * Nula no contrato AVULSO (caminho B da 0057), que e estado legitimo.
+ *
+ * SEM `valor_periodo`, `titulo`, `objeto` nem `cliente_id`: a divida 157 -- o
+ * funcionario de escopo `setor` que via todo contrato da empresa COM VALORES --
+ * foi fechada pela 0071 e nao reabre por uma lista de escolha.
+ */
+export interface ContratoParaEscolha {
+  id: UUID;
+  espaco_id: UUID;
+  pedido_id: UUID | null;
+  /** Nulo em rascunho -- carimbado na aprovacao (0057:110-116). */
+  numero: number | null;
+  status: StatusContrato;
 }

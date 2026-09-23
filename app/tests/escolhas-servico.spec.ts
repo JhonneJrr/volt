@@ -18,12 +18,14 @@ function lerServico(): string {
 
 test('D6: o servico de escolha le as VIEWS, e nao as tabelas', () => {
   const codigo = lerServico();
-  // Ancora positiva: as duas views estao la.
+  // Ancora positiva: as tres views estao la (a de contratos nasceu na Task 11b).
   expect(codigo).toContain("from('contas_para_escolha')");
   expect(codigo).toContain("from('clientes_para_escolha')");
+  expect(codigo).toContain("from('contratos_para_escolha')");
   // E nenhuma tabela completa aparece.
   expect(codigo).not.toContain("from('contas')");
   expect(codigo).not.toContain("from('clientes')");
+  expect(codigo).not.toContain("from('contratos')");
 });
 
 /**

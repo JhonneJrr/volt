@@ -1,6 +1,5 @@
 import { supabase } from '../supabase';
 import type { StatusPedido } from '../vendas';
-import type { StatusContrato } from '../contratos';
 import type { DataHoraISO, DataISO, UUID } from '../../types';
 
 /**
@@ -15,14 +14,22 @@ import type { DataHoraISO, DataISO, UUID } from '../../types';
  * migration 0054). Este arquivo so esconde o que a policy ja recusaria; nunca
  * autoriza.
  *
- * O NOME DO CLIENTE, OS ITENS E AS PARCELAS (com a transacao de cada uma) vem
- * pelo SELECT ANINHADO DE TRES NIVEIS do PostgREST
- * (`cliente:clientes(nome)`, `itens:pedido_itens(*)`,
+ * OS ITENS E AS PARCELAS (com a transacao de cada uma) vem pelo SELECT ANINHADO
+ * DE TRES NIVEIS do PostgREST (`itens:pedido_itens(*)`,
  * `parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor))`),
  * possivel porque as FKs (compostas para `pedidos`/`pedido_itens`, simples
  * para `pedido_parcelas.transacao_id` -- aviso 2 da 0054) estao declaradas em
  * `types/database.ts`. E leitura, nao escrita: nenhum `payload()` deste
- * arquivo manda `cliente`/`itens`/`parcelas` de volta.
+ * arquivo manda `itens`/`parcelas` de volta.
+ *
+ * 🔴 DOIS EMBEDS SAIRAM DAQUI, E PELO MESMO MOTIVO. `cliente:clientes(nome)`
+ * (ANEXO 2 da Task 11) e `contrato:contratos(id, numero, status)` (Task 11b):
+ * embed e leitura SEPARADA sob a RLS de quem chama, e a 0071 pos `clientes` e
+ * `contratos` atras de `ver_comercial` e `ver_contratos`. Para um cargo de
+ * Vendas sem aqueles verbos os dois voltariam vazios EM SILENCIO -- o nome
+ * viraria "—" e a tela ofereceria "Gerar contrato" num pedido que JA tem
+ * contrato. A tela resolve os dois pelas views de escolha
+ * (`useNomesDeClientes` e `useContratosPorPedido`, `lib/hooks/useEscolhas.ts`).
  */
 
 export interface ItemDePedido {
@@ -83,14 +90,7 @@ export interface Pedido {
   aprovado_em: DataHoraISO | null;
   cancelado_em: DataHoraISO | null;
   criado_em: DataHoraISO;
-  /*
-   *  ANEXO 2 da Task 11 (fase Hierarquia, 22/09): o embed `cliente:clientes(nome)`
-   * SAIU daqui. Embed e leitura SEPARADA sob a RLS de quem chama, e desde a 0071
-   * `clientes_select` exige `ver_comercial` -- para um cargo deste modulo sem
-   * aquele verbo o embed voltaria `null` e o nome sumiria da lista, em silencio.
-   * A tela resolve o nome pela view `clientes_para_escolha`
-   * (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
-   */
+  // campo cliente removido -- ver ANEXO 2 da Task 11
   itens: ItemDePedido[];
   parcelas: ParcelaDePedido[];
   /**
@@ -101,17 +101,7 @@ export interface Pedido {
    * enxerga -- consumo sempre `pedido.projeto[0]?.projeto` (spec §9.5).
    */
   projeto: { projeto: { id: UUID; nome: string } }[];
-  /**
-   * Vinculo do caminho A (`6.1`, `criar_contrato_do_pedido`). Mesma familia do
-   * `projeto` acima: a relacao e REVERSA a partir de chave composta e o
-   * PostgREST serializa como LISTA. Mas aqui a lista pode ter DUAS linhas --
-   * `uq_contrato_por_pedido_vivo` (0057) e um indice PARCIAL
-   * (`status <> 'cancelado'`), entao um pedido pode ter um contrato cancelado
-   * E um vivo ao mesmo tempo. Consumo SEMPRE `contratoVivoDoPedido(p.contrato)`
-   * (`lib/contratos.ts`, T1), NUNCA `[0]` -- indexar posicao pegaria
-   * arbitrariamente o cancelado (spec §9.5, divida 166).
-   */
-  contrato: { id: UUID; numero: number | null; status: StatusContrato }[];
+  // campo contrato removido -- ver Task 11b
 }
 
 /**
@@ -160,7 +150,7 @@ export interface EntradaDeItem {
 // contra), e so quebrou quando uma variavel local ganhou o tipo `Pedido[]`.
 // Molde de `services/oportunidades.ts:58-59` -- tambem literal unico.
 const COLUNAS =
-  'id, espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, numero, status, desconto_pct, observacoes, condicao_dias, criado_por, aprovado_por, aprovado_em, cancelado_em, criado_em, itens:pedido_itens(*), parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor), fatura_substituta:faturas(numero)), projeto:pedido_projetos(projeto:projetos(id, nome)), contrato:contratos(id, numero, status)';
+  'id, espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, numero, status, desconto_pct, observacoes, condicao_dias, criado_por, aprovado_por, aprovado_em, cancelado_em, criado_em, itens:pedido_itens(*), parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor), fatura_substituta:faturas(numero)), projeto:pedido_projetos(projeto:projetos(id, nome))';
 
 /** Mais recente primeiro. */
 export async function listarPedidos(espacoId: UUID): Promise<Pedido[]> {

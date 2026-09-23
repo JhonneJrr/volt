@@ -25,7 +25,7 @@ import type { AtualizarTransacao, NovaTransacao, Transacao } from './transacao';
 import type { LinhaBaixa, LinhaConciliacao, LinhaTituloEmAberto } from './titulo';
 import type { Fornecedor, FornecedorInput } from './fornecedor';
 import type { LinhaFaturaDeCartao } from './faturaDeCartao';
-import type { ClienteParaEscolha, ContaParaEscolha } from './escolha';
+import type { ClienteParaEscolha, ContaParaEscolha, ContratoParaEscolha } from './escolha';
 // A união dos verbos e a dos escopos vêm de `lib/permissoes.ts` — a MESMA lista
 // que a tela lê. Repetir os literais aqui criaria uma segunda declaração do
 // vocabulário, e `app/tests/permissoes.spec.ts` deixaria de saber distinguir
@@ -1640,9 +1640,11 @@ export interface Database {
       // a trilha e o aviso de encerramento só mudam por RPC. `fk_contrato_cliente`
       // e `fk_contrato_setor` são o que permitem os selects aninhados
       // `cliente:clientes(nome)` e `setor:setores(nome)` em
-      // `services/contratos.ts`; `fk_contrato_pedido` é o que permite o select
-      // REVERSO `contrato:contratos(id, numero, status)` a partir de `pedidos`
-      // (T4, `services/pedidos.ts`).
+      // `services/contratos.ts`. `fk_contrato_pedido` permitia o select REVERSO
+      // `contrato:contratos(id, numero, status)` a partir de `pedidos` (T4) --
+      // esse embed SAIU na Task 11b (a lista usa a view `contratos_para_escolha`
+      // com um mapa `pedido_id -> contrato`), mas a FK continua declarada aqui
+      // porque é ela que sustenta o vínculo no banco.
       contratos: {
         Row: LinhaContrato;
         Insert: NovoContrato;
@@ -1975,6 +1977,11 @@ export interface Database {
       // cliente NO CLIENTE (mapa id -> nome), e nao por embed de view.
       contas_para_escolha: { Row: ComoLinha<ContaParaEscolha>; Relationships: [] };
       clientes_para_escolha: { Row: ComoLinha<ClienteParaEscolha>; Relationships: [] };
+      // 0071 bloco C, Task 11b -- a TERCEIRA lista de escolha. Mesma doutrina
+      // das duas acima; `Relationships: []` pelo mesmo motivo: a lista de
+      // pedidos resolve o contrato por um MAPA `pedido_id -> contrato`
+      // (`useContratosPorPedido`), e nao por embed.
+      contratos_para_escolha: { Row: ComoLinha<ContratoParaEscolha>; Relationships: [] };
       // 0064 -- a FILA. `security_invoker`: a RLS de `chamados` vale para quem lê.
       chamados_com_sla: {
         Row: LinhaChamado & {

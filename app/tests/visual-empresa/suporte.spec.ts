@@ -26,8 +26,20 @@ const CHAMADO = {
     alta: { modo: 'horas_uteis', primeira_resposta_min: 240, resolucao_min: 960 },
     normal: { modo: 'horas_uteis', primeira_resposta_min: 480, resolucao_min: 2400 },
     baixa: { modo: 'horas_uteis', primeira_resposta_min: 960, resolucao_min: 4800 } } },
-  cliente: { nome: 'Padaria Central' }, setor: { nome: 'Suporte N1' },
+  // SEM a chave `cliente`: o embed saiu do servico no ANEXO 2 da Task 11, e o
+  // nome vem da view `clientes_para_escolha`, mockada abaixo.
+  setor: { nome: 'Suporte N1' },
   contato: { nome: 'Joana Lima', email: 'joana@padaria.test', telefone: null },
+};
+
+/**
+ * A lista de escolha de clientes (ANEXO 2 da Task 11) -- e daqui que o nome do
+ * cliente chega a fila e a ficha. O glob `**\/rest/v1/clientes*` do laco abaixo
+ * tambem casa esta URL, entao esta rota e registrada DEPOIS dele: em Playwright
+ * a rota mais recente vence.
+ */
+const CLIENTE_PARA_ESCOLHA = {
+  id: 'cli-1', espaco_id: 'usuario-mock', nome: 'Padaria Central', tem_documento: true,
 };
 
 const INTERACOES = [
@@ -47,6 +59,7 @@ test('Suporte: a fila mostra os dois relogios com texto e a ficha mostra a respo
   for (const tabela of ['categorias', 'setores', 'cargos', 'orcamentos', 'transacoes', 'contratos', 'clientes', 'calendarios_expediente', 'politicas_sla', 'suporte_configuracoes', 'cliente_contatos']) {
     await page.route(`**/rest/v1/${tabela}*`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   }
+  await page.route('**/rest/v1/clientes_para_escolha*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CLIENTE_PARA_ESCOLHA]) }));
   await page.route('**/rest/v1/rpc/membros_do_espaco*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   await page.route('**/rest/v1/espaco_membros*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([MEMBRO_DONO]) }));
   // A fila (lista) e a ficha (maybeSingle, `id=eq.ch-1`) usam a MESMA view -- distinguidas pela URL.
@@ -66,6 +79,9 @@ test('Suporte: a fila mostra os dois relogios com texto e a ficha mostra a respo
   const linha = page.getByTestId('suporte-linha-chamado');
   await expect(linha).toHaveCount(1);
   await expect(linha).toContainText('#42');
+  // ANEXO 2 da Task 11: o nome do cliente vem da VIEW, nao do embed -- a linha
+  // do chamado chega sem a chave `cliente`.
+  await expect(linha).toContainText('Padaria Central');
   await expect(linha.getByTestId('suporte-relogio-resposta')).toContainText('Cumprido');
   await expect(linha.getByTestId('suporte-relogio-resolucao')).toContainText('Em risco');
   // Ancora negativa com a positiva acima: nenhum relogio da fila diz "Estourado".
@@ -74,6 +90,8 @@ test('Suporte: a fila mostra os dois relogios com texto e a ficha mostra a respo
   // ── A ficha: resposta registrada e nota interna MARCADA ───────────────────
   const ficha = page.getByTestId('suporte-ficha');
   await expect(ficha).toBeVisible();
+  // E o nome do cliente tambem chega a FICHA pela mesma view (ANEXO 2).
+  await expect(ficha).toContainText('Padaria Central');
   const nota = ficha.locator('[data-testid="suporte-interacao"][data-tipo="nota_interna"]');
   await expect(nota).toContainText('Nota interna — só a equipe vê');
   await expect(nota).toContainText('Verificar driver');

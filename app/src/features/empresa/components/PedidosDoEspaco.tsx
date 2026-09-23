@@ -13,6 +13,7 @@ import {
   useClientesParaEscolha,
   useNomesDeClientes,
   useContasParaEscolha,
+  useContratosPorPedido,
   useCriarContratoDoPedido,
   useCriarPedido,
   useDuplicarPedido,
@@ -23,7 +24,7 @@ import {
 } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { avisar } from '../../../lib/avisos';
-import { contratoVivoDoPedido, podeGerirContrato } from '../../../lib/contratos';
+import { podeGerirContrato } from '../../../lib/contratos';
 import { ehTabelaAusente, type AlteracaoDePedido, type EntradaDeItem, type EntradaDePedido, type Pedido } from '../../../lib/services/pedidos';
 import { pedidoEditavel, podeAbrirProjeto, rotuloDoStatus, subtotalCent, totalCent } from '../../../lib/vendas';
 import { formatBRL, formatData } from '../../../lib/format';
@@ -113,6 +114,12 @@ export function PedidosDoEspaco({
   //  com `ver_vendas` e sem `ver_comercial`. Vem da MESMA lista de escolha
   //  acima, sem requisicao nova (mesma chave de cache).
   const nomesDeClientes = useNomesDeClientes(espacoId);
+  //  Task 11b (23/09): o contrato do pedido NAO vem mais por embed
+  //  (`contrato:contratos(id, numero, status)`) -- ele sairia vazio para um
+  //  cargo com `ver_vendas` e sem `ver_contratos`, e a tela ofereceria "Gerar
+  //  contrato" num pedido que JA tem contrato. Vem da view
+  //  `contratos_para_escolha`, ja resolvida para o contrato VIVO de cada pedido.
+  const contratosPorPedido = useContratosPorPedido(espacoId);
   const contas = useContasParaEscolha(espacoId);
   const setores = useSetores(espacoId);
   const membros = useMembros(espacoId);
@@ -429,7 +436,7 @@ export function PedidosDoEspaco({
                         </Button>
                       ) : null}
                       {p.status === 'aprovado' ? (() => {
-                        const contratoVivo = contratoVivoDoPedido(p.contrato);
+                        const contratoVivo = contratosPorPedido.get(p.id);
                         if (contratoVivo) {
                           return (
                             <Link

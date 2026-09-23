@@ -13,11 +13,17 @@ import type { DataHoraISO, DataISO, UUID } from '../../types';
  * `status_efetivo`. Toda escrita é RPC `security definer`; nenhuma tabela desta
  * fase aceita insert/update direto (seladas, 42501).
  *
- * 🔴 EMBED PARA-UM É OBJETO (`CLAUDE.md`): `cliente`, `setor` e `contato` são
- * lidos como `linha.cliente?.nome`, sem `[0]`. E `chamados` tem DUAS FKs para
+ * 🔴 EMBED PARA-UM É OBJETO (`CLAUDE.md`): `setor` e `contato` são lidos como
+ * `linha.setor?.nome`, sem `[0]`. E `chamados` tem DUAS FKs para
  * `cliente_contatos` (`contato_id` e `homologado_por_contato_id`): o embed do
  * solicitante precisa de `!fk_chamado_contato`, ou o PostgREST devolve
  * PGRST201 (relação ambígua).
+ *
+ * 🔴 O EMBED DE CLIENTE SAIU (ANEXO 2 da Task 11, 22/09) -- ele é leitura
+ * SEPARADA sob a RLS de quem chama, e desde a 0071 `clientes_select` exige
+ * `ver_comercial`: para um cargo de Suporte sem aquele verbo o nome sumiria da
+ * fila e da ficha, em silêncio. A tela resolve pela view
+ * `clientes_para_escolha` (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
  */
 
 export type TipoInteracao =
@@ -31,14 +37,7 @@ export interface ChamadoDaFila {
   criado_em: DataHoraISO; primeira_resposta_vence_em: DataHoraISO; primeira_resposta_em: DataHoraISO | null;
   resolucao_vence_em: DataHoraISO; resolvido_em: DataHoraISO | null; pausado_desde: DataHoraISO | null;
   sla_resposta: EstadoDeSla | null; sla_resolucao: EstadoDeSla | null;
-  /*
-   *  ANEXO 2 da Task 11 (fase Hierarquia, 22/09): o embed `cliente:clientes(nome)`
-   * SAIU daqui. Embed e leitura SEPARADA sob a RLS de quem chama, e desde a 0071
-   * `clientes_select` exige `ver_comercial` -- para um cargo deste modulo sem
-   * aquele verbo o embed voltaria `null` e o nome sumiria da lista, em silencio.
-   * A tela resolve o nome pela view `clientes_para_escolha`
-   * (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
-   */
+  // campo cliente removido -- ver ANEXO 2 da Task 11
   setor: { nome: string } | null;
 }
 

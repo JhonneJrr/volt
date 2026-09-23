@@ -71,14 +71,7 @@ export interface Contrato {
   aviso_encerramento_por: UUID | null;
   criado_por: UUID | null;
   criado_em: DataHoraISO;
-  /*
-   *  ANEXO 2 da Task 11 (fase Hierarquia, 22/09): o embed `cliente:clientes(nome)`
-   * SAIU daqui. Embed e leitura SEPARADA sob a RLS de quem chama, e desde a 0071
-   * `clientes_select` exige `ver_comercial` -- para um cargo deste modulo sem
-   * aquele verbo o embed voltaria `null` e o nome sumiria da lista, em silencio.
-   * A tela resolve o nome pela view `clientes_para_escolha`
-   * (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
-   */
+  // campo cliente removido -- ver ANEXO 2 da Task 11
   /** Join do PostgREST via `fk_contrato_setor`. `null` e estado legitimo (autor sem setor). */
   setor: { nome: string } | null;
   /**

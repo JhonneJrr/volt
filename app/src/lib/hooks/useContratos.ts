@@ -141,6 +141,12 @@ function invalidarContratosEPedidos(
   // Prefixo, sem a situacao: invalida TODOS os recortes (D3) de uma vez.
   queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS, espacoId] });
   queryClient.invalidateQueries({ queryKey: [...CHAVE_PEDIDOS, espacoId] });
+  //  A LISTA DE ESCOLHA (Task 11b) NAO CAI NO PREFIXO ACIMA: a chave dela e
+  // `['contratos', 'para-escolha', espacoId]`, e `['contratos', espacoId]` casa
+  // por POSICAO -- `espacoId` no lugar de `'para-escolha'` nao bate. Sem esta
+  // linha, cancelar um contrato deixaria a lista de pedidos sem oferecer "Gerar
+  // contrato" de novo, ate um refetch por outro motivo.
+  queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS, 'para-escolha', espacoId] });
 }
 
 /** A fabrica roda a cada render -- barato, mesmo padrao de `useVendas.ts:73`. */

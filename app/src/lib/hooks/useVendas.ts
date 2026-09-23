@@ -223,7 +223,8 @@ export function useAbrirProjetoDoPedido(espacoId: UUID | null) {
  * (`criar_contrato_do_pedido`, T4). SEM `onMutate`, mesmo motivo das outras
  * RPCs de contrato (`useContratos.ts`): mostrar "gerado" e reverter depois
  * que o banco recusou por alcada seria MENTIR SOBRE AUTORIZACAO. Invalida
- * PEDIDOS (o aninhado `contrato` mudou) E CONTRATOS (uma linha nova nasceu).
+ * PEDIDOS E CONTRATOS (uma linha nova nasceu) -- e a LISTA DE ESCOLHA de
+ * contratos, que desde a Task 11b e quem diz se o pedido ja tem contrato.
  * Clique duplo e noop na RPC -- devolve o MESMO id, e as duas chaves sao
  * invalidadas do mesmo jeito. Erro por `traduzirErroDeContrato`, nao por
  * `mensagemDoBanco` -- mesma razao do resto da familia de contratos.
@@ -235,6 +236,11 @@ export function useCriarContratoDoPedido(espacoId: UUID | null) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [...CHAVE_PEDIDOS, espacoId] });
       queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS, espacoId] });
+      //  A LISTA DE ESCOLHA (Task 11b) e quem diz a tela que ESTE pedido ja tem
+      // contrato -- a chave dela e `['contratos', 'para-escolha', espacoId]`, que
+      // o prefixo acima nao alcanca (casamento por POSICAO). Sem esta linha o
+      // botao "Gerar contrato" continuaria oferecido depois de o contrato nascer.
+      queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS, 'para-escolha', espacoId] });
       avisar.sucesso('Contrato gerado');
     },
     onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),

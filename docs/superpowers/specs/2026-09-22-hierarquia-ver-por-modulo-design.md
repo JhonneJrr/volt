@@ -177,8 +177,16 @@ completa da tabela):
 |---|---|---|
 | `contas_para_escolha` | só identificação: `id, espaco_id, nome, tipo, arquivada` (medido: `contas` tem as duas últimas, `0003_tables.sql:30-43`) | membro do espaço com **qualquer** um de: `lancar`, `baixar_titulo`, `conciliar_banco`, **`ver_contas`**, `ver_vendas`, `ver_contratos`, `ver_faturamento`, `faturar` |
 | `clientes_para_escolha` | identificação **+ `tem_documento`**: `id, espaco_id, nome, tem_documento` | membro com qualquer um de: **`ver_comercial`**, `ver_vendas`, `ver_contratos`, `ver_faturamento`, `ver_suporte`, `atender_chamados`, `gerir_clientes` |
+| `contratos_para_escolha` | só identificação e vínculo: `id, espaco_id, pedido_id, numero, status` (**nenhum** `valor_periodo`, `titulo`, `objeto` ou `cliente_id`) | membro com qualquer um de: `ver_vendas`, **`ver_contratos`** |
 
 `grant select` só para `authenticated`; nenhuma coluna de valor, saldo, limite ou contato.
+
+(alterado em 23/09 após a T11: embed de contrato em pedidos. O `COLUNAS` de
+`services/pedidos.ts` trazia `contrato:contratos(id, numero, status)`; com
+`contratos_select` atrás de `ver_contratos`, um cargo de Vendas sem aquele verbo
+receberia o embed vazio e a lista perderia o vínculo — a tela podia oferecer
+"Gerar contrato" num pedido que já tem contrato. Terceira view, mesmo molde das
+duas de cima; a tela resolve por um mapa `pedido_id -> contrato vivo`.)
 
 (alterado em 22/09 após auditoria: `tem_documento` entra em `clientes_para_escolha` —
 medido que ela é **coluna real** de `public.clientes`, mantida pelo gatilho
@@ -328,6 +336,20 @@ está atrás de `ver_contas`. Pela régua acima ele **fica em `useContas`**. Em 
 fatura" do `CartaoDeCredito`, que também é tela dona, só dispara o `aoPagar` que a
 `ContasPage` liga. Ele **fica em `useContas`**, e a lista da view passa a ter **sete**
 arquivos distintos.)
+
+(alterado em 23/09 após a T11: embed de contrato em pedidos. Hook novo
+`useContratosParaEscolha(espacoId)` mais `useContratosPorPedido(espacoId)`, que
+devolve `Map<pedido_id, ContratoParaEscolha>` já resolvido para o contrato
+**vivo** — `uq_contrato_por_pedido_vivo` é índice parcial, então um pedido pode
+ter um cancelado e um vivo, e é `contratoVivoDoPedido` quem escolhe. Em
+`PedidosDoEspaco` o botão "Gerar contrato" passa a aparecer **só quando o mapa
+não tem o pedido**.)
+
+**Nota de domínio (23/09):** quem **FATURA precisa de `ver_contratos`** — as
+cobranças faturáveis de `10.2` delegam a `contratos` (`contrato:contratos(...)`
+em `services/faturamento.ts`), e sem o verbo a lista de emissão volta vazia.
+`ver_faturamento` sozinho vê só as faturas **já emitidas**. Vai para o texto de
+ajuda da matriz de cargo (T12) e para `PENDENTE-DO-DONO` (T13).
 
 ## 7. Casos de aceitação
 
