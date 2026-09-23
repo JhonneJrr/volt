@@ -267,9 +267,13 @@ const MOTOR_PENDENTE: Record<string, string> = {
   // blocos do Painel) vive no cliente, e `lib/permissoes.ts` e DECLARACAO, fora
   // do corpus deste varredor.
   ver_dre_analises: 'motor na 0071: concessao em massa (BLOCO E) e assercao G2; a navegacao fica no cliente',
-  ver_comercial: 'motor na 0071: policies de clientes e oportunidades',
-  ver_vendas: 'motor na 0071: policy de pedidos e a view clientes_para_escolha',
-  ver_contratos: 'motor na 0071: policies de contratos, aditivos, cobrancas e assinaturas',
+  //  `ver_comercial`, `ver_vendas` e `ver_contratos` SAIRAM daqui na Task 3, e
+  // NAO na Task 7 como o comentario acima previa: o BLOCO A da 0071 ja e o
+  // motor dos tres (policies de `pedidos`, `contratos` + as tres filhas e
+  // `oportunidades`). Foi o teste logo abaixo ("a excecao declarada continua
+  // sendo verdade") que exigiu a remocao no instante em que o motor chegou --
+  // e para isso que ele existe. Os cinco que sobram saem quando o bloco deles
+  // entrar (Tasks 4-7).
   ver_faturamento: 'motor na 0071: policies de faturas/fatura_itens e a RPC horas_a_faturar',
   ver_suporte: 'motor na 0071: policy de chamados e as RPCs previa_de_vencimentos/consumo_de_horas',
 };
