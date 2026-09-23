@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, comoUsuario } from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario, erroDe } from './helpers/pglite-rls';
 import {
   contarComo,
   espacoComTresAtores,
@@ -334,6 +334,33 @@ test('D6: as duas views NAO sao security_invoker -- e isso e o ponto', async () 
   await db.close();
 });
 
+test('D6: as duas views SAO security_barrier -- a opcao esta no catalogo', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ relname: string; barreira: boolean; dono_bate: boolean }>(
+    `select c.relname,
+            exists (select 1 from unnest(coalesce(c.reloptions, '{}')) as o(opcao)
+                     where o.opcao ~* '^security_barrier=(true|on|yes|1)$') as barreira,
+            c.relowner = (select b.relowner from pg_class b
+                            join pg_namespace bn on bn.oid = b.relnamespace
+                           where bn.nspname = 'public' and b.relkind = 'r'
+                             and b.relname = case when c.relname = 'contas_para_escolha'
+                                                  then 'contas' else 'clientes' end) as dono_bate
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'v'
+        and c.relname in ('contas_para_escolha', 'clientes_para_escolha')
+      order by c.relname`,
+  );
+  // ANCORA POSITIVA: as DUAS views existem no catalogo, nesta ordem.
+  expect(rows.map((r) => r.relname)).toEqual([
+    'clientes_para_escolha', 'contas_para_escolha',
+  ]);
+  // E as duas tem a barreira ligada, e pertencem ao MESMO dono da tabela de
+  // baixo -- e do dono que vem o privilegio que faz a view funcionar.
+  expect(rows.map((r) => r.barreira)).toEqual([true, true]);
+  expect(rows.map((r) => r.dono_bate)).toEqual([true, true]);
+  await db.close();
+});
+
 test('D6: o grant das duas views e so para `authenticated` -- `anon` fica fora', async () => {
   const db = await bancoComMigrationsReais();
   const { rows } = await db.query<{ auth_contas: boolean; auth_cli: boolean; anon_contas: boolean; anon_cli: boolean }>(
@@ -389,6 +416,164 @@ test('D6: `ver_vendas` le a view de clientes sem alcancar a carteira', async () 
   expect(await contarComo(db, a.comVer, CLIENTES_NO_ESPACO, [a.espaco])).toBe(0);
   // Quem so tem `lancar` nao e consumidor de cliente: zero na view tambem.
   expect(await contarComo(db, a.semVer, VIEW_CLIENTES_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+// ─── D6 -- a BARREIRA, a SELAGEM de escrita e o laco com a definicao ────────
+
+/**
+ * 🔴 O PREDICADO HOSTIL, MEDIDO EM 23/09 PELA AUDITORIA EXTERNA. Sem
+ * `security_barrier`, o planejador empurra um predicado BARATO do usuario para
+ * DENTRO da view, antes do `where` dela -- e `1 / (case when nome = <alvo> then
+ * 0 else 1 end)` vira ORACULO: se a consulta estoura com `division by zero`, e
+ * porque existe uma linha com aquele nome numa empresa que a view devia
+ * esconder. O erro confirma existencia E conteudo.
+ *
+ * ⚠️ NAO SUBSTITUA POR `where espaco_id = $1`: uma igualdade e MAIS BARATA que a
+ * divisao, entao ela seria empurrada primeiro e o vazamento ficaria mascarado --
+ * o teste passaria a verde sem a barreira. Por isso este e o unico caso do
+ * arquivo que le a view SEM recorte de espaco.
+ */
+const SENTINELA = 'SENTINELA-DA-EMPRESA-B';
+const hostil = (view: string) =>
+  `select nome from public.${view}
+    where 1 / (case when nome = '${SENTINELA}' then 0 else 1 end) = 1
+    order by nome`;
+const listaDe = (view: string) => `select nome from public.${view} order by nome`;
+
+test('D6: security_barrier -- o predicado hostil NAO vira oraculo sobre a conta da outra empresa', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme A barreira', ver: 'ver_vendas' });
+  const b = await espacoComTresAtores(db, { nome: 'Acme B barreira', ver: 'ver_vendas' });
+  await db.query(
+    `insert into public.contas (espaco_id, nome, tipo, saldo_inicial)
+     values ($1, $2, 'banco', 0)`,
+    [b.espaco, SENTINELA],
+  );
+
+  const nomes = (uid: string, sql: string) =>
+    comoUsuario(db, uid, async () => {
+      const { rows } = await db.query<{ nome: string }>(sql);
+      return rows.map((r) => r.nome);
+    });
+
+  // ANCORA POSITIVA 1: sem predicado nenhum, o membro de A LE a conta de A.
+  const planoA = await nomes(a.comVer, listaDe('contas_para_escolha'));
+  expect(planoA).toContain('Banco');
+  expect(planoA).not.toContain(SENTINELA);
+  // ANCORA POSITIVA 2: a sentinela EXISTE e a view a entrega a quem e da casa --
+  // o `not.toContain` acima e recorte, e nao linha inexistente.
+  expect(await nomes(b.comVer, listaDe('contas_para_escolha'))).toContain(SENTINELA);
+
+  //  A PROVA: com a barreira, o predicado hostil NAO alcanca a linha de B --
+  // logo nao ha divisao por zero, e a resposta e a MESMA de cima.
+  expect(await nomes(a.comVer, hostil('contas_para_escolha'))).toEqual(planoA);
+  await db.close();
+});
+
+test('D6: security_barrier -- o mesmo oraculo fechado na view de clientes', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme A barreira cli', ver: 'ver_vendas' });
+  const b = await espacoComTresAtores(db, { nome: 'Acme B barreira cli', ver: 'ver_vendas' });
+  await db.query(`insert into public.clientes (espaco_id, nome) values ($1, $2)`, [
+    b.espaco, SENTINELA,
+  ]);
+
+  const nomes = (uid: string, sql: string) =>
+    comoUsuario(db, uid, async () => {
+      const { rows } = await db.query<{ nome: string }>(sql);
+      return rows.map((r) => r.nome);
+    });
+
+  // ANCORA POSITIVA 1: o membro de A le a carteira de A pela view.
+  const planoA = await nomes(a.comVer, listaDe('clientes_para_escolha'));
+  expect(planoA).toEqual(['Padaria Central']);
+  // ANCORA POSITIVA 2: a sentinela existe e o membro de B a ve.
+  expect(await nomes(b.comVer, listaDe('clientes_para_escolha'))).toContain(SENTINELA);
+  //  A PROVA.
+  expect(await nomes(a.comVer, hostil('clientes_para_escolha'))).toEqual(planoA);
+  await db.close();
+});
+
+test('D6: as views sao SO LEITURA -- escrita por tabela interposta leva 42501', async () => {
+  const db = await bancoComMigrationsReais();
+  //  `ver_vendas` consome as DUAS views, entao um ator so serve de ancora para
+  // as duas metades.
+  const a = await espacoComTresAtores(db, { nome: 'Acme so leitura', ver: 'ver_vendas' });
+
+  // ANCORA POSITIVA: ele LE as duas views -- a sessao esta montada e o `select`
+  // continua concedido.
+  expect(await contarComo(db, a.comVer, VIEW_CONTAS_NO_ESPACO, [a.espaco])).toBe(1);
+  expect(await contarComo(db, a.comVer, VIEW_CLIENTES_NO_ESPACO, [a.espaco])).toBe(1);
+
+  //  TABELA SELADA POR GRANT -> 42501 E O CODIGO CERTO (o Postgres recusa antes
+  // de olhar policy). As duas views sao AUTO-ATUALIZAVEIS: sem o revoke, este
+  // `update` escreveria em `contas`/`clientes` por tabela interposta, com o
+  // privilegio do DONO da view -- por cima de `contas_update`, de
+  // `clientes_update` e do grant de COLUNA que mantem `tem_documento` fora do
+  // alcance de `authenticated` (0055:769-782).
+  const erros = await comoUsuario(db, a.comVer, async () => ({
+    updConta: await erroDe(() =>
+      db.query(`update public.contas_para_escolha set nome = 'Invadida' where id = $1`, [a.conta]),
+    ),
+    updCliente: await erroDe(() =>
+      db.query(`update public.clientes_para_escolha set tem_documento = true where id = $1`, [
+        a.cliente,
+      ]),
+    ),
+    insConta: await erroDe(() =>
+      db.query(
+        `insert into public.contas_para_escolha (espaco_id, nome, tipo, arquivada)
+         values ($1, 'Fantasma', 'banco', false)`,
+        [a.espaco],
+      ),
+    ),
+    delCliente: await erroDe(() =>
+      db.query(`delete from public.clientes_para_escolha where id = $1`, [a.cliente]),
+    ),
+  }));
+  expect(erros.updConta.code).toBe('42501');
+  expect(erros.updCliente.code).toBe('42501');
+  expect(erros.insConta.code).toBe('42501');
+  expect(erros.delCliente.code).toBe('42501');
+
+  //  E NADA MUDOU nas tabelas de baixo -- o 42501 nao foi um erro de outra coisa
+  // depois de a escrita ter passado.
+  const { rows: cta } = await db.query<{ nome: string }>(
+    `select nome from public.contas where id = $1`,
+    [a.conta],
+  );
+  expect(cta[0].nome).toBe('Banco');
+  const { rows: cli } = await db.query<{ n: number; tem_documento: boolean }>(
+    `select count(*)::int as n, bool_or(tem_documento) as tem_documento
+       from public.clientes where id = $1`,
+    [a.cliente],
+  );
+  expect(cli[0].n).toBe(1);
+  expect(cli[0].tem_documento).toBe(false);
+  await db.close();
+});
+
+test('D6: as listas de verbos deste spec sao as MESMAS da definicao das views', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ contas: string; clientes: string }>(
+    `select pg_get_viewdef('public.contas_para_escolha'::regclass)   as contas,
+            pg_get_viewdef('public.clientes_para_escolha'::regclass) as clientes`,
+  );
+  const quantas = (def: string) => (def.match(/espacos_onde_posso\(/g) ?? []).length;
+
+  //  ANCORA POSITIVA: cada verbo da constante aparece NOMEADO na definicao. O
+  // cast vem descompilado sem prefixo de schema (medido em 23/09).
+  for (const verbo of CONSUMIDORES_DE_CONTA) {
+    expect(rows[0].contas).toContain(`'${verbo}'::permissao_cargo`);
+  }
+  for (const verbo of CONSUMIDORES_DE_CLIENTE) {
+    expect(rows[0].clientes).toContain(`'${verbo}'::permissao_cargo`);
+  }
+  //  E a CONTAGEM fecha: sem isto, tirar um verbo DA VIEW e DA CONSTANTE ao
+  // mesmo tempo ficaria verde -- o caso por verbo sumiria junto com a perna.
+  expect(quantas(rows[0].contas)).toBe(CONSUMIDORES_DE_CONTA.length);
+  expect(quantas(rows[0].clientes)).toBe(CONSUMIDORES_DE_CLIENTE.length);
   await db.close();
 });
 

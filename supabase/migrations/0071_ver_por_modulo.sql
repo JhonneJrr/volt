@@ -375,7 +375,23 @@ create policy clientes_select on public.clientes
 -- coerencia (Task 7) ja garanta que quem os tem tambem tem `ver_faturamento` /
 -- `ver_suporte`. A redundancia e DELIBERADA: e ela que mantem a view correta se
 -- um dia a coerencia for afrouxada para esses dois. Ela NAO abre nada hoje.
-create or replace view public.contas_para_escolha as
+--
+--  ATENCAO -- `security_barrier = true` NAO E ENFEITE, E MEDIDO. Sem ele o
+-- planejador pode empurrar um predicado BARATO do usuario para DENTRO da view,
+-- antes do `where` dela, e uma funcao com efeito observavel vira ORACULO sobre
+-- linha de outra empresa. Medido em 23/09, como membro da empresa A:
+--
+--   select nome from public.contas_para_escolha
+--    where 1 / (case when nome = 'SECRET' then 0 else 1 end) = 1;
+--
+-- devolveu `division by zero` PORQUE existia uma conta chamada 'SECRET' na
+-- empresa B -- ou seja, o erro confirmou a EXISTENCIA e o CONTEUDO de uma linha
+-- que a view existe para esconder. Com a barreira ligada a mesma consulta
+-- devolve so as linhas de A. `security_barrier` e o oposto de
+-- `security_invoker`: a barreira TRANCA a ordem de avaliacao, o invoker trocaria
+-- o dono do privilegio -- e e o dono que faz esta view funcionar.
+create or replace view public.contas_para_escolha
+with (security_barrier = true) as
 select c.id,
        c.espaco_id,
        c.nome,
@@ -413,7 +429,9 @@ comment on view public.contas_para_escolha is
 -- `QuadroDeTributos`. E COMPLETUDE, nao o numero -- o CPF/CNPJ mora em
 -- `public.cliente_documentos` (0055:653-663), lido so por escopo `tudo`, e a
 -- view NAO o toca: a divida 78 nao reabre.
-create or replace view public.clientes_para_escolha as
+--  `security_barrier = true` pelo mesmo motivo medido da irma acima.
+create or replace view public.clientes_para_escolha
+with (security_barrier = true) as
 select c.id,
        c.espaco_id,
        c.nome,
@@ -448,6 +466,17 @@ revoke all on public.contas_para_escolha    from public, anon;
 revoke all on public.clientes_para_escolha  from public, anon;
 grant select on public.contas_para_escolha   to authenticated;
 grant select on public.clientes_para_escolha to authenticated;
+
+--  E SO `select`. AS DUAS SAO AUTO-ATUALIZAVEIS: view simples sobre UMA tabela,
+-- com colunas que sao referencia direta, aceita `insert`/`update`/`delete` e
+-- escreve na tabela de baixo POR TABELA INTERPOSTA. Como a view roda com o
+-- privilegio do DONO, uma escrita por aqui passaria POR CIMA de `contas_update`
+-- e `clientes_update` -- e, em `clientes`, por cima do grant de COLUNA da
+-- 0055:769-782 que mantem `tem_documento` fora do alcance de `authenticated`.
+-- Molde literal de `titulos_em_aberto` (0068:1875). A assercao C3 abaixo le os
+-- tres verbos.
+revoke insert, update, delete on public.contas_para_escolha    from authenticated, anon, public;
+revoke insert, update, delete on public.clientes_para_escolha  from authenticated, anon, public;
 
 -- === BLOCO G (PARCIAL -- Task 5) ===========================================
 -- ELE AFERE SO O QUE EXISTE NESTA PASSADA (BLOCOS A, B e C), e isso e regra do
@@ -577,28 +606,54 @@ begin
   -- C1. As TRES policies de cadastro existem, CADA UMA NA SUA TABELA, e cobram
   -- o verbo do MODULO DONO. O par (tabela, policy) pelo motivo de A1: nome de
   -- policy e unico por TABELA, nao por schema.
+  --  O PADRAO E A CHAMADA, E NAO O NOME DO VERBO SOLTO. Com `like '%ver_contas%'`
+  -- um predicado que apenas MENCIONE o texto -- um comentario, um `or true` ao
+  -- lado, uma coluna homonima -- passaria verde sem governar nada. O que se mede
+  -- e `espacos_onde_posso('<verbo>'::`. MEDIDO em 23/09 no PGlite: `pg_get_expr`
+  -- descompila SEM prefixo de schema na funcao E no cast --
+  -- `espacos_onde_posso('ver_contas'::permissao_cargo)` --, entao o prefixo vai
+  -- opcional (como em A3) e o padrao PARA no `::`, casando tanto
+  -- `::permissao_cargo` quanto `::public.permissao_cargo`.
   select count(*) into v_n from pg_policies p
    where p.schemaname = 'public'
      and ( ((p.tablename, p.policyname) = ('contas',       'contas_select')
-            and p.qual like '%ver_contas%')
+            and p.qual ~ '(public\.)?espacos_onde_posso\(''ver_contas''::')
         or ((p.tablename, p.policyname) = ('fornecedores', 'fornecedores_select')
-            and p.qual like '%ver_contas%')
+            and p.qual ~ '(public\.)?espacos_onde_posso\(''ver_contas''::')
         or ((p.tablename, p.policyname) = ('clientes',     'clientes_select')
-            and p.qual like '%ver_comercial%') );
+            and p.qual ~ '(public\.)?espacos_onde_posso\(''ver_comercial''::') );
   if v_n <> 3 then
-    raise exception '0071 C1: esperava 3 policies de cadastro cobrando o verbo, achei %', v_n;
+    raise exception '0071 C1: esperava 3 policies de cadastro CHAMANDO espacos_onde_posso com o verbo do modulo dono, achei %', v_n;
   end if;
 
-  -- C2. As duas views existem e NAO sao security_invoker -- se alguem ligar a
-  -- opcao, elas herdam `contas_select`/`clientes_select` e devolvem ZERO linhas
-  -- justamente para quem existem para atender, SEM erro nenhum.
-  select count(*) into v_n from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  -- C2. As duas views existem, NAO sao security_invoker, SAO security_barrier, e
+  -- pertencem AO MESMO DONO da tabela de baixo.
+  --  `security_invoker` ligado faria a view herdar `contas_select`/
+  -- `clientes_select` e devolver ZERO linhas justamente para quem ela existe
+  -- para atender, SEM erro nenhum.
+  --  `security_barrier` DESLIGADO deixa o planejador empurrar predicado barato
+  -- do usuario para dentro da view: MEDIDO em 23/09, `1/(case when nome='SECRET'
+  -- then 0 else 1 end)` vazou por `division by zero` a existencia de uma conta
+  -- de OUTRA empresa. As duas opcoes sao independentes e as duas sao aferidas.
+  --  O DONO: a view roda com o privilegio de QUEM A CRIOU, e e disso que ela
+  -- vive (dono de tabela bypassa RLS). Aplicada por um papel que NAO e dono de
+  -- `contas`/`clientes`, ela devolveria zero linha em producao enquanto o PGlite
+  -- -- onde tudo nasce do mesmo superusuario -- ficaria verde.
+  select count(*) into v_n
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    join pg_class b on b.relnamespace = n.oid and b.relkind = 'r'
+     and b.relname = case when c.relname = 'contas_para_escolha' then 'contas'
+                                                                 else 'clientes' end
    where n.nspname = 'public' and c.relkind = 'v'
      and c.relname in ('contas_para_escolha','clientes_para_escolha')
+     and c.relowner = b.relowner
      and not exists (select 1 from unnest(coalesce(c.reloptions, '{}')) as o(opcao)
-                      where o.opcao ~* '^security_invoker=(true|on|yes|1)$');
+                      where o.opcao ~* '^security_invoker=(true|on|yes|1)$')
+     and exists (select 1 from unnest(coalesce(c.reloptions, '{}')) as o(opcao)
+                  where o.opcao ~* '^security_barrier=(true|on|yes|1)$');
   if v_n <> 2 then
-    raise exception '0071 C2: esperava 2 views de escolha SEM security_invoker, achei %', v_n;
+    raise exception '0071 C2: esperava 2 views de escolha COM security_barrier, SEM security_invoker e do mesmo dono da tabela base, achei %', v_n;
   end if;
 
   -- C3. O grant fino pegou: `authenticated` le, `anon` nao. As duas pernas, e
@@ -612,35 +667,58 @@ begin
      or not has_table_privilege('authenticated', 'public.clientes_para_escolha', 'select') then
     raise exception '0071 C3b: authenticated nao le as views de escolha';
   end if;
+  --  E SO `select`: as duas sao AUTO-ATUALIZAVEIS, e escrita por aqui passaria
+  -- por cima de `contas_update`/`clientes_update` e do grant de coluna de
+  -- `tem_documento` (0055:769-782).
+  if has_table_privilege('authenticated', 'public.contas_para_escolha',   'insert')
+     or has_table_privilege('authenticated', 'public.contas_para_escolha',   'update')
+     or has_table_privilege('authenticated', 'public.contas_para_escolha',   'delete')
+     or has_table_privilege('authenticated', 'public.clientes_para_escolha', 'insert')
+     or has_table_privilege('authenticated', 'public.clientes_para_escolha', 'update')
+     or has_table_privilege('authenticated', 'public.clientes_para_escolha', 'delete') then
+    raise exception '0071 C3c: as views de escolha ficaram ESCRIVEIS por authenticated -- escrita por tabela interposta';
+  end if;
 
-  -- C4. As COLUNAS das duas views sao EXATAMENTE as declaradas. A contagem e
-  -- das colunas que NAO estao na lista: qualquer uma a mais (saldo, limite,
-  -- documento, contato) aparece aqui, e uma a menos derruba o teste de colunas
-  -- do spec desta tarefa.
-  select count(*) into v_n from pg_attribute a
-    join pg_class c on c.oid = a.attrelid
-    join pg_namespace n on n.oid = c.relnamespace
-   where n.nspname = 'public' and c.relkind = 'v' and a.attnum > 0
-     and not a.attisdropped
-     and ( (c.relname = 'contas_para_escolha'
-             and a.attname not in ('id','espaco_id','nome','tipo','arquivada'))
-        or (c.relname = 'clientes_para_escolha'
-             and a.attname not in ('id','espaco_id','nome','tem_documento')) );
-  if v_n <> 0 then
-    raise exception '0071 C4: % colunas nao declaradas vazaram nas views de escolha', v_n;
+  -- C4. As COLUNAS das duas views sao EXATAMENTE as declaradas -- a LISTA
+  -- INTEIRA, na ordem, e nao so a ausencia de intrusa.
+  --  CONTAR SO O QUE SOBRA NAO BASTA: uma view reduzida a `id` tem ZERO colunas
+  -- fora da lista e passaria verde, levando junto o picker (sem `nome` nao se
+  -- escolhe nada) e o aviso "Cliente sem documento". Comparar o `string_agg`
+  -- pega os dois lados: coluna a mais (saldo, limite, documento, contato) e
+  -- coluna a menos.
+  select count(*) into v_n
+    from (select c.relname,
+                 string_agg(a.attname, ',' order by a.attnum) as lista
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            join pg_attribute a on a.attrelid = c.oid
+           where n.nspname = 'public' and c.relkind = 'v'
+             and c.relname in ('contas_para_escolha','clientes_para_escolha')
+             and a.attnum > 0 and not a.attisdropped
+           group by c.relname) x
+   where (x.relname = 'contas_para_escolha'   and x.lista = 'id,espaco_id,nome,tipo,arquivada')
+      or (x.relname = 'clientes_para_escolha' and x.lista = 'id,espaco_id,nome,tem_documento');
+  if v_n <> 2 then
+    raise exception '0071 C4: a lista de colunas das views de escolha mudou -- esperava as 2 exatas, casei %', v_n;
   end if;
 
   -- C5. `conciliacoes_select` CONTINUA SEM VERBO PROPRIO: ela delega a `contas`
   -- por `exists`, e a policy da tabela referenciada e aplicada dentro dele. Um
   -- verbo repetido la seria a segunda escrita da mesma regra. Mesma familia da
   -- B3, do lado dos cadastros.
+  --  `conta_id` NO PADRAO, E NAO SO O NOME DA TABELA: um `exists (select 1 from
+  -- public.contas)` SEM correlacao tambem nomeia `contas` e tambem delega a
+  -- policy dela -- so que ele devolve TRUE para qualquer conciliacao assim que o
+  -- usuario alcance UMA conta qualquer, o que e o oposto do recorte. A
+  -- correlacao e o que faz a delegacao valer POR LINHA.
   select count(*) into v_n from pg_policies p
    where p.schemaname = 'public'
      and (p.tablename, p.policyname) = ('conciliacoes', 'conciliacoes_select')
      and p.qual ~* '(public\.)?contas\M'
+     and p.qual ~* 'conta_id'
      and p.qual not like '%espacos_onde_posso%';
   if v_n <> 1 then
-    raise exception '0071 C5: conciliacoes_select parou de delegar a contas, ou ganhou perna de verbo propria';
+    raise exception '0071 C5: conciliacoes_select parou de delegar a contas POR conta_id, ou ganhou perna de verbo propria';
   end if;
 end $$;
 
