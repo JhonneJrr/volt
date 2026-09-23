@@ -4,7 +4,7 @@
 --
 -- Ele devolve o banco ao estado da 0070: restaura as CATORZE policies de SELECT
 -- com o texto VIVO ANTERIOR (copiado, nunca referenciado), republica as SETE
--- funcoes com o corpo anterior, derruba as duas views de escolha, derruba o
+-- funcoes com o corpo anterior, derruba as tres views de escolha, derruba o
 -- gatilho de coerencia e a funcao dele, tira `criado_por` de `oportunidades` e
 -- REMOVE os oito verbos dos arrays de `public.cargos`.
 --
@@ -63,9 +63,12 @@ update public.cargos
                            'ver_comercial','ver_vendas','ver_contratos',
                            'ver_faturamento','ver_suporte']::public.permissao_cargo[];
 
--- === DOWN-3 -- AS DUAS VIEWS DE ESCOLHA ====================================
+-- === DOWN-3 -- AS TRES VIEWS DE ESCOLHA ====================================
+--  A terceira (`contratos_para_escolha`) nasceu na Task 11b, 23/09, e cai aqui
+-- junto das outras duas: a 0070 nao conhece nenhuma das tres.
 drop view if exists public.contas_para_escolha;
 drop view if exists public.clientes_para_escolha;
+drop view if exists public.contratos_para_escolha;
 
 -- === DOWN-4 -- AS CATORZE POLICIES VOLTAM AO TEXTO VIVO ANTERIOR ===========
 --  Copia LITERAL do texto ANTERIOR a 0071, e nenhuma referencia a outro

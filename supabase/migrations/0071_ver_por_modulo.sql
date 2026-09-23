@@ -10,7 +10,7 @@
 -- ESTE ARQUIVO E UMA TRANSACAO SO, e a ORDEM INTERNA IMPORTA:
 --   BLOCO A  policies de pedidos/contratos/oportunidades + coluna criado_por
 --   BLOCO B  policies de faturas/chamados/orcamentos/metas
---   BLOCO C  policies de contas/fornecedores/clientes + as duas views
+--   BLOCO C  policies de contas/fornecedores/clientes + as tres views
 --   BLOCO D  as sete RPCs republicadas
 --   BLOCO E  CONCESSAO EM MASSA  -- antes do gatilho, SEMPRE
 --   BLOCO F  GATILHO DE COERENCIA
@@ -290,7 +290,7 @@ create policy metas_select on public.metas
 
 --  `aportes` NAO E TOCADA: ela delega a meta por `exists` (0040:93-99).
 
--- === BLOCO C -- OS CADASTROS E AS DUAS VIEWS DE ESCOLHA (D6) ================
+-- === BLOCO C -- OS CADASTROS E AS TRES VIEWS DE ESCOLHA (D6) ================
 --  D6 POR EXTENSO: o cadastro fica atras do verbo do MODULO DONO
 -- (`contas`/`fornecedores` -> `ver_contas`; `clientes` -> `ver_comercial`), e os
 -- outros modulos leem uma VIEW RESTRITA DE IDENTIFICACAO, liberada pelo verbo de
@@ -344,7 +344,8 @@ create policy clientes_select on public.clientes
     and espaco_id in (select public.espacos_onde_posso('ver_comercial'::public.permissao_cargo))
   );
 
---  AS DUAS VIEWS DE ESCOLHA (D6).
+--  AS TRES VIEWS DE ESCOLHA (D6). A terceira, `contratos_para_escolha`, nasce
+-- na Task 11b (23/09) e o comentario dela esta logo acima do `create`.
 --
 --  ATENCAO -- ELAS NAO SAO `security_invoker`, E ISSO E O PONTO INTEIRO. View
 -- comum, dona `postgres`, le a tabela com o privilegio do DONO -- e dono de
@@ -457,26 +458,74 @@ select c.id,
 comment on view public.clientes_para_escolha is
   U&'Lista de ESCOLHA de clientes: id, nome e a marca `tem_documento`, e mais nada. O DOCUMENTO NAO entra -- ele mora em `cliente_documentos` (0055), lido s\00F3 por escopo `tudo`; `tem_documento` e s\00F3 a marca de completude que o quadro de tributos l\00EA. NAO e `security_invoker` de prop\00F3sito (D6).';
 
+--  A TERCEIRA VIEW (Task 11b, 23/09) -- MESMO DEFEITO, UM ANDAR ACIMA.
+--  O `COLUNAS` de `services/pedidos.ts` embutia `contrato:contratos(id, numero,
+-- status)` na lista de pedidos. Embed do PostgREST e leitura SEPARADA sob a RLS
+-- de quem chama, e o BLOCO A acima poe `contratos_select` atras de
+-- `ver_contratos`: para um cargo com `ver_vendas` e SEM `ver_contratos` o embed
+-- voltaria VAZIO no pedido que JA virou contrato, e a tela ofereceria "Gerar
+-- contrato" de novo. A RPC `criar_contrato_do_pedido` recusa a duplicata
+-- (`uq_contrato_por_pedido_vivo`, 0057) -- quem mentia era a TELA.
+--
+--  `pedido_id` E A COLUNA QUE JUSTIFICA A VIEW: e por ela que a lista de pedidos
+-- resolve o contrato de cada linha. Nula no contrato AVULSO (caminho B da 0057),
+-- e isso e estado legitimo, nao ausencia de dado.
+--  `numero` e `status` sao o ROTULO e o que decide se o contrato esta VIVO --
+-- `uq_contrato_por_pedido_vivo` e indice PARCIAL (`status <> 'cancelado'`),
+-- entao um pedido pode ter um contrato cancelado E um vivo, e quem escolhe qual
+-- mostrar e `contratoVivoDoPedido` (`lib/contratos.ts`), na tela.
+--  NENHUMA COLUNA DE DINHEIRO NEM DE TEXTO DE NEGOCIO: `valor_periodo`,
+-- `titulo`, `objeto`, `cliente_id` e a trilha de encerramento ficam FORA -- a
+-- divida 157 (o funcionario de escopo `setor` que via todo contrato da empresa,
+-- COM VALORES) foi fechada pelo BLOCO A e nao reabre por aqui.
+--  SAO DOIS VERBOS SO na uniao, e nenhum e de ACAO: `ver_vendas` (quem consome)
+-- e `ver_contratos` (o modulo dono, pelo mesmo motivo das duas irmas acima --
+-- a view e um RECORTE do que ele ja pode ver inteiro, e nunca abre nada).
+--  `security_barrier = true` pelo mesmo motivo medido das irmas.
+create or replace view public.contratos_para_escolha
+with (security_barrier = true) as
+select c.id,
+       c.espaco_id,
+       c.pedido_id,
+       c.numero,
+       c.status
+  from public.contratos c
+ where c.espaco_id in (select public.espacos_meus())
+   and c.espaco_id in (
+         select public.espacos_onde_posso('ver_vendas'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('ver_contratos'::public.permissao_cargo)
+       );
+
+comment on view public.contratos_para_escolha is
+  U&'Lista de ESCOLHA de contratos: id, pedido_id, numero e status, e mais nada. Existe porque a lista de PEDIDOS precisa saber se o pedido j\00E1 virou contrato -- sem ela, um cargo com ver_vendas e sem ver_contratos receberia o embed vazio e a tela ofereceria "Gerar contrato" num pedido que j\00E1 tem um (Task 11b, 23/09). NENHUM valor, t\00EDtulo ou objeto: a d\00EDvida 157 n\00E3o reabre. NAO e `security_invoker` de prop\00F3sito.';
+
 --  GRANT FINO SEMPRE DEPOIS DO MARTELO. O `alter default privileges` da 0016
 -- (0016:95-96) ainda concede `select` em objeto novo a `authenticated` -- o
 -- revoke da 0055:98-99 tirou dali so `insert, update, delete`. Logo view nova
 -- NASCE legivel por qualquer `authenticated`, e o `revoke` abaixo e cinto sobre
 -- suspensorio; o `grant` e a porta declarada.
-revoke all on public.contas_para_escolha    from public, anon;
-revoke all on public.clientes_para_escolha  from public, anon;
-grant select on public.contas_para_escolha   to authenticated;
-grant select on public.clientes_para_escolha to authenticated;
+revoke all on public.contas_para_escolha     from public, anon;
+revoke all on public.clientes_para_escolha   from public, anon;
+revoke all on public.contratos_para_escolha  from public, anon;
+grant select on public.contas_para_escolha    to authenticated;
+grant select on public.clientes_para_escolha  to authenticated;
+grant select on public.contratos_para_escolha to authenticated;
 
---  E SO `select`. AS DUAS SAO AUTO-ATUALIZAVEIS: view simples sobre UMA tabela,
+--  E SO `select`. AS TRES SAO AUTO-ATUALIZAVEIS: view simples sobre UMA tabela,
 -- com colunas que sao referencia direta, aceita `insert`/`update`/`delete` e
 -- escreve na tabela de baixo POR TABELA INTERPOSTA. Como a view roda com o
--- privilegio do DONO, uma escrita por aqui passaria POR CIMA de `contas_update`
--- e `clientes_update` -- e, em `clientes`, por cima do grant de COLUNA da
--- 0055:769-782 que mantem `tem_documento` fora do alcance de `authenticated`.
+-- privilegio do DONO, uma escrita por aqui passaria POR CIMA de `contas_update`,
+-- `clientes_update` e `contratos_update` -- e, em `clientes`, por cima do grant
+-- de COLUNA da 0055:769-782 que mantem `tem_documento` fora do alcance de
+-- `authenticated`. Em `contratos` seria pior: `numero` e `status` sao carimbados
+-- por RPC `security definer` (0057), e um `update` pela view os moveria sem
+-- passar por nenhuma delas.
 -- Molde literal de `titulos_em_aberto` (0068:1875). A assercao C3 abaixo le os
 -- tres verbos.
-revoke insert, update, delete on public.contas_para_escolha    from authenticated, anon, public;
-revoke insert, update, delete on public.clientes_para_escolha  from authenticated, anon, public;
+revoke insert, update, delete on public.contas_para_escolha     from authenticated, anon, public;
+revoke insert, update, delete on public.clientes_para_escolha   from authenticated, anon, public;
+revoke insert, update, delete on public.contratos_para_escolha  from authenticated, anon, public;
 
 -- === BLOCO D -- AS SETE RPCS `security definer` DE LEITURA ==================
 --  `security definer` RODA COM A RLS FORA DO CAMINHO. Sem checagem no corpo,
@@ -1515,7 +1564,7 @@ begin
     raise exception '0071 C1: a policy % nao poe a perna do verbo do modulo dono em AND de topo', v_falta;
   end loop;
 
-  -- C2. As duas views existem, NAO sao security_invoker, SAO security_barrier, e
+  -- C2. As tres views existem, NAO sao security_invoker, SAO security_barrier, e
   -- pertencem AO MESMO DONO da tabela de baixo.
   --  `security_invoker` ligado faria a view herdar `contas_select`/
   -- `clientes_select` e devolver ZERO linhas justamente para quem ela existe
@@ -1532,49 +1581,57 @@ begin
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
     join pg_class b on b.relnamespace = n.oid and b.relkind = 'r'
-     and b.relname = case when c.relname = 'contas_para_escolha' then 'contas'
-                                                                 else 'clientes' end
+     and b.relname = case c.relname
+                       when 'contas_para_escolha'    then 'contas'
+                       when 'contratos_para_escolha' then 'contratos'
+                       else 'clientes' end
    where n.nspname = 'public' and c.relkind = 'v'
-     and c.relname in ('contas_para_escolha','clientes_para_escolha')
+     and c.relname in ('contas_para_escolha','clientes_para_escolha','contratos_para_escolha')
      and c.relowner = b.relowner
      and not exists (select 1 from unnest(coalesce(c.reloptions, '{}')) as o(opcao)
                       where o.opcao ~* '^security_invoker=(true|on|yes|1)$')
      and exists (select 1 from unnest(coalesce(c.reloptions, '{}')) as o(opcao)
                   where o.opcao ~* '^security_barrier=(true|on|yes|1)$');
-  if v_n <> 2 then
-    raise exception '0071 C2: esperava 2 views de escolha COM security_barrier, SEM security_invoker e do mesmo dono da tabela base, achei %', v_n;
+  if v_n <> 3 then
+    raise exception '0071 C2: esperava 3 views de escolha COM security_barrier, SEM security_invoker e do mesmo dono da tabela base, achei %', v_n;
   end if;
 
   -- C3. O grant fino pegou: `authenticated` le, `anon` nao. As duas pernas, e
   -- nao so a de `anon`: sem a segunda, um `revoke` largo demais passaria verde
   -- e o picker ficaria vazio em producao.
   if has_table_privilege('anon', 'public.contas_para_escolha', 'select')
-     or has_table_privilege('anon', 'public.clientes_para_escolha', 'select') then
+     or has_table_privilege('anon', 'public.clientes_para_escolha', 'select')
+     or has_table_privilege('anon', 'public.contratos_para_escolha', 'select') then
     raise exception '0071 C3: as views de escolha ficaram legiveis por anon';
   end if;
   if not has_table_privilege('authenticated', 'public.contas_para_escolha', 'select')
-     or not has_table_privilege('authenticated', 'public.clientes_para_escolha', 'select') then
+     or not has_table_privilege('authenticated', 'public.clientes_para_escolha', 'select')
+     or not has_table_privilege('authenticated', 'public.contratos_para_escolha', 'select') then
     raise exception '0071 C3b: authenticated nao le as views de escolha';
   end if;
-  --  E SO `select`: as duas sao AUTO-ATUALIZAVEIS, e escrita por aqui passaria
-  -- por cima de `contas_update`/`clientes_update` e do grant de coluna de
-  -- `tem_documento` (0055:769-782).
-  if has_table_privilege('authenticated', 'public.contas_para_escolha',   'insert')
-     or has_table_privilege('authenticated', 'public.contas_para_escolha',   'update')
-     or has_table_privilege('authenticated', 'public.contas_para_escolha',   'delete')
-     or has_table_privilege('authenticated', 'public.clientes_para_escolha', 'insert')
-     or has_table_privilege('authenticated', 'public.clientes_para_escolha', 'update')
-     or has_table_privilege('authenticated', 'public.clientes_para_escolha', 'delete') then
+  --  E SO `select`: as tres sao AUTO-ATUALIZAVEIS, e escrita por aqui passaria
+  -- por cima de `contas_update`/`clientes_update`/`contratos_update`, do grant de
+  -- coluna de `tem_documento` (0055:769-782) e, em `contratos`, das RPCs que
+  -- carimbam `numero` e `status` (0057).
+  if has_table_privilege('authenticated', 'public.contas_para_escolha',    'insert')
+     or has_table_privilege('authenticated', 'public.contas_para_escolha',    'update')
+     or has_table_privilege('authenticated', 'public.contas_para_escolha',    'delete')
+     or has_table_privilege('authenticated', 'public.clientes_para_escolha',  'insert')
+     or has_table_privilege('authenticated', 'public.clientes_para_escolha',  'update')
+     or has_table_privilege('authenticated', 'public.clientes_para_escolha',  'delete')
+     or has_table_privilege('authenticated', 'public.contratos_para_escolha', 'insert')
+     or has_table_privilege('authenticated', 'public.contratos_para_escolha', 'update')
+     or has_table_privilege('authenticated', 'public.contratos_para_escolha', 'delete') then
     raise exception '0071 C3c: as views de escolha ficaram ESCRIVEIS por authenticated -- escrita por tabela interposta';
   end if;
 
-  -- C4. As COLUNAS das duas views sao EXATAMENTE as declaradas -- a LISTA
+  -- C4. As COLUNAS das tres views sao EXATAMENTE as declaradas -- a LISTA
   -- INTEIRA, na ordem, e nao so a ausencia de intrusa.
   --  CONTAR SO O QUE SOBRA NAO BASTA: uma view reduzida a `id` tem ZERO colunas
   -- fora da lista e passaria verde, levando junto o picker (sem `nome` nao se
-  -- escolhe nada) e o aviso "Cliente sem documento". Comparar o `string_agg`
-  -- pega os dois lados: coluna a mais (saldo, limite, documento, contato) e
-  -- coluna a menos.
+  -- escolhe nada), o aviso "Cliente sem documento" e o `pedido_id` que amarra o
+  -- contrato ao pedido. Comparar o `string_agg` pega os dois lados: coluna a
+  -- mais (saldo, limite, documento, contato, valor do contrato) e coluna a menos.
   select count(*) into v_n
     from (select c.relname,
                  string_agg(a.attname, ',' order by a.attnum) as lista
@@ -1582,13 +1639,15 @@ begin
             join pg_namespace n on n.oid = c.relnamespace
             join pg_attribute a on a.attrelid = c.oid
            where n.nspname = 'public' and c.relkind = 'v'
-             and c.relname in ('contas_para_escolha','clientes_para_escolha')
+             and c.relname in ('contas_para_escolha','clientes_para_escolha',
+                               'contratos_para_escolha')
              and a.attnum > 0 and not a.attisdropped
            group by c.relname) x
-   where (x.relname = 'contas_para_escolha'   and x.lista = 'id,espaco_id,nome,tipo,arquivada')
-      or (x.relname = 'clientes_para_escolha' and x.lista = 'id,espaco_id,nome,tem_documento');
-  if v_n <> 2 then
-    raise exception '0071 C4: a lista de colunas das views de escolha mudou -- esperava as 2 exatas, casei %', v_n;
+   where (x.relname = 'contas_para_escolha'    and x.lista = 'id,espaco_id,nome,tipo,arquivada')
+      or (x.relname = 'clientes_para_escolha'  and x.lista = 'id,espaco_id,nome,tem_documento')
+      or (x.relname = 'contratos_para_escolha' and x.lista = 'id,espaco_id,pedido_id,numero,status');
+  if v_n <> 3 then
+    raise exception '0071 C4: a lista de colunas das views de escolha mudou -- esperava as 3 exatas, casei %', v_n;
   end if;
 
   -- C5. `conciliacoes_select` CONTINUA SEM VERBO PROPRIO: ela delega a `contas`

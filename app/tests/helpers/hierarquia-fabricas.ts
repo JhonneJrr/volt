@@ -271,16 +271,35 @@ export async function semearPedido(
   return rows[0].id;
 }
 
-/** Um contrato rascunho, com autor e setor escolhidos. */
+/**
+ * Um contrato rascunho, com autor e setor escolhidos.
+ *
+ * `pedido` e `numero` sao OPCIONais e existem por duas colunas que a view
+ * `contratos_para_escolha` (Task 11b) expoe: `pedido_id` e a chave pela qual a
+ * lista de pedidos resolve o contrato de cada linha (nula no contrato AVULSO,
+ * que e o caminho B da 0057), e `numero` e nulo ate a aprovacao (0057:110-116).
+ * Sem os dois aqui, nenhum cenario exercitaria coluna nenhuma alem do `id`.
+ */
 export async function semearContrato(
   db: PGlite,
   a: TresAtores,
-  opcoes: { autor: string; setor: string | null; titulo?: string },
+  opcoes: {
+    autor: string;
+    setor: string | null;
+    titulo?: string;
+    pedido?: string | null;
+    numero?: number | null;
+  },
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `insert into public.contratos (espaco_id, cliente_id, setor_id, criado_por, titulo, valor_periodo)
-     values ($1, $2, $3, $4, $5, 1000) returning id`,
-    [a.espaco, a.cliente, opcoes.setor, opcoes.autor, opcoes.titulo ?? 'Contrato de teste'],
+    `insert into public.contratos
+       (espaco_id, cliente_id, setor_id, criado_por, titulo, valor_periodo, pedido_id, numero)
+     values ($1, $2, $3, $4, $5, 1000, $6, $7) returning id`,
+    [
+      a.espaco, a.cliente, opcoes.setor, opcoes.autor,
+      opcoes.titulo ?? 'Contrato de teste',
+      opcoes.pedido ?? null, opcoes.numero ?? null,
+    ],
   );
   return rows[0].id;
 }

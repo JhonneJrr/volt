@@ -398,10 +398,14 @@ async function fotoDoCatalogo(db: PGlite) {
       order by p.proname`,
     [FUNCOES],
   );
+  //  AS TRES VIEWS DE ESCOLHA, nomeadas: a de contratos nasceu na Task 11b
+  // (23/09) e o `0071_down` tem de derruba-la junto das outras duas. Contar por
+  // `like '%_para_escolha'` deixaria uma view NOVA entrar na conta sozinha.
   const { rows: views } = await db.query<{ n: number }>(
     `select count(*)::int as n from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind = 'v'
-        and c.relname in ('contas_para_escolha', 'clientes_para_escolha')`,
+        and c.relname in ('contas_para_escolha', 'clientes_para_escolha',
+                          'contratos_para_escolha')`,
   );
   const { rows: gatilho } = await db.query<{ n: number }>(
     `select count(*)::int as n from pg_trigger g join pg_class c on c.oid = g.tgrelid
@@ -473,7 +477,7 @@ test('0071_down: sobe, desce e o catalogo volta IGUAL ao estado da 0070', async 
   // e o resto deste teste passaria por vacuidade.
   expect(comA0071.policies).toHaveLength(POLICIES.length);
   expect(comA0071.funcoes).toHaveLength(FUNCOES.length);
-  expect(comA0071.views).toBe(2);
+  expect(comA0071.views).toBe(3);
   expect(comA0071.gatilhos).toBe(1);
   expect(comA0071.coluna).toBe(1);
   expect(comA0071.cargosComVer).toBeGreaterThan(0);
@@ -495,7 +499,7 @@ test('0071_down: sobe, desce e o catalogo volta IGUAL ao estado da 0070', async 
   // passar -- com o banco num TERCEIRO estado que ninguem escreveu.
   expect(depois.policies).toEqual(foto0070.policies);
   expect(depois.funcoes).toEqual(foto0070.funcoes);
-  // As duas views sumiram, o gatilho sumiu e a coluna sumiu.
+  // As tres views sumiram, o gatilho sumiu e a coluna sumiu.
   expect(depois.views).toBe(0);
   expect(depois.gatilhos).toBe(0);
   expect(depois.coluna).toBe(0);
@@ -543,7 +547,7 @@ test('0071_down: sobe, desce e o catalogo volta IGUAL ao estado da 0070', async 
   const denovo = await fotoDoCatalogo(db);
   expect(denovo.policies).toEqual(comA0071.policies);
   expect(denovo.funcoes).toEqual(comA0071.funcoes);
-  expect(denovo.views).toBe(2);
+  expect(denovo.views).toBe(3);
   expect(denovo.gatilhos).toBe(1);
   expect(denovo.coluna).toBe(1);
   expect(denovo.cargosComVer).toBe(comA0071.cargosComVer);
