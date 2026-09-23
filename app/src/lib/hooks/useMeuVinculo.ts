@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useEspacoAtivo } from '../espacoAtivoContexto';
 import { useCargos, useSetores } from './useHierarquia';
 import { useVinculos } from './useEspacoGestao';
@@ -65,28 +66,38 @@ export function useMeuVinculo(): { vinculo: MeuVinculo | null; isPending: boolea
   const cargos = useCargos(espacoId);
 
   const isError = vinculos.isError || setores.isError || cargos.isError;
-  if (isError) return { vinculo: null, isPending: false, isError: true };
-
   const isPending = vinculos.isPending || setores.isPending || cargos.isPending;
-  if (isPending) return { vinculo: null, isPending: true, isError: false };
 
-  // Ausência de linha (usuário sem vínculo achado, ou sem sessão) é o mesmo
-  // sinal defensivo de `obterPerfilAcesso`: `null`, nunca um vínculo
-  // fabricado com defaults.
-  const meu = vinculos.data?.find((v) => v.usuario_id === usuarioId) ?? null;
-  if (!meu) return { vinculo: null, isPending: false, isError: false };
+  // Fix round 1 (Minor da revisão): sem `useMemo`, este hook devolvia um
+  // objeto NOVO a cada render, mesmo com os MESMOS dados -- `PaletaComandos.tsx`
+  // depende da referência de `vinculo` no `useMemo` que monta a lista de
+  // ações, e um objeto novo por render derrotava aquele memo em silêncio
+  // (recalculava a lista inteira a cada render, sem nunca aparecer como bug
+  // funcional). As dependências são os dados/estados CRUS das três queries e
+  // `usuarioId`, nunca o `vinculo` de um render anterior.
+  return useMemo(() => {
+    if (isError) return { vinculo: null, isPending: false, isError: true };
+    if (isPending) return { vinculo: null, isPending: true, isError: false };
 
-  const cargo = cargos.data?.find((c) => c.id === meu.cargo_id) ?? null;
-  const setor = setores.data?.find((s) => s.id === meu.setor_id) ?? null;
+    // Ausência de linha (usuário sem vínculo achado, ou sem sessão) é o mesmo
+    // sinal defensivo de `obterPerfilAcesso`: `null`, nunca um vínculo
+    // fabricado com defaults.
+    const meu = vinculos.data?.find((v) => v.usuario_id === usuarioId) ?? null;
+    if (!meu) return { vinculo: null, isPending: false, isError: false };
 
-  const vinculo: MeuVinculo = {
-    papel: meu.papel,
-    setorId: meu.setor_id,
-    setorNome: setor?.nome ?? null,
-    cargoNome: cargo?.nome ?? null,
-    escopo: meu.papel === 'dono' ? 'tudo' : (cargo?.escopo ?? null),
-    permissoes: cargo?.permissoes ?? null,
-    desde: meu.criado_em ?? null,
-  };
-  return { vinculo, isPending: false, isError: false };
+    const cargo = cargos.data?.find((c) => c.id === meu.cargo_id) ?? null;
+    const setor = setores.data?.find((s) => s.id === meu.setor_id) ?? null;
+
+    const vinculo: MeuVinculo = {
+      papel: meu.papel,
+      setorId: meu.setor_id,
+      setorNome: setor?.nome ?? null,
+      cargoNome: cargo?.nome ?? null,
+      escopo: meu.papel === 'dono' ? 'tudo' : (cargo?.escopo ?? null),
+      permissoes: cargo?.permissoes ?? null,
+      desde: meu.criado_em ?? null,
+    };
+    return { vinculo, isPending: false, isError: false };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `isPending` já cobre os três `.isPending` e `isError` os três `.isError`; os `.data` são a superfície real que muda o resultado.
+  }, [isError, isPending, vinculos.data, cargos.data, setores.data, usuarioId]);
 }

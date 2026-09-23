@@ -332,13 +332,31 @@ export function AppShellEmpresa() {
   // `semSessao` (rotas `/__preview/empresa*`) usa `VINCULO_QUE_VE_TUDO` pelo
   // mesmo motivo que já usa `podeGerirPessoas = true`: a RPC nunca sai sem
   // sessão, e recortar a nav de uma tela de DEV não protege ninguém.
-  const { vinculo } = useMeuVinculo();
+  const { vinculo, isPending: vinculoPendente } = useMeuVinculo();
   const vinculoParaNav = semSessao ? VINCULO_QUE_VE_TUDO : vinculo;
 
   // A RPC acima só importa quando HÁ uma empresa resolvida para perguntar
   // "posso gerir pessoas AQUI" — em qualquer outro ramo (sem sessão, erro,
   // sem empresa) a nav já está suprimida ou é a de preview, por outro motivo.
-  const aindaResolvendoNav = empresaDoUsuario !== null && carregandoGerencio;
+  //
+  // Fix round 1 (achado da revisão): faltava esperar o VÍNCULO também, não só
+  // `carregandoGerencio`. `setEspacoId` (efeito abaixo) só grava DEPOIS de
+  // `empresaDoUsuario` resolver, e é isso que habilita as três queries de
+  // `useMeuVinculo` — na prática `carregandoGerencio` quase sempre termina
+  // primeiro. Sem `vinculoPendente` aqui, a barra nascia com só
+  // Painel/Lançamentos (`itensParaNav(_, null)`, fail-closed) e saltava para a
+  // lista cheia um frame depois — o MESMO flicker que o comentário de
+  // M3/Task 10 logo abaixo já evita para "Hierarquia", agora vazando para os
+  // dez itens de módulo. Specs mockados resolvem tudo no mesmo tick e nunca
+  // pegavam isto.
+  //
+  // `isError` de `useMeuVinculo` fica de FORA de propósito: se o vínculo
+  // FALHAR (rede, RLS), a barra não pode travar em "resolvendo" para sempre —
+  // o próprio hook já devolve `isPending: false` no ramo de erro (checado
+  // ANTES do `isPending`, `useMeuVinculo.ts:67-71`), então esta condição já
+  // libera a nav sozinha, e `vinculoParaNav` continua `null` (fail-closed: só
+  // o chão do produto aparece) até a próxima tentativa.
+  const aindaResolvendoNav = empresaDoUsuario !== null && (carregandoGerencio || vinculoPendente);
 
   useEffect(() => {
     if (semSessao || carregandoEspacos || erroSemDadoBom || empresaDoUsuario === null) return;
