@@ -61,7 +61,7 @@ alter table public.oportunidades
   add column if not exists criado_por uuid default auth.uid();
 
 comment on column public.oportunidades.criado_por is
-  U&'Quem cadastrou a oportunidade. Nasce na 0071 para dar perna de escopo `proprios` a uma tabela transversal. Backfill = responsavel_id. NULLABLE, como pedidos.criado_por (0054:160).';
+  'Quem cadastrou a oportunidade. Nasce na 0071 para dar perna de escopo `proprios` a uma tabela transversal. Backfill = responsavel_id. NULLABLE, como pedidos.criado_por (0054:160).';
 
 --  BACKFILL: quem respondia pela oportunidade passa a ser o autor dela. E a
 -- unica informacao de pessoa que a linha antiga carrega; inventar o dono do
@@ -148,10 +148,18 @@ create policy contrato_assinaturas_select on public.contrato_assinaturas
                    and c.id        = contrato_assinaturas.contrato_id)
   );
 
---  OPORTUNIDADES (4.2). Sem setor: as pernas sao escopo `tudo` e autoria. Um
--- cargo de escopo `setor` NAO alcanca oportunidade de terceiro -- e o mesmo
--- efeito que `proprios`, e e a verdade do modelo: a tabela nao tem setor para
--- recortar. A spec 9 registra "escopo em cadastros" como divida futura.
+--  OPORTUNIDADES (4.2). Sem setor: as pernas sao escopo `tudo`, o NULO
+-- ESTRUTURAL e a autoria. Um cargo de escopo `setor` NAO alcanca oportunidade
+-- de terceiro numa empresa que ja tem setores -- e o mesmo efeito que
+-- `proprios`, e e a verdade do modelo: a tabela nao tem setor para recortar. A
+-- spec 9 registra "escopo em cadastros" como divida futura.
+--  A PERNA DO NULO ESTRUTURAL, ADAPTADA. No canonico ela e
+-- `setor_id is null and espaco_id in (select espacos_sem_setor())`; aqui a
+-- tabela NAO TEM `setor_id`, entao a metade que sobra e a que carrega o
+-- sentido: numa empresa que ainda nao criou setor nenhum (o caso 3 de
+-- 0032:163-177) a linha continua visivel a todo mundo do espaco. Sem esta
+-- perna, `oportunidades` seria a UNICA das tres familias a fazer o historico
+-- pre-setor sumir.
 drop policy if exists oportunidades_select on public.oportunidades;
 create policy oportunidades_select on public.oportunidades
   for select to authenticated
@@ -160,6 +168,7 @@ create policy oportunidades_select on public.oportunidades
     and espaco_id in (select public.espacos_onde_posso('ver_comercial'::public.permissao_cargo))
     and (
       espaco_id in (select public.espacos_escopo_tudo())
+      or espaco_id in (select public.espacos_sem_setor())
       or criado_por = (select auth.uid())
       or responsavel_id = (select auth.uid())
     )
@@ -184,12 +193,19 @@ do $$
 declare
   v_n integer;
 begin
-  -- A1. As SEIS policies do BLOCO A existem.
+  -- A1. As SEIS policies do BLOCO A existem, CADA UMA NA SUA TABELA.
+  --  O par (tabela, policy) e nao so o nome: nome de policy e unico por TABELA,
+  -- nao por schema. Contando so por nome, uma policy homonima numa tabela
+  -- qualquer entraria na conta e poderia mascarar a AUSENCIA de uma destas.
   select count(*) into v_n from pg_policies p
    where p.schemaname = 'public'
-     and p.policyname in ('pedidos_select','contratos_select','oportunidades_select',
-                          'contrato_aditivos_select','contrato_cobrancas_select',
-                          'contrato_assinaturas_select');
+     and (p.tablename, p.policyname) in (
+           ('pedidos',               'pedidos_select'),
+           ('contratos',             'contratos_select'),
+           ('oportunidades',         'oportunidades_select'),
+           ('contrato_aditivos',     'contrato_aditivos_select'),
+           ('contrato_cobrancas',    'contrato_cobrancas_select'),
+           ('contrato_assinaturas',  'contrato_assinaturas_select'));
   if v_n <> 6 then
     raise exception '0071 A1: esperava 6 policies no BLOCO A, achei %', v_n;
   end if;
@@ -219,11 +235,18 @@ begin
     raise exception '0071 A3: esperava 3 filhas de contrato delegando, achei %', v_n;
   end if;
 
-  -- A4. A coluna `criado_por` existe e o backfill pegou.
+  -- A4. A coluna `criado_por` existe e o backfill COPIOU `responsavel_id`.
+  --  `is distinct from`, e nao `is null`: aferir so a ausencia deixaria passar
+  -- um `criado_por` preenchido com OUTRA pessoa. E o caso concreto nao e
+  -- hipotetico -- o default da coluna e `auth.uid()`, entao uma 0071 aplicada
+  -- sob um JWT (e nao pelo papel de migration) escreveria o APLICADOR em toda
+  -- linha nova, e a versao fraca desta assercao ficaria verde com o dado errado.
+  -- `is distinct from` tambem trata o nulo sem perna extra (doutrina do nulo).
   select count(*) into v_n from public.oportunidades
-   where criado_por is null and responsavel_id is not null;
+   where responsavel_id is not null
+     and criado_por is distinct from responsavel_id;
   if v_n <> 0 then
-    raise exception '0071 A4: % oportunidades ficaram sem criado_por tendo responsavel', v_n;
+    raise exception '0071 A4: % oportunidades com responsavel ficaram com criado_por diferente dele -- o backfill nao copiou', v_n;
   end if;
 end $$;
 

@@ -1,72 +1,34 @@
 import { expect, test } from 'playwright/test';
 import { bancoComMigrationsReais, criarUsuario } from './helpers/pglite-rls';
-import { cargoCom, contarComo, espacoComTresAtores } from './helpers/hierarquia-fabricas';
-import type { TresAtores } from './helpers/hierarquia-fabricas';
+import {
+  cargoCom,
+  contarComo,
+  espacoComTresAtores,
+  idsComo,
+  semearContrato,
+  semearOportunidade,
+  semearPedido,
+} from './helpers/hierarquia-fabricas';
 
 const CONTA_PEDIDOS = 'select count(*)::int as n from public.pedidos';
 const CONTA_CONTRATOS = 'select count(*)::int as n from public.contratos';
 const CONTA_OPORTUNIDADES = 'select count(*)::int as n from public.oportunidades';
-
-type Pg = import('@electric-sql/pglite').PGlite;
+const IDS_PEDIDOS = 'select id from public.pedidos';
+const IDS_CONTRATOS = 'select id from public.contratos';
+const IDS_OPORTUNIDADES = 'select id from public.oportunidades';
 
 /**
- * Uma oportunidade, com autor escolhido. `estagio` fica no default `'lead'`
- * (enum `public.estagio_oportunidade`, 0052:53-54) -- nenhum teste desta fase
- * depende do estagio.
+ * As tres familias do BLOCO A da 0071, sob RLS de verdade.
  *
- * 🔴 `responsavel` E OPCIONAL E EXISTE POR UMA PERNA DE POLICY. O `using` de
- * `oportunidades_select` tem TRES pernas de alcance (escopo `tudo`, `criado_por`
- * e `responsavel_id`), e sem este parametro a terceira nunca e exercitada:
- * todo cenario semearia `responsavel_id` nulo, e apagar a perna
- * `responsavel_id = auth.uid()` da policy deixaria a suite inteira VERDE.
- * Nulo quando nao informado -- e a coluna e nulavel (0052:135).
+ * 🔴 CONTAGEM SOZINHA NAO PROVA RECORTE. Onde o cenario semeia mais de uma
+ * linha, a assercao e `idsComo(...)` -- a IDENTIDADE da linha alcancada. Um
+ * `toBe(1)` fica verde se a policy trocar a linha certa pela errada, e e esse
+ * o falso verde que o `idsComo` fecha.
+ *
+ * As fabricas e os semeadores vivem em `helpers/hierarquia-fabricas.ts`, nunca
+ * aqui: importar de um `.spec.ts` registraria os `test()` dele de novo na suite
+ * que importa, e cinco specs desta fase usam os mesmos semeadores.
  */
-async function semearOportunidade(
-  db: Pg,
-  a: TresAtores,
-  opcoes: { autor: string; titulo: string; responsavel?: string },
-): Promise<string> {
-  const { rows } = await db.query<{ id: string }>(
-    `insert into public.oportunidades (espaco_id, cliente_id, titulo, criado_por, responsavel_id)
-     values ($1, $2, $3, $4, $5) returning id`,
-    [a.espaco, a.cliente, opcoes.titulo, opcoes.autor, opcoes.responsavel ?? null],
-  );
-  return rows[0].id;
-}
-
-/**
- * Um pedido rascunho, gravado como SUPERUSUARIO, com autor e setor escolhidos.
- * `cliente_id`, `oportunidade_id` e `conta_id` sao NOT NULL (0054) -- por isso a
- * oportunidade entra como parametro, e nao nasce aqui: assim a contagem de
- * `public.oportunidades` continua deterministica em cada teste.
- */
-async function semearPedido(
-  db: Pg,
-  a: TresAtores,
-  opcoes: { autor: string; setor: string | null; oportunidade: string },
-): Promise<string> {
-  const { rows } = await db.query<{ id: string }>(
-    `insert into public.pedidos
-       (espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, criado_por, status, condicao_dias)
-     values ($1, $2, $3, $4, $5, $6, 'rascunho', array[30]) returning id`,
-    [a.espaco, a.cliente, opcoes.oportunidade, a.conta, opcoes.setor, opcoes.autor],
-  );
-  return rows[0].id;
-}
-
-/** Um contrato rascunho, com autor e setor escolhidos. */
-async function semearContrato(
-  db: Pg,
-  a: TresAtores,
-  opcoes: { autor: string; setor: string | null },
-): Promise<string> {
-  const { rows } = await db.query<{ id: string }>(
-    `insert into public.contratos (espaco_id, cliente_id, setor_id, criado_por, titulo, valor_periodo)
-     values ($1, $2, $3, $4, 'Contrato de teste', 1000) returning id`,
-    [a.espaco, a.cliente, opcoes.setor, opcoes.autor],
-  );
-  return rows[0].id;
-}
 
 test('5.1: pedidos -- tres atores, com o `ver_vendas` decidindo a linha', async () => {
   const db = await bancoComMigrationsReais();
@@ -93,13 +55,15 @@ test('5.1: pedidos -- escopo `setor` ve o do proprio setor e nao o do outro', as
   // sobre a mesma oportunidade colidem com 23505 antes de qualquer policy rodar.
   const op1 = await semearOportunidade(db, a, { autor: a.dono, titulo: 'Base 1' });
   const op2 = await semearOportunidade(db, a, { autor: a.dono, titulo: 'Base 2' });
-  await semearPedido(db, a, { autor: a.dono, setor: a.setor, oportunidade: op1 });
+  const noSetorDele = await semearPedido(db, a, {
+    autor: a.dono, setor: a.setor, oportunidade: op1,
+  });
   await semearPedido(db, a, { autor: a.dono, setor: a.outroSetor, oportunidade: op2 });
 
   // ANCORA POSITIVA: os DOIS pedidos existem -- o dono os ve.
   expect(await contarComo(db, a.dono, CONTA_PEDIDOS)).toBe(2);
-  // O de escopo `setor` ve so o do setor dele.
-  expect(await contarComo(db, a.comVer, CONTA_PEDIDOS)).toBe(1);
+  // O de escopo `setor` ve so o do setor dele -- e E ele, nao o outro.
+  expect(await idsComo(db, a.comVer, IDS_PEDIDOS)).toEqual([noSetorDele]);
   await db.close();
 });
 
@@ -112,12 +76,14 @@ test('5.1: pedidos -- escopo `proprios` ve so o que ele mesmo criou', async () =
   const op1 = await semearOportunidade(db, a, { autor: a.dono, titulo: 'Base 1' });
   const op2 = await semearOportunidade(db, a, { autor: a.dono, titulo: 'Base 2' });
   await semearPedido(db, a, { autor: a.dono, setor: a.setor, oportunidade: op1 });
-  await semearPedido(db, a, { autor: a.comVer, setor: a.setor, oportunidade: op2 });
+  const dele = await semearPedido(db, a, {
+    autor: a.comVer, setor: a.setor, oportunidade: op2,
+  });
 
   // ANCORA POSITIVA: os DOIS existem.
   expect(await contarComo(db, a.dono, CONTA_PEDIDOS)).toBe(2);
-  // E ele so alcanca o proprio.
-  expect(await contarComo(db, a.comVer, CONTA_PEDIDOS)).toBe(1);
+  // E ele so alcanca o proprio -- o id prova qual.
+  expect(await idsComo(db, a.comVer, IDS_PEDIDOS)).toEqual([dele]);
   await db.close();
 });
 
@@ -131,13 +97,69 @@ test('5.1: pedido_itens e pedido_parcelas seguem o pai, sem perna propria de ver
      values ($1, $2, 'Servico', 1, 100)`,
     [a.espaco, pedido],
   );
+  //  `pedido_parcelas` (0054:291-311), NOT NULL medidas: espaco_id, pedido_id,
+  // numero, dias, vencimento e valor. Semeada como SUPERUSUARIO porque a tabela
+  // e SELADA -- "SEM POLICY DE ESCRITA: so aprovar_pedido e cancelar_pedido
+  // escrevem aqui" (0054:314). O que se prova e a LEITURA dela.
+  await db.query(
+    `insert into public.pedido_parcelas (espaco_id, pedido_id, numero, dias, vencimento, valor)
+     values ($1, $2, 1, 30, date '2026-02-01', 100)`,
+    [a.espaco, pedido],
+  );
 
   const CONTA_ITENS = 'select count(*)::int as n from public.pedido_itens';
-  // ANCORA POSITIVA: o item existe e o dono o alcanca pelo pai.
+  const CONTA_PARCELAS = 'select count(*)::int as n from public.pedido_parcelas';
+  // ANCORA POSITIVA: item e parcela existem, e o dono os alcanca pelo pai.
   expect(await contarComo(db, a.dono, CONTA_ITENS)).toBe(1);
+  expect(await contarComo(db, a.dono, CONTA_PARCELAS)).toBe(1);
   expect(await contarComo(db, a.comVer, CONTA_ITENS)).toBe(1);
-  // E some junto com o pai para quem nao tem `ver_vendas`.
+  expect(await contarComo(db, a.comVer, CONTA_PARCELAS)).toBe(1);
+  // E os dois somem junto com o pai para quem nao tem `ver_vendas`.
   expect(await contarComo(db, a.semVer, CONTA_ITENS)).toBe(0);
+  expect(await contarComo(db, a.semVer, CONTA_PARCELAS)).toBe(0);
+  await db.close();
+});
+
+test('5.1: nulo estrutural -- pedido sem setor aparece na empresa SEM setores e some na que TEM', async () => {
+  const db = await bancoComMigrationsReais();
+
+  //  (a) A EMPRESA QUE AINDA NAO CRIOU SETOR NENHUM -- o caso 3 de 0032:163-177.
+  // E o UNICO cenario em que a perna `setor_id is null and espaco_id in
+  // (espacos_sem_setor())` pode decidir a linha: com setores no espaco a funcao
+  // devolve vazio e a perna nunca alcanca nada. Sem este caso, apagar a perna
+  // das policies deixaria a suite inteira VERDE.
+  const sem = await espacoComTresAtores(db, {
+    nome: 'Acme sem setores', ver: 'ver_vendas', escopo: 'setor', semSetores: true,
+  });
+  const opSem = await semearOportunidade(db, sem, { autor: sem.dono, titulo: 'Base' });
+  const pedidoSem = await semearPedido(db, sem, {
+    autor: sem.dono, setor: null, oportunidade: opSem,
+  });
+
+  // ANCORA POSITIVA: o pedido existe e o dono o ve.
+  expect(await contarComo(db, sem.dono, CONTA_PEDIDOS)).toBe(1);
+  // O de escopo `setor` (e sem setor_id) alcanca pelo NULO ESTRUTURAL.
+  expect(await idsComo(db, sem.comVer, IDS_PEDIDOS)).toEqual([pedidoSem]);
+  // E o verbo continua sendo a porta: quem nao o tem fica fora do mesmo jeito.
+  expect(await contarComo(db, sem.semVer, CONTA_PEDIDOS)).toBe(0);
+
+  //  (b) A MESMA linha de setor nulo numa empresa que JA TEM setores nao libera
+  // nada: ali o nulo e de AUTOR SEM SETOR (caso 2), e continua dependendo de
+  // autoria. E a metade que impede a perna de virar um buraco.
+  const com = await espacoComTresAtores(db, {
+    nome: 'Acme com setores', ver: 'ver_vendas', escopo: 'setor',
+  });
+  const opA = await semearOportunidade(db, com, { autor: com.dono, titulo: 'A' });
+  const opB = await semearOportunidade(db, com, { autor: com.dono, titulo: 'B' });
+  const noSetor = await semearPedido(db, com, {
+    autor: com.dono, setor: com.setor, oportunidade: opA,
+  });
+  await semearPedido(db, com, { autor: com.dono, setor: null, oportunidade: opB });
+
+  // ANCORA POSITIVA: os dois existem e o dono os ve.
+  expect(await contarComo(db, com.dono, CONTA_PEDIDOS)).toBe(2);
+  // E o de escopo `setor` alcanca SO o do setor dele -- o de setor nulo, nao.
+  expect(await idsComo(db, com.comVer, IDS_PEDIDOS)).toEqual([noSetor]);
   await db.close();
 });
 
@@ -146,15 +168,79 @@ test('6.1: contratos -- a divida 157 fecha: escopo `setor` ve so o do proprio se
   const a = await espacoComTresAtores(db, {
     nome: 'Acme contratos', ver: 'ver_contratos', escopo: 'setor',
   });
-  await semearContrato(db, a, { autor: a.dono, setor: a.setor });
-  await semearContrato(db, a, { autor: a.dono, setor: a.outroSetor });
+  const noSetorDele = await semearContrato(db, a, { autor: a.dono, setor: a.setor });
+  await semearContrato(db, a, { autor: a.dono, setor: a.outroSetor, titulo: 'Do outro setor' });
 
   // ANCORA POSITIVA: os dois contratos existem, e o dono os ve com valores.
   expect(await contarComo(db, a.dono, CONTA_CONTRATOS)).toBe(2);
-  // A divida 157, fechada: o de escopo `setor` para de ver a empresa inteira.
-  expect(await contarComo(db, a.comVer, CONTA_CONTRATOS)).toBe(1);
+  // A divida 157, fechada: o de escopo `setor` para de ver a empresa inteira --
+  // e o id prova que o que sobrou e o do setor dele.
+  expect(await idsComo(db, a.comVer, IDS_CONTRATOS)).toEqual([noSetorDele]);
   // E quem nao tem `ver_contratos` nao ve nenhum.
   expect(await contarComo(db, a.semVer, CONTA_CONTRATOS)).toBe(0);
+  await db.close();
+});
+
+test('6.1: contratos -- a perna `criado_por` alcanca o contrato que ele mesmo criou', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, {
+    nome: 'Acme contratos autoria', ver: 'ver_contratos', escopo: 'proprios',
+  });
+  //  O CONTRATO DELE MORA NO **OUTRO** SETOR, de proposito: assim nem a perna de
+  // setor nem a do escopo `tudo` podem alcanca-lo. A unica que pode e
+  // `criado_por = auth.uid()` -- apagar essa perna derruba ESTE caso.
+  const dele = await semearContrato(db, a, {
+    autor: a.comVer, setor: a.outroSetor, titulo: 'Meu contrato',
+  });
+  await semearContrato(db, a, { autor: a.dono, setor: a.setor, titulo: 'Do dono' });
+
+  //  UM COLEGA COM O MESMO VERBO E O MESMO ESCOPO, e nenhuma autoria. E ele que
+  // isola a AUTORIA como causa: se o verbo bastasse, ele veria os dois.
+  const cargoColega = await cargoCom(db, a.espaco, {
+    nome: 'Colega proprios', escopo: 'proprios', verbos: ['lancar', 'ver_contratos'],
+  });
+  const colega = await criarUsuario(db, { email: 'colega-autoria@hierarquia.local' });
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1, $2, 'membro', $3, $4)`,
+    [a.espaco, colega, cargoColega, a.setor],
+  );
+
+  // ANCORA POSITIVA: os dois contratos existem e o dono os ve.
+  expect(await contarComo(db, a.dono, CONTA_CONTRATOS)).toBe(2);
+  // O autor alcanca o SEU, e o id prova que e o dele.
+  expect(await idsComo(db, a.comVer, IDS_CONTRATOS)).toEqual([dele]);
+  // E o colega, com o mesmo verbo e o mesmo escopo, nao alcanca nenhum.
+  expect(await contarComo(db, colega, CONTA_CONTRATOS)).toBe(0);
+  await db.close();
+});
+
+test('6.1: nulo estrutural -- contrato sem setor aparece na empresa SEM setores e some na que TEM', async () => {
+  const db = await bancoComMigrationsReais();
+
+  //  (a) A empresa sem setor nenhum: o contrato de setor nulo do dono continua
+  // a vista de quem tem o verbo, mesmo com escopo `setor`.
+  const sem = await espacoComTresAtores(db, {
+    nome: 'Acme contratos sem setores', ver: 'ver_contratos', escopo: 'setor', semSetores: true,
+  });
+  const contratoSem = await semearContrato(db, sem, { autor: sem.dono, setor: null });
+
+  // ANCORA POSITIVA: o contrato existe e o dono o ve.
+  expect(await contarComo(db, sem.dono, CONTA_CONTRATOS)).toBe(1);
+  expect(await idsComo(db, sem.comVer, IDS_CONTRATOS)).toEqual([contratoSem]);
+  // O verbo continua sendo a porta.
+  expect(await contarComo(db, sem.semVer, CONTA_CONTRATOS)).toBe(0);
+
+  //  (b) Com setores no espaco, o mesmo nulo nao libera nada.
+  const com = await espacoComTresAtores(db, {
+    nome: 'Acme contratos com setores', ver: 'ver_contratos', escopo: 'setor',
+  });
+  const noSetor = await semearContrato(db, com, { autor: com.dono, setor: com.setor });
+  await semearContrato(db, com, { autor: com.dono, setor: null, titulo: 'Sem setor' });
+
+  // ANCORA POSITIVA: os dois existem e o dono os ve.
+  expect(await contarComo(db, com.dono, CONTA_CONTRATOS)).toBe(2);
+  expect(await idsComo(db, com.comVer, IDS_CONTRATOS)).toEqual([noSetor]);
   await db.close();
 });
 
@@ -219,8 +305,8 @@ test('4.2: oportunidades -- a coluna `criado_por` existe, tem default auth.uid()
   // de a coluna existir e impossivel no arnes (a migration ja rodou quando o
   // teste comeca), e um teste que rodasse ele mesmo o `update` estaria aferindo
   // o proprio update: apagar o backfill do BLOCO A o deixaria verde. A prova do
-  // backfill e a assercao G7 da propria migration (Task 7, BLOCO G), que aborta
-  // a transacao se sobrar oportunidade com responsavel e sem autor.
+  // backfill e a assercao A4 da propria migration (e a G7 da Task 7), que aborta
+  // a transacao se alguma oportunidade com responsavel tiver outro autor.
   await db.query(
     `insert into public.oportunidades (espaco_id, cliente_id, titulo, responsavel_id, criado_por)
      values ($1, $2, 'Renovacao 2027', $3, $3)`,
@@ -241,7 +327,10 @@ test('4.2: oportunidades -- a coluna `criado_por` existe, tem default auth.uid()
   // ANCORA POSITIVA: a coluna existe, esta preenchida e o default e `auth.uid()`.
   expect(rows).toHaveLength(1);
   expect(rows[0].criado_por).toBe(a.comVer);
-  expect(rows[0].tem_default).toContain('uid');
+  //  `auth.uid` INTEIRO, e nao so `uid`: `gen_random_uuid()` -- o default de
+  // metade das colunas do banco -- tambem contem "uid", e a assercao fraca
+  // passaria com o default errado.
+  expect(rows[0].tem_default).toContain('auth.uid');
   await db.close();
 });
 
@@ -250,13 +339,13 @@ test('4.2: oportunidades -- escopo `proprios` alcanca a que ele criou, e so ela'
   const a = await espacoComTresAtores(db, {
     nome: 'Acme funil proprios', ver: 'ver_comercial', escopo: 'proprios',
   });
-  await semearOportunidade(db, a, { autor: a.comVer, titulo: 'Dele' });
+  const dele = await semearOportunidade(db, a, { autor: a.comVer, titulo: 'Dele' });
   await semearOportunidade(db, a, { autor: a.dono, titulo: 'Do dono' });
 
   // ANCORA POSITIVA: as duas existem.
   expect(await contarComo(db, a.dono, CONTA_OPORTUNIDADES)).toBe(2);
-  // Ele alcanca so a propria...
-  expect(await contarComo(db, a.comVer, CONTA_OPORTUNIDADES)).toBe(1);
+  // Ele alcanca so a propria -- e o id prova qual.
+  expect(await idsComo(db, a.comVer, IDS_OPORTUNIDADES)).toEqual([dele]);
   // ...e quem nao tem `ver_comercial` nao alcanca nenhuma.
   expect(await contarComo(db, a.semVer, CONTA_OPORTUNIDADES)).toBe(0);
   await db.close();
@@ -284,6 +373,36 @@ test('4.2: oportunidades -- a perna `responsavel_id` alcanca o que ele NAO criou
   await db.close();
 });
 
+test('4.2: nulo estrutural -- a empresa SEM setores mantem o funil a vista; a que TEM, nao', async () => {
+  const db = await bancoComMigrationsReais();
+
+  //  (a) `oportunidades` NAO TEM `setor_id`, entao a perna adaptada e so
+  // `espaco_id in (select espacos_sem_setor())`. Numa empresa que ainda nao
+  // criou setor nenhum, o funil inteiro continua a vista de quem tem o verbo.
+  const sem = await espacoComTresAtores(db, {
+    nome: 'Acme funil sem setores', ver: 'ver_comercial', escopo: 'setor', semSetores: true,
+  });
+  const doDono = await semearOportunidade(db, sem, { autor: sem.dono, titulo: 'Do dono' });
+
+  // ANCORA POSITIVA: a oportunidade existe e o dono a ve.
+  expect(await contarComo(db, sem.dono, CONTA_OPORTUNIDADES)).toBe(1);
+  expect(await idsComo(db, sem.comVer, IDS_OPORTUNIDADES)).toEqual([doDono]);
+  // E o verbo continua sendo a porta.
+  expect(await contarComo(db, sem.semVer, CONTA_OPORTUNIDADES)).toBe(0);
+
+  //  (b) Assim que a empresa tem setores, a perna fecha: escopo `setor` sem
+  // autoria nao alcanca o funil de terceiro.
+  const com = await espacoComTresAtores(db, {
+    nome: 'Acme funil com setores', ver: 'ver_comercial', escopo: 'setor',
+  });
+  await semearOportunidade(db, com, { autor: com.dono, titulo: 'Do dono' });
+
+  // ANCORA POSITIVA: ela existe e o dono a ve.
+  expect(await contarComo(db, com.dono, CONTA_OPORTUNIDADES)).toBe(1);
+  expect(await contarComo(db, com.comVer, CONTA_OPORTUNIDADES)).toBe(0);
+  await db.close();
+});
+
 test('3.5: um cargo com `ver_vendas` NAO ganha contratos de brinde', async () => {
   const db = await bancoComMigrationsReais();
   const a = await espacoComTresAtores(db, { nome: 'Acme cruzado', ver: 'ver_vendas' });
@@ -304,12 +423,12 @@ test('3.5: dois espacos -- o verbo num nao abre o outro', async () => {
   const b = await espacoComTresAtores(db, { nome: 'Acme B', ver: 'ver_vendas' });
   const opA = await semearOportunidade(db, a, { autor: a.dono, titulo: 'Base A' });
   const opB = await semearOportunidade(db, b, { autor: b.dono, titulo: 'Base B' });
-  await semearPedido(db, a, { autor: a.dono, setor: a.setor, oportunidade: opA });
-  await semearPedido(db, b, { autor: b.dono, setor: b.setor, oportunidade: opB });
+  const pedidoA = await semearPedido(db, a, { autor: a.dono, setor: a.setor, oportunidade: opA });
+  const pedidoB = await semearPedido(db, b, { autor: b.dono, setor: b.setor, oportunidade: opB });
 
-  // ANCORA POSITIVA: cada um ve o pedido da PROPRIA empresa.
-  expect(await contarComo(db, a.comVer, CONTA_PEDIDOS)).toBe(1);
-  expect(await contarComo(db, b.comVer, CONTA_PEDIDOS)).toBe(1);
+  // ANCORA POSITIVA: cada um ve o pedido da PROPRIA empresa, e o id diz qual.
+  expect(await idsComo(db, a.comVer, IDS_PEDIDOS)).toEqual([pedidoA]);
+  expect(await idsComo(db, b.comVer, IDS_PEDIDOS)).toEqual([pedidoB]);
   // E o total de pedidos no banco e DOIS -- ninguem ve os dois.
   const { rows } = await db.query<{ n: number }>(CONTA_PEDIDOS);
   expect(Number(rows[0].n)).toBe(2);

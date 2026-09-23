@@ -11,9 +11,12 @@ import { comoUsuario, criarUsuario } from './pglite-rls';
  * Elas escrevem como SUPERUSUARIO, e isso e deliberado: semear o cenario NAO e
  * o que se prova aqui. O que se prova e a LEITURA, e ela roda sempre dentro de
  * `comoUsuario(db, uid, ...)`, sob `set role authenticated`, com RLS valendo.
+ * Semear como superusuario tambem e o unico caminho para as tabelas SELADAS
+ * (`pedido_parcelas`, as tres filhas de contrato): elas revogam `insert` de
+ * `authenticated`, entao um seed "realista" morreria com 42501.
  */
 
-export interface TresAtores {
+export type TresAtores = {
   espaco: string;
   /** Dono do espaco: ve tudo sem nenhum verbo marcado (0032:95-110). */
   dono: string;
@@ -23,8 +26,13 @@ export interface TresAtores {
   semVer: string;
   cargoComVer: string;
   cargoSemVer: string;
-  setor: string;
-  outroSetor: string;
+  /**
+   * `null` quando o espaco nasce com `semSetores` -- e ai os dois membros ficam
+   * sem `setor_id`, que e o estado real de uma empresa que ainda nao criou setor
+   * nenhum (o "caso 3" / nulo ESTRUTURAL de `espacos_sem_setor`, 0032:163-177).
+   */
+  setor: string | null;
+  outroSetor: string | null;
   /**
    * Uma conta de banco e um cliente, sempre. NAO sao enfeite: `pedidos` tem
    * `cliente_id`, `oportunidade_id` e `conta_id` NOT NULL (0054:107-160), e
@@ -33,7 +41,7 @@ export interface TresAtores {
    */
   conta: string;
   cliente: string;
-}
+};
 
 /**
  * Um espaco de EMPRESA com dois setores e os TRES atores da matriz de prova.
@@ -42,10 +50,23 @@ export interface TresAtores {
  * variam (`tudo` / `setor` / `proprios`). O cargo SEM o `ver` nasce sempre com
  * escopo `tudo`, de proposito: assim o unico motivo possivel para ele nao ver
  * a linha e a FALTA DO VERBO, nunca o escopo.
+ *
+ * `semSetores` monta a empresa que AINDA NAO criou setor nenhum. E o unico
+ * cenario em que a perna do NULO ESTRUTURAL (`espacos_sem_setor()`) pode
+ * decidir a linha: com setores no espaco ela devolve vazio e a perna nunca
+ * alcanca nada. Sem esta opcao, apagar aquela perna das policies deixaria a
+ * suite inteira VERDE. Os cargos continuam nascendo (escopo `setor` com
+ * `setor_id` nulo e legal: `meus_setores()` exige `setor_id is not null` e
+ * simplesmente nao devolve nada).
  */
 export async function espacoComTresAtores(
   db: PGlite,
-  opcoes: { nome: string; ver: string; escopo?: 'tudo' | 'setor' | 'proprios' },
+  opcoes: {
+    nome: string;
+    ver: string;
+    escopo?: 'tudo' | 'setor' | 'proprios';
+    semSetores?: boolean;
+  },
 ): Promise<TresAtores> {
   const sufixo = randomUUID().slice(0, 8);
   const escopo = opcoes.escopo ?? 'tudo';
@@ -64,13 +85,17 @@ export async function espacoComTresAtores(
     [espaco, dono],
   );
 
-  const { rows: st } = await db.query<{ id: string }>(
-    `insert into public.setores (espaco_id, nome) values ($1, 'Comercial'), ($1, 'Operacoes')
-     returning id`,
-    [espaco],
-  );
-  const setor = st[0].id;
-  const outroSetor = st[1].id;
+  let setor: string | null = null;
+  let outroSetor: string | null = null;
+  if (!opcoes.semSetores) {
+    const { rows: st } = await db.query<{ id: string }>(
+      `insert into public.setores (espaco_id, nome) values ($1, 'Comercial'), ($1, 'Operacoes')
+       returning id`,
+      [espaco],
+    );
+    setor = st[0].id;
+    outroSetor = st[1].id;
+  }
 
   const cargoComVer = await cargoCom(db, espaco, {
     nome: `Com ${opcoes.ver}`,
@@ -136,4 +161,87 @@ export async function contarComo(
     const { rows } = await db.query<{ n: number }>(sql, params);
     return Number(rows[0]?.n ?? 0);
   });
+}
+
+/**
+ * Os `id` que o usuario ALCANCA, sob RLS -- a irma de `contarComo`.
+ *
+ * 🔴 CONTAGEM NAO DIZ **QUAL** LINHA APARECEU. Num cenario com duas linhas de
+ * recortes diferentes, `toBe(1)` fica verde se a policy trocar uma pela outra;
+ * so a identidade da linha prova o recorte. Use esta quando houver mais de uma
+ * linha semeada. NAO ANINHE, pelo mesmo motivo de `contarComo`.
+ */
+export async function idsComo(
+  db: PGlite,
+  uid: string,
+  sql: string,
+  params: unknown[] = [],
+): Promise<string[]> {
+  return comoUsuario(db, uid, async () => {
+    const { rows } = await db.query<{ id: string }>(sql, params);
+    return rows.map((linha) => linha.id);
+  });
+}
+
+/**
+ * Uma oportunidade, com autor escolhido. `estagio` fica no default `'lead'`
+ * (enum `public.estagio_oportunidade`, 0052:53-54) -- nenhum teste desta fase
+ * depende do estagio.
+ *
+ * 🔴 `responsavel` E OPCIONAL E EXISTE POR UMA PERNA DE POLICY. O `using` de
+ * `oportunidades_select` tem QUATRO pernas de alcance (escopo `tudo`, o nulo
+ * estrutural, `criado_por` e `responsavel_id`), e sem este parametro a de
+ * responsavel nunca e exercitada: todo cenario semearia `responsavel_id` nulo,
+ * e apagar a perna `responsavel_id = auth.uid()` da policy deixaria a suite
+ * inteira VERDE. Nulo quando nao informado -- e a coluna e nulavel (0052:135).
+ */
+export async function semearOportunidade(
+  db: PGlite,
+  a: TresAtores,
+  opcoes: { autor: string; titulo: string; responsavel?: string },
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.oportunidades (espaco_id, cliente_id, titulo, criado_por, responsavel_id)
+     values ($1, $2, $3, $4, $5) returning id`,
+    [a.espaco, a.cliente, opcoes.titulo, opcoes.autor, opcoes.responsavel ?? null],
+  );
+  return rows[0].id;
+}
+
+/**
+ * Um pedido rascunho, gravado como SUPERUSUARIO, com autor e setor escolhidos.
+ * `cliente_id`, `oportunidade_id` e `conta_id` sao NOT NULL (0054) -- por isso a
+ * oportunidade entra como parametro, e nao nasce aqui: assim a contagem de
+ * `public.oportunidades` continua deterministica em cada teste.
+ *
+ * ⚠️ UMA OPORTUNIDADE POR PEDIDO VIVO: `uq_pedidos_oportunidade_viva`
+ * (0054:249-253) e um unique parcial sobre `status <> 'cancelado'`. Dois pedidos
+ * sobre a MESMA oportunidade colidem com 23505 antes de qualquer policy rodar.
+ */
+export async function semearPedido(
+  db: PGlite,
+  a: TresAtores,
+  opcoes: { autor: string; setor: string | null; oportunidade: string },
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.pedidos
+       (espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, criado_por, status, condicao_dias)
+     values ($1, $2, $3, $4, $5, $6, 'rascunho', array[30]) returning id`,
+    [a.espaco, a.cliente, opcoes.oportunidade, a.conta, opcoes.setor, opcoes.autor],
+  );
+  return rows[0].id;
+}
+
+/** Um contrato rascunho, com autor e setor escolhidos. */
+export async function semearContrato(
+  db: PGlite,
+  a: TresAtores,
+  opcoes: { autor: string; setor: string | null; titulo?: string },
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.contratos (espaco_id, cliente_id, setor_id, criado_por, titulo, valor_periodo)
+     values ($1, $2, $3, $4, $5, 1000) returning id`,
+    [a.espaco, a.cliente, opcoes.setor, opcoes.autor, opcoes.titulo ?? 'Contrato de teste'],
+  );
+  return rows[0].id;
 }
