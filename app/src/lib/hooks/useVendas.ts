@@ -102,10 +102,6 @@ function crudDePedidos(espacoId: string | null) {
         aprovado_em: null,
         cancelado_em: null,
         criado_em: new Date().toISOString(),
-        // O nome do cliente so o servidor resolve (e um join). A tabela mostra
-        // "—" por um instante e o `onSettled` revalida -- mesmo molde de
-        // `useComercial.ts:131-133`.
-        cliente: null,
         itens: itens.map((item) => ({
           id: crypto.randomUUID(),
           espaco_id: espacoId ?? '',

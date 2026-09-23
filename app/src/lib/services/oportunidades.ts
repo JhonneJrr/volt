@@ -31,12 +31,14 @@ export interface Oportunidade {
   observacoes: string | null;
   motivo_perda: string | null;
   criado_em: DataHoraISO;
-  /**
-   * Join do PostgREST. `null` na LINHA OTIMISTA (o hook nao tem como resolver o
-   * nome antes do servidor responder) -- a tabela mostra "—" por um instante e
-   * o `onSettled` de `criarHooksCrud` revalida. Borda conhecida e aceita.
+  /*
+   *  ANEXO 2 da Task 11 (fase Hierarquia, 22/09): o embed `cliente:clientes(nome)`
+   * SAIU daqui. Embed e leitura SEPARADA sob a RLS de quem chama, e desde a 0071
+   * `clientes_select` exige `ver_comercial` -- para um cargo deste modulo sem
+   * aquele verbo o embed voltaria `null` e o nome sumiria da lista, em silencio.
+   * A tela resolve o nome pela view `clientes_para_escolha`
+   * (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
    */
-  cliente: { nome: string } | null;
 }
 
 export interface EntradaDeOportunidade {
@@ -56,7 +58,7 @@ export interface EntradaDeOportunidade {
 export type AlteracaoDeOportunidade = Partial<EntradaDeOportunidade>;
 
 const COLUNAS =
-  'id, espaco_id, cliente_id, titulo, estagio, valor_estimado, data_prevista, data_fechamento, responsavel_id, observacoes, motivo_perda, criado_em, cliente:clientes(nome)';
+  'id, espaco_id, cliente_id, titulo, estagio, valor_estimado, data_prevista, data_fechamento, responsavel_id, observacoes, motivo_perda, criado_em';
 
 /** Mais recente primeiro. Quem AGRUPA por estagio e `agruparPorEstagio`, na tela. */
 export async function listarOportunidades(espacoId: UUID): Promise<Oportunidade[]> {

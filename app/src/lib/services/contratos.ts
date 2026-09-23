@@ -71,8 +71,14 @@ export interface Contrato {
   aviso_encerramento_por: UUID | null;
   criado_por: UUID | null;
   criado_em: DataHoraISO;
-  /** Join do PostgREST via `fk_contrato_cliente`. `null` e borda defensiva -- `cliente_id` e `not null`. */
-  cliente: { nome: string } | null;
+  /*
+   *  ANEXO 2 da Task 11 (fase Hierarquia, 22/09): o embed `cliente:clientes(nome)`
+   * SAIU daqui. Embed e leitura SEPARADA sob a RLS de quem chama, e desde a 0071
+   * `clientes_select` exige `ver_comercial` -- para um cargo deste modulo sem
+   * aquele verbo o embed voltaria `null` e o nome sumiria da lista, em silencio.
+   * A tela resolve o nome pela view `clientes_para_escolha`
+   * (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
+   */
   /** Join do PostgREST via `fk_contrato_setor`. `null` e estado legitimo (autor sem setor). */
   setor: { nome: string } | null;
   /**
@@ -183,7 +189,7 @@ const STATUS_POR_FILTRO: Record<FiltroDeContrato, readonly StatusContrato[] | nu
 // nenhuma (fase 2, §9.5) -- so a contagem, que e o que cabe numa lista de 300
 // itens sem trafegar o dinheiro de `valor` (divida 157).
 const COLUNAS =
-  'id, espaco_id, numero, cliente_id, pedido_id, setor_id, titulo, objeto, status, valor_periodo, periodicidade, dia_vencimento, data_inicio, data_fim, renovacao_automatica, aviso_dias, sla_horas, indice_reajuste, politica_sla_id, horas_franquia_periodo, saldo_teto_percentual, saldo_validade_periodos, valor_hora_excedente, parecer, analisado_por, analisado_em, aprovado_por, aprovado_em, vigente_desde, encerrado_por, encerrado_em, motivo_encerramento, obrigacoes_sobreviventes, aviso_encerramento_em, aviso_encerramento_motivo, aviso_encerramento_obrigacoes, aviso_encerramento_por, criado_por, criado_em, cliente:clientes(nome), setor:setores(nome), cobrancas:contrato_cobrancas(count)';
+  'id, espaco_id, numero, cliente_id, pedido_id, setor_id, titulo, objeto, status, valor_periodo, periodicidade, dia_vencimento, data_inicio, data_fim, renovacao_automatica, aviso_dias, sla_horas, indice_reajuste, politica_sla_id, horas_franquia_periodo, saldo_teto_percentual, saldo_validade_periodos, valor_hora_excedente, parecer, analisado_por, analisado_em, aprovado_por, aprovado_em, vigente_desde, encerrado_por, encerrado_em, motivo_encerramento, obrigacoes_sobreviventes, aviso_encerramento_em, aviso_encerramento_motivo, aviso_encerramento_obrigacoes, aviso_encerramento_por, criado_por, criado_em, setor:setores(nome), cobrancas:contrato_cobrancas(count)';
 
 /**
  * Mais recente primeiro. O recorte e SO por `status` (§8.5, D3) -- um

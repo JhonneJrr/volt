@@ -25,6 +25,7 @@ import type { AtualizarTransacao, NovaTransacao, Transacao } from './transacao';
 import type { LinhaBaixa, LinhaConciliacao, LinhaTituloEmAberto } from './titulo';
 import type { Fornecedor, FornecedorInput } from './fornecedor';
 import type { LinhaFaturaDeCartao } from './faturaDeCartao';
+import type { ClienteParaEscolha, ContaParaEscolha } from './escolha';
 // A união dos verbos e a dos escopos vêm de `lib/permissoes.ts` — a MESMA lista
 // que a tela lê. Repetir os literais aqui criaria uma segunda declaração do
 // vocabulário, e `app/tests/permissoes.spec.ts` deixaria de saber distinguir
@@ -1966,6 +1967,14 @@ export interface Database {
       // 0068 bloco 8C -- o título com o SALDO ao lado. `security_invoker`: a
       // RLS de `transacoes` vale para quem lê. Só-leitura (grant de select).
       titulos_em_aberto: { Row: ComoLinha<LinhaTituloEmAberto>; Relationships: [] };
+      // 0071 bloco C -- as duas LISTAS DE ESCOLHA (D6). NAO sao
+      // `security_invoker`: o `where` proprio da view e o portao, e ele exige
+      // ser membro do espaco E ter algum verbo que consome aquele cadastro.
+      // `Relationships: []` de proposito: nenhum embed do PostgREST as aponta
+      // -- ver o ANEXO 2 da Task 11, onde a decisao foi resolver o nome do
+      // cliente NO CLIENTE (mapa id -> nome), e nao por embed de view.
+      contas_para_escolha: { Row: ComoLinha<ContaParaEscolha>; Relationships: [] };
+      clientes_para_escolha: { Row: ComoLinha<ClienteParaEscolha>; Relationships: [] };
       // 0064 -- a FILA. `security_invoker`: a RLS de `chamados` vale para quem lê.
       chamados_com_sla: {
         Row: LinhaChamado & {

@@ -102,7 +102,10 @@ test('12.1: Esc fecha o dialogo de baixa e tira o parametro da URL', async ({ pa
 
 test('12.1: sem o verbo baixar_titulo, o deep link NAO abre o dialogo', async ({ page }) => {
   await montar(page);
-  await mockarVinculo(page, { papel: 'financeiro', permissoes: ['lancar', 'editar_alheio'], escopo: 'tudo', setorId: null });
+  //  Fase Hierarquia (Task 9): `/empresa/contas` exige `ver_contas` pela rota.
+  //  O verbo entra no cargo mockado SO para a tela montar -- o verbo que este
+  //  teste afirma ausente continua ausente.
+  await mockarVinculo(page, { papel: 'financeiro', permissoes: ['ver_contas', 'lancar', 'editar_alheio'], escopo: 'tudo', setorId: null });
   await page.goto('/empresa/contas?aba=pagar&baixa=p1');
   // ANCORA POSITIVA: a tela montou, com o titulo na lista do bloco 2.
   await expect(page.locator('[data-bloco="titulos"] li[data-id="p1"]')).toBeVisible();
@@ -121,7 +124,10 @@ test('12.5: "Transferir entre contas" do bloco 1 abre o dialogo (R6)', async ({ 
 
 test('12.5: sem o verbo lancar, o bloco 1 NAO oferece transferir', async ({ page }) => {
   await montar(page);
-  await mockarVinculo(page, { papel: 'financeiro', permissoes: ['baixar_titulo', 'conciliar_banco'], escopo: 'tudo', setorId: null });
+  //  Fase Hierarquia (Task 9): `/empresa/contas` exige `ver_contas` pela rota.
+  //  O verbo entra no cargo mockado SO para a tela montar -- o verbo que este
+  //  teste afirma ausente continua ausente.
+  await mockarVinculo(page, { papel: 'financeiro', permissoes: ['ver_contas', 'baixar_titulo', 'conciliar_banco'], escopo: 'tudo', setorId: null });
   await page.goto('/empresa/contas?transferencia=1');
   const bloco = page.locator('[data-bloco="posicao"]');
   await expect(bloco.locator('[data-valor]').first()).toHaveText('R$ 9.200,00'); // ancora

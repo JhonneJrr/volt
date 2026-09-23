@@ -19,12 +19,13 @@
  * que já existe.
  */
 import { useCallback, useMemo } from 'react';
-import type { Categoria, Conta, Orcamento, TipoTransacao, Transacao } from '../../types';
+import type { Categoria, Conta, ContaParaEscolha, Orcamento, TipoTransacao, Transacao } from '../../types';
 import {
   useAtualizarOrcamento,
   useAtualizarTransacao,
   useCategorias,
   useContas,
+  useContasParaEscolha,
   useCriarOrcamento,
   useCriarTransacao,
   useOrcamentos,
@@ -32,6 +33,7 @@ import {
   useRemoverTransacao,
   useTransacoes,
 } from '../../lib/hooks';
+import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
 
 /** Campos que o formulário "Adicionar gasto" fornece. */
 export type NovoGastoInput = {
@@ -93,14 +95,44 @@ export type OpcoesGastosData = {
    * oferecer ao escolher "Entrada".
    */
   todosOsTipos?: boolean;
+  /**
+   * DE ONDE vem a lista de contas (fase Hierarquia, 22/09).
+   *
+   * `'completa'` (o padrao) e `useContas()` -- a tabela inteira, com saldo,
+   * limite e ciclo de cartao. E o que `GastosPage` e `CompartilharPage` (app
+   * PESSOAL) continuam recebendo sem mudar a chamada: la a pessoa e DONA do
+   * proprio espaco, e a policy da 0071 nao recorta nada para ela.
+   *
+   * `'para-escolha'` e a view `contas_para_escolha` (0071 BLOCO C): id, nome,
+   * tipo e arquivada, e mais nada. So a `LancamentosPage` (Volt Empresa) pede
+   * essa origem, e o motivo e a regua desta fase -- um cargo com `lancar` e sem
+   * `ver_contas` NAO ve a tabela `contas`, e sem a view o seletor de conta da
+   * linha rapida ficaria VAZIO: lancar deixaria de funcionar para o cargo mais
+   * comum do produto (caso 1 da spec §7).
+   */
+  contas?: OrigemDasContas;
 };
 
-export type GastosData = {
+/** As duas origens possiveis da lista de contas deste hook. */
+export type OrigemDasContas = 'completa' | 'para-escolha';
+
+/**
+ * Os campos que NAO dependem da origem das contas.
+ *
+ * O tipo publico e um par de aliases sobre esta base (`GastosData` e
+ * `GastosDataParaEscolha`), e nao um `contas: Conta[] | ContaParaEscolha[]`:
+ * MEDIDO em 23/09 com `npx tsc -b`, a uniao reprova a `GastosPage` do app
+ * PESSOAL em dois pontos: `TS2769` em `GastosPage.tsx:175`
+ * (`new Map<string, Conta>(contas.map(...))`) e `TS2322` em `:563` (a lista
+ * passada a `AddGastoDialog`, que tipa `contas: Conta[]`). Duas sobrecargas
+ * resolvem a origem no lado de quem CHAMA, e o Pessoal -- que nunca passa a
+ * opcao -- continua recebendo `Conta[]`, letra por letra.
+ */
+type BaseGastosData = {
   loading: boolean;
   /** Verdadeiro se QUALQUER consulta de leitura (transações, categorias, contas, orçamentos) falhou. */
   erro: boolean;
   categorias: Categoria[];
-  contas: Conta[];
   orcamentos: Orcamento[];
   transacoes: Transacao[];
   /**
@@ -129,8 +161,20 @@ export type GastosData = {
   removerOrcamento: (id: string) => void;
 };
 
-export function useGastosData(opcoes: OpcoesGastosData = {}): GastosData {
-  const { todosOsTipos = false } = opcoes;
+/** A forma de sempre: a tabela `contas` inteira. */
+export type GastosData = BaseGastosData & { contas: Conta[] };
+
+/** A forma da origem `'para-escolha'`: o recorte da view `contas_para_escolha`. */
+export type GastosDataParaEscolha = BaseGastosData & { contas: ContaParaEscolha[] };
+
+export function useGastosData(opcoes?: OpcoesGastosData & { contas?: 'completa' }): GastosData;
+export function useGastosData(
+  opcoes: OpcoesGastosData & { contas: 'para-escolha' },
+): GastosDataParaEscolha;
+export function useGastosData(opcoes: OpcoesGastosData = {}): GastosData | GastosDataParaEscolha {
+  const { todosOsTipos = false, contas: origemDasContas = 'completa' } = opcoes;
+  const { espacoId } = useEspacoAtivo();
+  const paraEscolha = origemDasContas === 'para-escolha';
 
   // Task 17: leitura condicional. Sem `todosOsTipos`, o filtro continua
   // `tipo: 'saida'`, idêntico a antes desta task — é o que `GastosPage`/
@@ -141,7 +185,13 @@ export function useGastosData(opcoes: OpcoesGastosData = {}): GastosData {
   // entradas que ela mesma acabou de criar (a armadilha que o brief mediu).
   const transacoesQuery = useTransacoes({ tipo: todosOsTipos ? undefined : 'saida' });
   const categoriasQuery = useCategorias();
-  const contasQuery = useContas();
+  // OS DOIS HOOKS SAO SEMPRE CHAMADOS, e so um deles vai a rede. Chamar
+  // condicionalmente quebraria a ordem dos hooks do React; `enabled: false`
+  // deixa a query parada, sem requisicao e sem dado. `useContasParaEscolha(null)`
+  // ja nao dispara (`enabled: espacoId !== null`), e e por isso que o espaco vai
+  // condicionado, sem `enabled` extra.
+  const contasQuery = useContas({ enabled: !paraEscolha });
+  const contasEscolhaQuery = useContasParaEscolha(paraEscolha ? espacoId : null);
   const orcamentosQuery = useOrcamentos();
 
   const criar = useCriarTransacao();
@@ -153,7 +203,11 @@ export function useGastosData(opcoes: OpcoesGastosData = {}): GastosData {
   const removerOrc = useRemoverOrcamento();
 
   const transacoes = transacoesQuery.data ?? [];
-  const contas = contasQuery.data ?? [];
+  const contas: Conta[] | ContaParaEscolha[] = paraEscolha
+    ? (contasEscolhaQuery.data ?? [])
+    : (contasQuery.data ?? []);
+  const contasPendente = paraEscolha ? contasEscolhaQuery.isLoading : contasQuery.isLoading;
+  const contasComErro = paraEscolha ? contasEscolhaQuery.isError : contasQuery.isError;
   const orcamentos = orcamentosQuery.data ?? [];
 
   // Gastos lida apenas com despesas; expõe só as categorias de despesa para o
@@ -173,13 +227,13 @@ export function useGastosData(opcoes: OpcoesGastosData = {}): GastosData {
   const loading =
     transacoesQuery.isLoading ||
     categoriasQuery.isLoading ||
-    contasQuery.isLoading ||
+    contasPendente ||
     orcamentosQuery.isLoading;
 
   const erro =
     transacoesQuery.isError ||
     categoriasQuery.isError ||
-    contasQuery.isError ||
+    contasComErro ||
     orcamentosQuery.isError;
 
   const adicionarGasto = useCallback(

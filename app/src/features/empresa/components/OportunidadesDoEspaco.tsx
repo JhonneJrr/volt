@@ -85,6 +85,13 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
   const [erroForm, setErroForm] = useState<string | null>(null);
   const [paraExcluir, setParaExcluir] = useState<Oportunidade | null>(null);
 
+  //  ANEXO 2 da Task 11: o embed `cliente:clientes(nome)` saiu do servico de
+  //  oportunidades porque `VendasPage` tambem o le (modulo Vendas). AQUI a
+  //  tela e DONA do cadastro e ja carrega a carteira inteira -- o nome sai
+  //  dela, sem consulta nova.
+  const nomeDoCliente = (id: string): string =>
+    (clientes.data ?? []).find((c) => c.id === id)?.nome ?? '—';
+
   const lista = oportunidades.data ?? [];
   const grupos = agruparPorEstagio(lista);
   const funil = totalDoFunil(lista);
@@ -236,7 +243,7 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
                         o.titulo
                       )}
                     </th>
-                    <td className="px-3 py-3 text-left text-text-secondary">{o.cliente?.nome ?? '—'}</td>
+                    <td className="px-3 py-3 text-left text-text-secondary">{nomeDoCliente(o.cliente_id)}</td>
                     <td className="num font-dado px-3 py-3 text-right text-text-secondary">
                       {formatBRL(o.valor_estimado)}
                     </td>

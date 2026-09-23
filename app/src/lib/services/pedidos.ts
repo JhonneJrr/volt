@@ -83,7 +83,14 @@ export interface Pedido {
   aprovado_em: DataHoraISO | null;
   cancelado_em: DataHoraISO | null;
   criado_em: DataHoraISO;
-  cliente: { nome: string } | null;
+  /*
+   *  ANEXO 2 da Task 11 (fase Hierarquia, 22/09): o embed `cliente:clientes(nome)`
+   * SAIU daqui. Embed e leitura SEPARADA sob a RLS de quem chama, e desde a 0071
+   * `clientes_select` exige `ver_comercial` -- para um cargo deste modulo sem
+   * aquele verbo o embed voltaria `null` e o nome sumiria da lista, em silencio.
+   * A tela resolve o nome pela view `clientes_para_escolha`
+   * (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
+   */
   itens: ItemDePedido[];
   parcelas: ParcelaDePedido[];
   /**
@@ -153,7 +160,7 @@ export interface EntradaDeItem {
 // contra), e so quebrou quando uma variavel local ganhou o tipo `Pedido[]`.
 // Molde de `services/oportunidades.ts:58-59` -- tambem literal unico.
 const COLUNAS =
-  'id, espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, numero, status, desconto_pct, observacoes, condicao_dias, criado_por, aprovado_por, aprovado_em, cancelado_em, criado_em, cliente:clientes(nome), itens:pedido_itens(*), parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor), fatura_substituta:faturas(numero)), projeto:pedido_projetos(projeto:projetos(id, nome)), contrato:contratos(id, numero, status)';
+  'id, espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, numero, status, desconto_pct, observacoes, condicao_dias, criado_por, aprovado_por, aprovado_em, cancelado_em, criado_em, itens:pedido_itens(*), parcelas:pedido_parcelas(*, transacao:transacoes(id, efetivada, data, valor), fatura_substituta:faturas(numero)), projeto:pedido_projetos(projeto:projetos(id, nome)), contrato:contratos(id, numero, status)';
 
 /** Mais recente primeiro. */
 export async function listarPedidos(espacoId: UUID): Promise<Pedido[]> {

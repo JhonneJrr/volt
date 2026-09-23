@@ -7,7 +7,8 @@ import { AddContratoDialog } from './components/AddContratoDialog';
 import { FichaDoContrato } from './components/FichaDoContrato';
 import {
   ehTabelaAusente,
-  useClientes,
+  useClientesParaEscolha,
+  useNomesDeClientes,
   useContratos,
   useCriarContrato,
   useMembros,
@@ -63,7 +64,13 @@ import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
 export function ContratosPage() {
   const { espacoId } = useEspacoAtivo();
   const { vinculo } = useMeuVinculo();
-  const clientes = useClientes(espacoId);
+  //  Fase Hierarquia (22/09): Contratos so APONTA o cliente (e le a marca
+  //  `tem_documento`); a carteira inteira esta atras de `ver_comercial`.
+  const clientes = useClientesParaEscolha(espacoId);
+  //  ANEXO 2 da Task 11: o nome do cliente na lista vinha por embed
+  //  (`cliente:clientes(nome)`) e voltaria `null` para um cargo com
+  //  `ver_contratos` e sem `ver_comercial`. Sai da lista de escolha acima.
+  const nomesDeClientes = useNomesDeClientes(espacoId);
   const setores = useSetores(espacoId);
   const membros = useMembros(espacoId);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -197,6 +204,7 @@ export function ContratosPage() {
                 <LinhaDeContrato
                   key={c.id}
                   contrato={c}
+                  clienteNome={nomesDeClientes.get(c.cliente_id) ?? '—'}
                   hoje={hoje}
                   selecionada={selecionado?.id === c.id}
                   onClick={() => setSelecionadoId(c.id)}
@@ -304,11 +312,14 @@ function SeletorDeSituacao({
  */
 function LinhaDeContrato({
   contrato,
+  clienteNome,
   hoje,
   selecionada,
   onClick,
 }: {
   contrato: Contrato;
+  /** ANEXO 2 da Task 11: resolvido pela view `clientes_para_escolha`, nao mais por embed. */
+  clienteNome: string;
   hoje: Date;
   selecionada: boolean;
   onClick: () => void;
@@ -336,7 +347,7 @@ function LinhaDeContrato({
         )}
       </th>
       <td className="px-3 py-3 text-left text-text-secondary">
-        {contrato.titulo} <span className="text-text-muted">· {contrato.cliente?.nome ?? '—'}</span>
+        {contrato.titulo} <span className="text-text-muted">· {clienteNome}</span>
       </td>
       <td className="px-3 py-3 text-left">
         <SeloDeSituacao contrato={contrato} hoje={hoje} />

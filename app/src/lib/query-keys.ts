@@ -21,6 +21,12 @@ export const queryKeys = {
     all: ['contas'] as const,
     porEspaco: (espacoId: string | null) => [...queryKeys.contas.all, espacoId] as const,
     lista: (espacoId: string | null) => [...queryKeys.contas.porEspaco(espacoId), 'lista'] as const,
+    /** A lista de ESCOLHA (view `contas_para_escolha`, 0071). Debaixo de
+     *  `contas` para o `invalidateQueries({ queryKey: ['contas'] })` do
+     *  `useRealtimeSync` continuar alcancando o seletor, e na MESMA forma da
+     *  chave de clientes (`['clientes', 'para-escolha', espacoId]`). */
+    paraEscolha: (espacoId: string | null) =>
+      [...queryKeys.contas.all, 'para-escolha', espacoId] as const,
   },
   categorias: {
     all: ['categorias'] as const,

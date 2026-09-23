@@ -44,7 +44,7 @@ import {
   useRegistrarAditivo,
   useRegistrarAssinatura,
 } from '../../../lib/hooks/useContratos';
-import { useContas } from '../../../lib/hooks/useContas';
+import { useContasParaEscolha } from '../../../lib/hooks/useEscolhas';
 import {
   ehTabelaAusente,
   useCancelarFatura,
@@ -76,7 +76,7 @@ import { traduzirErroDeFatura, type FaturaDoContrato, type ItemAvulsoDeFatura } 
 import { RodapeTributosDaPrevia } from './RodapeTributosDaPrevia';
 import { QuadroDeTributos } from './QuadroDeTributos';
 import { useTributosDaFatura } from '../../../lib/hooks/useFiscal';
-import type { Cliente } from '../../../lib/services/clientes';
+import type { ClienteParaEscolha } from '../../../types';
 import type { Setor } from '../../../lib/services/hierarquia';
 import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
 import type { Permissao } from '../../../lib/permissoes';
@@ -149,7 +149,7 @@ export function FichaDoContrato({
   espacoId: UUID | null;
   situacao: FiltroDeContrato;
   vinculo: MeuVinculo | null;
-  clientes: readonly Cliente[];
+  clientes: readonly ClienteParaEscolha[];
   setores: readonly Setor[];
   membros: readonly MembroDoEspaco[];
 }) {
@@ -260,7 +260,7 @@ function SecaoIdentificacao({
   podeGerir: boolean;
   hoje: Date;
   vinculo: MeuVinculo | null;
-  clientes: readonly Cliente[];
+  clientes: readonly ClienteParaEscolha[];
   setores: readonly Setor[];
 }) {
   const formId = useId();
@@ -382,7 +382,7 @@ function SecaoIdentificacao({
             ) : (
               <>
                 <p className="flex h-11 items-center rounded-control border border-border-glass bg-surface-sunken px-4 text-sm text-text-secondary">
-                  {contrato.cliente?.nome ?? '—'}
+                  {clientes.find((c) => c.id === contrato.cliente_id)?.nome ?? '—'}
                 </p>
                 {editavel && clienteTravado ? (
                   <span className="text-xs text-text-muted">contrato gerado de um pedido não troca de cliente</span>
@@ -2179,7 +2179,10 @@ function DialogoEmitirFaturaDoContrato({
   cobrancas: readonly Cobranca[];
 }) {
   const formId = useId();
-  const contasQuery = useContas();
+  //  Fase Hierarquia (22/09): emitir fatura APONTA a conta de destino -- a
+  //  tabela `contas` esta atras de `ver_contas`, e a view e liberada tambem
+  //  por `ver_contratos`/`faturar`.
+  const contasQuery = useContasParaEscolha(espacoId);
   const contas = contasQuery.data ?? [];
   const previa = usePreviaDeFatura();
   const emitir = useEmitirFatura(espacoId);

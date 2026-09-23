@@ -10,8 +10,9 @@ import {
   useAprovarPedido,
   useAtualizarPedido,
   useCancelarPedido,
-  useClientes,
-  useContas,
+  useClientesParaEscolha,
+  useNomesDeClientes,
+  useContasParaEscolha,
   useCriarContratoDoPedido,
   useCriarPedido,
   useDuplicarPedido,
@@ -103,8 +104,16 @@ export function PedidosDoEspaco({
   limparNovo?: () => void;
 }) {
   const pedidos = usePedidos(espacoId);
-  const clientes = useClientes(espacoId);
-  const contas = useContas();
+  //  Fase Hierarquia (22/09): Vendas so APONTA cliente e conta -- os dois
+  //  cadastros inteiros estao atras de `ver_comercial`/`ver_contas`, e as duas
+  //  views sao liberadas tambem por `ver_vendas`.
+  const clientes = useClientesParaEscolha(espacoId);
+  //  ANEXO 2 da Task 11: o nome do cliente NAO vem mais por embed do
+  //  PostgREST (`cliente:clientes(nome)`) -- ele sairia `null` para um cargo
+  //  com `ver_vendas` e sem `ver_comercial`. Vem da MESMA lista de escolha
+  //  acima, sem requisicao nova (mesma chave de cache).
+  const nomesDeClientes = useNomesDeClientes(espacoId);
+  const contas = useContasParaEscolha(espacoId);
   const setores = useSetores(espacoId);
   const membros = useMembros(espacoId);
   const { vinculo, isPending: vinculoPending } = useMeuVinculo();
@@ -373,7 +382,7 @@ export function PedidosDoEspaco({
                       `#${p.numero}`
                     )}
                   </th>
-                  <td className="px-3 py-3 text-left text-text-secondary">{p.cliente?.nome ?? '—'}</td>
+                  <td className="px-3 py-3 text-left text-text-secondary">{nomesDeClientes.get(p.cliente_id) ?? '—'}</td>
                   <td className="num px-3 py-3 text-right text-text-secondary">{p.itens.length}</td>
                   <td className="num font-dado px-3 py-3 text-right font-semibold text-text-primary">
                     {formatBRL(total / 100)}
@@ -465,7 +474,9 @@ export function PedidosDoEspaco({
         </table>
       )}
 
-      {selecionado ? <FichaDoPedido pedido={selecionado} /> : null}
+      {selecionado ? (
+        <FichaDoPedido pedido={selecionado} clienteNome={nomesDeClientes.get(selecionado.cliente_id) ?? '—'} />
+      ) : null}
 
       <AddPedidoDialog
         open={aberto}
@@ -563,7 +574,7 @@ function StatusPedido({ status }: { status: Pedido['status'] }) {
  * A ficha do pedido selecionado: itens, totais e uma linha por parcela com os
  * SEIS estados de recebível, avaliados nesta ordem (spec §7.3, §10.6).
  */
-function FichaDoPedido({ pedido }: { pedido: Pedido }) {
+function FichaDoPedido({ pedido, clienteNome }: { pedido: Pedido; clienteNome: string }) {
   const subtotal = subtotalCent(pedido.itens);
   const total = totalCent(subtotal, pedido.desconto_pct);
 
@@ -571,7 +582,7 @@ function FichaDoPedido({ pedido }: { pedido: Pedido }) {
     <div className="border-t border-border-glass p-5 sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-base font-semibold text-text-primary">
-          {pedido.numero === null ? 'Rascunho' : `Pedido #${pedido.numero}`} · {pedido.cliente?.nome ?? '—'}
+          {pedido.numero === null ? 'Rascunho' : `Pedido #${pedido.numero}`} · {clienteNome}
         </h3>
         <span className="num font-dado text-sm text-text-secondary">Total líquido: {formatBRL(total / 100)}</span>
       </div>

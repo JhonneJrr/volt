@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Button, CLASSE_SELECT_VIDRO, Input } from '../../../../components/ui';
 import { Dialog } from '../../../gastos/components/Dialog';
 import {
-  useAbrirChamado, useClientes, useConfiguracaoDoSuporte, useContatosDoCliente, useContratos,
+  useAbrirChamado, useClientesParaEscolha, useConfiguracaoDoSuporte, useContatosDoCliente, useContratos,
   usePreviaDeVencimentos, useSetores,
 } from '../../../../lib/hooks';
 import { traduzirErroDeSuporte } from '../../../../lib/services/suporte';
@@ -36,7 +36,10 @@ export function DialogoAbrirChamado({
 }) {
   const formId = useId();
   const { espacoId } = useEspacoAtivo();
-  const clientes = useClientes(espacoId);
+  //  Fase Hierarquia (22/09): quem abre chamado APONTA o cliente -- a carteira
+  //  inteira (`clientes`) esta atras de `ver_comercial`, e a view
+  //  `clientes_para_escolha` e liberada tambem por `ver_suporte`/`atender_chamados`.
+  const clientes = useClientesParaEscolha(espacoId);
   const setores = useSetores(espacoId);
   const contratos = useContratos(espacoId, 'andamento');
   const config = useConfiguracaoDoSuporte(espacoId);

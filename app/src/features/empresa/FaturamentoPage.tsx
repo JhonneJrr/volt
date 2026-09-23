@@ -4,8 +4,7 @@ import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
 import { DialogoEmitirFatura } from './components/DialogoEmitirFatura';
 import { QuadroDeTributos } from './components/QuadroDeTributos';
 import { useTributosDaFatura } from '../../lib/hooks/useFiscal';
-import { useClientes } from '../../lib/hooks/useComercial';
-import { useContas } from '../../lib/hooks/useContas';
+import { useClientesParaEscolha, useContasParaEscolha, useNomesDeClientes } from '../../lib/hooks/useEscolhas';
 import { useMeuVinculo } from '../../lib/hooks/useMeuVinculo';
 import { ehTabelaAusente, useCobrancasFaturaveis, useCreditosDaFatura, useFaturasDoPeriodo, useItensDaFatura } from '../../lib/hooks/useFaturamento';
 import { useHorasAFaturar } from '../../lib/hooks/useSuporte';
@@ -19,10 +18,9 @@ import {
   type TituloDaFatura,
 } from '../../lib/faturamento';
 import type { CobrancaFaturavel, Fatura, TituloDoPeriodo } from '../../lib/services/faturamento';
-import type { Cliente } from '../../lib/services/clientes';
 import type { MeuVinculo } from '../../lib/hooks/useMeuVinculo';
 import { formatBRL } from '../../lib/format';
-import type { DataISO, UUID } from '../../types';
+import type { ClienteParaEscolha, DataISO, UUID } from '../../types';
 
 /**
  * Faturamento (`10.2` do mapa) -- a 13ª aba do Volt Empresa, ao FIM do grupo
@@ -63,10 +61,13 @@ import type { DataISO, UUID } from '../../types';
 export function FaturamentoPage() {
   const { espacoId } = useEspacoAtivo();
   const { vinculo } = useMeuVinculo();
-  const contas = useContas();
+  //  Fase Hierarquia (22/09): Faturamento so APONTA conta e cliente; os dois
+  //  cadastros inteiros estao atras de `ver_contas`/`ver_comercial`, e as duas
+  //  views sao liberadas tambem por `ver_faturamento`/`faturar`.
+  const contas = useContasParaEscolha(espacoId);
   // A carteira, para o quadro de tributos saber de QUEM e a fatura -- mesma
   // chave que a aba Comercial usa, entao o React Query serve do cache.
-  const clientes = useClientes(espacoId);
+  const clientes = useClientesParaEscolha(espacoId);
 
   const hoje = new Date();
   const [de, setDe] = useState<string>(() => isoUtc(primeiroDiaDoMesUtc(hoje)));
@@ -88,7 +89,15 @@ export function FaturamentoPage() {
     });
   }
 
-  const grupos = useMemo(() => agruparPorCliente(cobrancas.data ?? []), [cobrancas.data]);
+  //  ANEXO 2 da Task 11: o nome do cliente vinha por embed aninhado
+  //  (`contrato:contratos(..., cliente:clientes(nome))`) e voltaria `null` para
+  //  um cargo com `ver_faturamento` e sem `ver_comercial`. Vem da lista de
+  //  escolha que esta pagina ja pede.
+  const nomesDeClientes = useNomesDeClientes(espacoId);
+  const grupos = useMemo(
+    () => agruparPorCliente(cobrancas.data ?? [], nomesDeClientes),
+    [cobrancas.data, nomesDeClientes],
+  );
 
   // D11 do plano: o cliente com SÓ horas pendentes (sem cobrança de plano)
   // também abre o diálogo de emissão -- senão o excedente/atendimento dele
@@ -309,13 +318,21 @@ interface GrupoDeCliente {
   cobrancas: CobrancaFaturavel[];
 }
 
-function agruparPorCliente(lista: readonly CobrancaFaturavel[]): GrupoDeCliente[] {
+function agruparPorCliente(
+  lista: readonly CobrancaFaturavel[],
+  nomesDeClientes: ReadonlyMap<string, string>,
+): GrupoDeCliente[] {
   const clientes = new Map<UUID, GrupoDeCliente>();
   for (const c of lista) {
     const clienteId = c.contrato.cliente_id;
     let grupoCliente = clientes.get(clienteId);
     if (!grupoCliente) {
-      grupoCliente = { clienteId, clienteNome: c.contrato.cliente?.nome ?? '—', contratos: [], cobrancas: [] };
+      grupoCliente = {
+        clienteId,
+        clienteNome: nomesDeClientes.get(clienteId) ?? '—',
+        contratos: [],
+        cobrancas: [],
+      };
       clientes.set(clienteId, grupoCliente);
     }
     grupoCliente.cobrancas.push(c);
@@ -488,7 +505,7 @@ function LinhaFaturaDoPeriodo({
   fatura: Fatura;
   titulosDoPeriodo: TituloDoPeriodo[];
   /** A carteira já carregada (React Query dedup pela chave) -- é dela que sai `tem_documento` do tomador desta fatura. */
-  clientes: readonly Cliente[];
+  clientes: readonly ClienteParaEscolha[];
 }) {
   const itens = useItensDaFatura(fatura.id);
   const creditos = useCreditosDaFatura(fatura.id);

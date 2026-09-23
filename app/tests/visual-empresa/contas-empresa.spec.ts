@@ -32,6 +32,7 @@
 import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const EMPRESA_ID = 'empresa-contas';
 const USUARIO_MOCK = 'usuario-contas';
@@ -57,6 +58,12 @@ test.beforeEach(async ({ page }) => {
   );
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Contas', pessoal: false }]);
+  //  Fase Hierarquia (Task 9): `/empresa/contas` passou a exigir `ver_contas`
+  //  pela rota, e a nav so desenha o item com o verbo. Sem este mock,
+  //  `espaco_membros`/`cargos` caem no catch-all acima (`[]`), o vinculo
+  //  resolve fail-closed e a aba inteira some -- nada a ver com o que estes
+  //  testes afirmam. Dono ve tudo (`podeVerModulo` curto-circuita em `dono`).
+  await mockarVinculoDoDono(page, USUARIO_MOCK);
   await injetarSessaoFake(page, USUARIO_MOCK);
 });
 
@@ -180,8 +187,14 @@ test('criar conta manda o espaco_id certo no corpo', async ({ page }) => {
 
 test('quem NAO e dono nao ve o botao de remover conta', async ({ page }) => {
   await interceptarRest(page, 'contas', [CONTA_ITAU]);
+  //  Fase Hierarquia (Task 9): este membro precisa de um CARGO com `ver_contas`
+  //  para a rota deixar a tela montar. Continua NAO sendo dono -- que e
+  //  exatamente o que este teste afirma.
+  await interceptarRest(page, 'cargos', [
+    { id: 'cargo-ve-contas', espaco_id: EMPRESA_ID, nome: 'Financeiro', nivel: 1, escopo: 'tudo', permissoes: ['ver_contas'] },
+  ]);
   await interceptarRest(page, 'espaco_membros', [
-    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: null, setor_id: null, ativo: true },
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: 'cargo-ve-contas', setor_id: null, ativo: true },
   ]);
   await page.goto('/empresa/contas');
   // Ancora positiva: a ficha da conta esta na tela, com a acao de editar.

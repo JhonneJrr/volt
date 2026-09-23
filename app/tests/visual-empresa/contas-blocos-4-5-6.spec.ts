@@ -175,9 +175,12 @@ test('12.4: FECHAR a conciliacao pede confirmacao que diz que NAO TEM DESFAZER',
 
 for (const caso of [
   { nome: 'o dono importa (ancora)', v: { papel: 'dono', permissoes: [], escopo: 'tudo', setorId: null }, ve: true },
-  { nome: 'conciliar_banco com escopo tudo importa', v: { papel: 'financeiro', permissoes: ['conciliar_banco'], escopo: 'tudo', setorId: null }, ve: true },
-  { nome: 'conciliar_banco com escopo SETOR nao importa', v: { papel: 'financeiro', permissoes: ['conciliar_banco'], escopo: 'setor', setorId: 's1' }, ve: false },
-  { nome: 'baixar_titulo sem conciliar_banco nao importa', v: { papel: 'financeiro', permissoes: ['baixar_titulo'], escopo: 'tudo', setorId: null }, ve: false },
+  //  Fase Hierarquia (Task 9): `ver_contas` entra em todo cargo mockado daqui
+  // SO para `/empresa/contas` montar -- o verbo que cada caso afirma ausente
+  // (`conciliar_banco`) continua ausente onde tem de estar.
+  { nome: 'conciliar_banco com escopo tudo importa', v: { papel: 'financeiro', permissoes: ['ver_contas', 'conciliar_banco'], escopo: 'tudo', setorId: null }, ve: true },
+  { nome: 'conciliar_banco com escopo SETOR nao importa', v: { papel: 'financeiro', permissoes: ['ver_contas', 'conciliar_banco'], escopo: 'setor', setorId: 's1' }, ve: false },
+  { nome: 'baixar_titulo sem conciliar_banco nao importa', v: { papel: 'financeiro', permissoes: ['ver_contas', 'baixar_titulo'], escopo: 'tudo', setorId: null }, ve: false },
 ]) {
   test(`12.4: ${caso.nome}`, async ({ page }) => {
     await montar(page);
@@ -301,7 +304,10 @@ test('12.5: "Pagar fatura" abre o dialogo PROPRIO e chama pagar_fatura_de_cartao
 
 test('12.5: sem o verbo lancar, o cartao mostra a fatura mas NAO oferece pagar nem gerar', async ({ page }) => {
   await montar(page, { contas: [CAIXA, ITAU, CARTAO], faturas: [FATURA] });
-  await mockarVinculo(page, { papel: 'financeiro', permissoes: ['baixar_titulo', 'conciliar_banco'], escopo: 'tudo', setorId: null });
+  //  Fase Hierarquia (Task 9): `/empresa/contas` exige `ver_contas` pela rota.
+  //  O verbo entra no cargo mockado SO para a tela montar -- o verbo que este
+  //  teste afirma ausente continua ausente.
+  await mockarVinculo(page, { papel: 'financeiro', permissoes: ['ver_contas', 'baixar_titulo', 'conciliar_banco'], escopo: 'tudo', setorId: null });
   await page.goto('/empresa/contas?pagarFatura=f1');
   const bloco = page.locator('[data-bloco="cartao"]');
   await expect(bloco.locator('[data-valor]')).toHaveText('R$ 1.234,56'); // ancora

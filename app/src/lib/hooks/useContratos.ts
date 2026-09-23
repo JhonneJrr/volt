@@ -196,9 +196,8 @@ function crudDeContratos(espacoId: UUID | null, situacao: FiltroDeContrato) {
         aviso_encerramento_por: null,
         criado_por: null,
         criado_em: new Date().toISOString() as DataHoraISO,
-        // O nome de cliente/setor so o servidor resolve (join) -- mesmo
-        // molde de `useVendas.ts:101-104`.
-        cliente: null,
+        // O nome do SETOR so o servidor resolve (join). O do CLIENTE nao vem
+        // mais por embed (ANEXO 2 da Task 11) -- a tela o resolve pela view.
         setor: null,
         // Contrato novo, avulso: nenhuma cobranca gerada ainda -- o count
         // embutido (fase 2) e um array vazio, nunca `undefined`.

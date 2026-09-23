@@ -7,11 +7,17 @@ import { hojeLocalISO, mascaraCentavos, parseValorBRL } from '../../../lib/forma
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { paths } from '../../../routes/paths';
 import type { NovoGastoInput } from '../../gastos/useGastosData';
-import type { Categoria, Conta, TipoTransacao } from '../../../types';
+import type { Categoria, ContaParaEscolha, TipoTransacao } from '../../../types';
 
 export interface LinhaRapidaProps {
   categorias: Categoria[];
-  contas: Conta[];
+  /**
+   * A lista vem da VIEW `contas_para_escolha` (fase Hierarquia, 22/09): id,
+   * nome, tipo e arquivada. O TIPO acompanha a FONTE -- medido, esta linha lê
+   * exatamente esses quatro campos, e tipá-la por `Conta` obrigaria a um cast
+   * que esconderia o recorte que a fase existe para expor.
+   */
+  contas: ContaParaEscolha[];
   aoCriar: (input: NovoGastoInput) => void;
 }
 
@@ -62,7 +68,7 @@ function gravarUltimaConta(espacoId: string | null, contaId: string): void {
  * preserva essa escolha entre lançamentos da mesma sessão (lote) — só o
  * DEFAULT automático é que nunca pousa nele.
  */
-function contaPadrao(contasAtivas: Conta[], ultimaUsada: string | null): string {
+function contaPadrao(contasAtivas: ContaParaEscolha[], ultimaUsada: string | null): string {
   const daUltima = ultimaUsada ? contasAtivas.find((c) => c.id === ultimaUsada) : undefined;
   if (daUltima && daUltima.tipo !== 'cartao') return daUltima.id;
   const naoCartao = contasAtivas.find((c) => c.tipo !== 'cartao');
@@ -76,7 +82,10 @@ function contaPadrao(contasAtivas: Conta[], ultimaUsada: string | null): string 
  * Distingue arquivada (ainda em `contas`, só `arquivada: true`) de removida
  * de vez (sumiu de `contas` também) — o nome só existe no primeiro caso.
  */
-function mensagemContaSumiu(anterior: Conta | undefined, nova: Conta): string {
+function mensagemContaSumiu(
+  anterior: ContaParaEscolha | undefined,
+  nova: ContaParaEscolha,
+): string {
   const nomeAnterior = anterior?.nome ?? 'anterior';
   const motivo = anterior?.arquivada ? 'foi arquivada' : 'não está mais disponível';
   return `A conta ${nomeAnterior} ${motivo}; escolhi ${nova.nome}.`;

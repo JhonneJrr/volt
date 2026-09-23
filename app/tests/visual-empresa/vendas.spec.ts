@@ -309,3 +309,70 @@ test('Vendas: o pedido aprovado mostra número/total/parcelas, o rascunho fica s
   await page.goto('/__preview/empresa-vendas');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+/**
+ * ANEXO 2 da Task 11 (fase Hierarquia) -- o nome do cliente SOBREVIVE a quem
+ * nao tem `ver_comercial`.
+ *
+ * O defeito que este teste impede: ate a 0071, o nome vinha por EMBED do
+ * PostgREST (`cliente:clientes(nome)` em `services/pedidos.ts`). Embed e uma
+ * leitura SEPARADA sob a RLS de quem chama, e `clientes_select` passou a exigir
+ * `ver_comercial` -- para o vendedor (que tem `ver_vendas` e NAO tem
+ * `ver_comercial`) o embed voltaria `null` e a coluna Cliente viraria "—" em
+ * silencio, sem erro nenhum na tela nem no console.
+ *
+ * Por isso as linhas de `pedidos` abaixo vem SEM a chave `cliente`: e
+ * exatamente o que o servico devolve agora. O nome sai da view
+ * `clientes_para_escolha`, liberada por `ver_vendas`.
+ */
+test('Vendas: a lista mostra o nome do cliente para um cargo SEM ver_comercial (ANEXO 2 da Task 11)', async ({
+  page,
+}) => {
+  await mockarRede(page);
+
+  // O vendedor: cargo com `ver_vendas`, SEM `ver_comercial`.
+  await page.route('**/rest/v1/espaco_membros*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { usuario_id: 'usuario-mock', papel: 'membro', cargo_id: 'cargo-vendedor', setor_id: null, ativo: true },
+      ]),
+    }),
+  );
+  await page.route('**/rest/v1/cargos*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: 'cargo-vendedor', espaco_id: 'usuario-mock', nome: 'Vendedor', nivel: 1, escopo: 'tudo', permissoes: ['ver_vendas'] },
+      ]),
+    }),
+  );
+
+  // As linhas SEM `cliente` -- o servico nao pede mais o embed.
+  const urlsDePedidos: string[] = [];
+  await page.route('**/rest/v1/pedidos*', (route) => {
+    urlsDePedidos.push(route.request().url());
+    const semEmbed = [PEDIDO_APROVADO, PEDIDO_RASCUNHO, PEDIDO_CANCELADO].map((p) => {
+      const { cliente: _ignorado, ...resto } = p as typeof p & { cliente?: unknown };
+      return resto;
+    });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(semEmbed) });
+  });
+
+  await page.goto('/__preview/empresa-vendas');
+
+  // ANCORA POSITIVA: a lista montou (o pedido aprovado, com numero).
+  const lista = page.getByTestId('pedido-1001');
+  await expect(lista).toBeVisible();
+  // E o nome do cliente esta la, resolvido pela view.
+  await expect(lista).toContainText('Padaria Central');
+
+  // E a prova de que ele NAO veio por embed: a consulta de pedidos nem pede a
+  // relacao `clientes`.
+  expect(urlsDePedidos.length).toBeGreaterThan(0);
+  for (const url of urlsDePedidos) {
+    expect(decodeURIComponent(url)).not.toContain('clientes(nome)');
+  }
+});

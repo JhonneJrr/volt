@@ -230,15 +230,21 @@ export interface CobrancaFaturavel {
     cliente_id: UUID;
     /** O valor EM VIGOR do contrato (derivado dos aditivos ativos, §7.1) -- compara com `valor` (o snapshot do plano) para o aviso de divergência do diálogo de emissão. */
     valor_periodo: number;
-    /** Embed PARA-UM aninhado (`contratos.cliente_id` → `clientes.id`) -- objeto. */
-    cliente: { nome: string } | null;
+    /*
+     *  ANEXO 2 da Task 11 (fase Hierarquia, 22/09): o embed `cliente:clientes(nome)`
+     * SAIU daqui. Embed e leitura SEPARADA sob a RLS de quem chama, e desde a 0071
+     * `clientes_select` exige `ver_comercial` -- para um cargo deste modulo sem
+     * aquele verbo o embed voltaria `null` e o nome sumiria da lista, em silencio.
+     * A tela resolve o nome pela view `clientes_para_escolha`
+     * (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
+     */
     /** Embed PARA-UM aninhado (`contratos.setor_id` → `setores.id`) -- objeto. Nulo no contrato sem setor (o caso do dono, 0029:338-339). */
     setor: { nome: string } | null;
   };
 }
 
 const COLUNAS_COBRANCA_FATURAVEL =
-  'id, numero, competencia, vencimento, valor, contrato_id, contrato:contratos(numero, titulo, setor_id, cliente_id, valor_periodo, cliente:clientes(nome), setor:setores(nome))';
+  'id, numero, competencia, vencimento, valor, contrato_id, contrato:contratos(numero, titulo, setor_id, cliente_id, valor_periodo, setor:setores(nome))';
 
 /**
  * A consulta de `10.2` (§6.3), exata: `contrato_cobrancas` do espaço, não
