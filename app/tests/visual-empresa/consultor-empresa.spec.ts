@@ -39,6 +39,15 @@ test('enviar uma mensagem no Consultor de empresa manda o espaco_id do ESPAÇO A
   // trabalho (0026) — para `AppShellEmpresa` corrigir `espacoId` para ele
   // (ver o efeito em `AppShellEmpresa.tsx`, medido por `espaco-ativo-admin.spec.ts`).
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Consultor Corpo', pessoal: false }]);
+  // Fase Hierarquia (22/09): `/empresa/consultor` passou a exigir o vínculo
+  // (`RotaPorModulo modulo="consultor"`, `router.tsx`) — sem este mock o
+  // catch-all `[]` de `page.route('**/rest/v1/**', ...)` resolve `vinculo =
+  // null` (fail-closed) e a guarda redireciona ao Painel antes da tela
+  // montar. Mesmo padrão de `nav-por-permissao.spec.ts` (Task 8): vínculo de
+  // DONO, que passa por cima de todo módulo.
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: UID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
 
   let corpo: Record<string, unknown> | null = null;
   await page.route('**/functions/v1/consultor-ia', async (rota) => {

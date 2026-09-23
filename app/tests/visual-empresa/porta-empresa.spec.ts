@@ -116,6 +116,15 @@ test('/empresa/consultor mostra a tela real do Consultor, não o estado em const
   await injetarSessaoFake(page, 'admin-empresa-consultor');
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: 'empresa-consultor-1', nome: 'Empresa Consultor', pessoal: false }]);
+  // Fase Hierarquia (22/09): `/empresa/consultor` passou a exigir o vínculo
+  // (`RotaPorModulo modulo="consultor"`, `router.tsx`) — sem este mock o
+  // catch-all `[]` de `page.route('**/rest/v1/**', ...)` do `beforeEach`
+  // resolve `vinculo = null` (fail-closed) e a guarda redireciona ao Painel
+  // antes da tela montar. Mesmo padrão de `nav-por-permissao.spec.ts`
+  // (Task 8): vínculo de DONO, que passa por cima de todo módulo.
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: 'admin-empresa-consultor', papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
 
   await page.goto('/empresa/consultor');
 
