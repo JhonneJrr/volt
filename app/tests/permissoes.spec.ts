@@ -242,6 +242,28 @@ const MOTOR_PENDENTE: Record<string, string> = {
   // exige o verbo (mais nível estrito e subconjunto de verbos) nas três
   // policies de escrita de `cargos`. Foi o teste logo abaixo ("a exceção
   // declarada continua sendo verdade") que exigiu a remoção.
+
+  // Fase Hierarquia (22/09): os OITO verbos de leitura por modulo entram pela
+  // 0070 (que e so o `alter type`, sozinho, por causa do 55P04). O ponto de
+  // aplicacao de todos e a 0071 -- as policies de SELECT, as duas views de
+  // escolha, as sete RPCs e o gatilho de coerencia. As entradas abaixo SAEM
+  // na Task 7, e o teste "a excecao declarada continua sendo verdade" e quem
+  // obriga a tirar.
+  ver_contas: 'motor na 0071: policies de contas/conciliacoes/fornecedores, as duas views e quatro RPCs',
+  ver_orcamento: 'motor na 0071: policies de orcamentos e metas',
+  //  `ver_dre_analises` NAO tem tabela propria: DRE e Analises somam
+  // `transacoes`, que continua recortada so por escopo. O ponto de aplicacao
+  // dele na 0071 e a CONCESSAO EM MASSA (BLOCO E) e a assercao G2 (BLOCO G) --
+  // codigo executavel que o nomeia. Ele NAO esta no gatilho de coerencia: o
+  // modulo `dre_analises` nao tem acoes. O motor de NAVEGACAO (aba, rota,
+  // blocos do Painel) vive no cliente, e `lib/permissoes.ts` e DECLARACAO, fora
+  // do corpus deste varredor.
+  ver_dre_analises: 'motor na 0071: concessao em massa (BLOCO E) e assercao G2; a navegacao fica no cliente',
+  ver_comercial: 'motor na 0071: policies de clientes e oportunidades',
+  ver_vendas: 'motor na 0071: policy de pedidos e a view clientes_para_escolha',
+  ver_contratos: 'motor na 0071: policies de contratos, aditivos, cobrancas e assinaturas',
+  ver_faturamento: 'motor na 0071: policies de faturas/fatura_itens e a RPC horas_a_faturar',
+  ver_suporte: 'motor na 0071: policy de chamados e as RPCs previa_de_vencimentos/consumo_de_horas',
 };
 
 const DECLARADOS: Record<string, string> = { ...INERTE_POR_DECISAO, ...MOTOR_PENDENTE };

@@ -77,6 +77,21 @@ export const PERMISSOES = [
   'gerir_suporte',
   'baixar_titulo',
   'conciliar_banco',
+  //  Fase Hierarquia (22/09) -- os OITO verbos de LEITURA POR MODULO, na ordem
+  // em que a 0070 os acrescenta ao enum. Eles entram no fim porque
+  // `permissoes.spec.ts:98-100` compara ordem E tamanho com a lista lida das
+  // migrations, e `alter type ... add value` sempre anexa.
+  //  O ponto de aplicacao dos oito e a 0071 (policies, views e RPCs) -- NAO
+  // este arquivo, que `permissoes.spec.ts:145-159` retira do corpus por ser
+  // DECLARACAO.
+  'ver_contas',
+  'ver_orcamento',
+  'ver_dre_analises',
+  'ver_comercial',
+  'ver_vendas',
+  'ver_contratos',
+  'ver_faturamento',
+  'ver_suporte',
 ] as const;
 
 export type Permissao = (typeof PERMISSOES)[number];
@@ -111,6 +126,14 @@ export const ROTULO_PERMISSAO: Record<Permissao, string> = {
   gerir_suporte: 'Configurar o suporte (expediente, SLA e hora avulsa)',
   baixar_titulo: 'Dar baixa em título a pagar ou a receber',
   conciliar_banco: 'Importar extrato e conciliar com o banco',
+  ver_contas: 'Ver contas, saldos e títulos',
+  ver_orcamento: 'Ver orçamento',
+  ver_dre_analises: 'Ver DRE e análises',
+  ver_comercial: 'Ver clientes e oportunidades',
+  ver_vendas: 'Ver pedidos',
+  ver_contratos: 'Ver contratos',
+  ver_faturamento: 'Ver faturas',
+  ver_suporte: 'Ver chamados',
 };
 
 /** "Vê" e "pode" são coisas separadas — o mockup insiste nisso, e a tela também. */
@@ -346,4 +369,158 @@ export function podeConciliarBanco(vinculo: VinculoParaEspelho): boolean {
 export function podeMoverEntreContas(vinculo: VinculoParaEspelho): boolean {
   if (vinculo === null) return false;
   return vinculo.papel === 'dono' || (vinculo.permissoes ?? []).includes('lancar');
+}
+
+/**
+ * O MAPA MODULO x VERBOS (spec 4.2) -- a FONTE UNICA de navegacao, rota,
+ * Painel e tela de cargo.
+ *
+ * A regua desta fase, por extenso: sem o verbo de leitura do modulo, o cargo
+ * NAO ve a aba, NAO abre a rota e NAO recebe a linha do banco. Dentro do
+ * modulo, o escopo do cargo (tudo / setor / proprios) recorta as linhas pelo
+ * molde de `transacoes_select` (0032:285-296). Os verbos de acao continuam
+ * governando os BOTOES. O dono do espaco tem tudo, sempre
+ * (`espacos_onde_posso` inclui `papel = 'dono'`, 0032:95-110).
+ *
+ * `ver: null` e o MODULO BASE: todo cargo o ve, porque lancar e o chao de
+ * qualquer cargo deste produto (`0030:80-87` faz o cargo novo nascer com
+ * `{lancar, anexar_nota, editar_proprio}` e escopo `proprios`).
+ *
+ * ⚠️ Esta lista e espelho de EXIBICAO. Quem barra de verdade e o RLS (as
+ * policies da 0071) -- nunca este arquivo.
+ */
+export type ModuloId =
+  | 'lancamentos'
+  | 'contas'
+  | 'orcamento'
+  | 'dre_analises'
+  | 'comercial'
+  | 'vendas'
+  | 'contratos'
+  | 'faturamento'
+  | 'suporte'
+  | 'fiscal'
+  | 'consultor'
+  | 'equipe';
+
+export interface Modulo {
+  id: ModuloId;
+  rotulo: string;
+  /** `null` = modulo base, visivel para todo membro. */
+  ver: Permissao | null;
+  acoes: readonly Permissao[];
+}
+
+export const MODULOS: readonly Modulo[] = [
+  { id: 'lancamentos', rotulo: 'Lançamentos', ver: null,
+    acoes: ['lancar', 'anexar_nota', 'editar_proprio', 'editar_alheio', 'apagar_lancamento'] },
+  { id: 'contas', rotulo: 'Contas', ver: 'ver_contas',
+    acoes: ['baixar_titulo', 'conciliar_banco'] },
+  { id: 'orcamento', rotulo: 'Orçamento', ver: 'ver_orcamento', acoes: [] },
+  { id: 'dre_analises', rotulo: 'DRE e Análises', ver: 'ver_dre_analises', acoes: [] },
+  { id: 'comercial', rotulo: 'Comercial', ver: 'ver_comercial', acoes: ['gerir_clientes'] },
+  { id: 'vendas', rotulo: 'Vendas', ver: 'ver_vendas', acoes: ['aprovar_desconto'] },
+  { id: 'contratos', rotulo: 'Contratos', ver: 'ver_contratos', acoes: ['gerir_contratos'] },
+  { id: 'faturamento', rotulo: 'Faturamento', ver: 'ver_faturamento',
+    acoes: ['faturar', 'creditar_fatura'] },
+  { id: 'suporte', rotulo: 'Suporte', ver: 'ver_suporte',
+    acoes: ['atender_chamados', 'gerir_suporte'] },
+  // Fiscal nao tem verbo de leitura proprio: `parametrizar_fiscal` E o ver e o
+  // agir ao mesmo tempo, e ja governa a policy de `parametros_fiscais`
+  // (0062:3538-3547) desde a fase Fiscal. Um `ver_fiscal` novo seria um segundo
+  // portao para a mesma porta.
+  { id: 'fiscal', rotulo: 'Fiscal', ver: 'parametrizar_fiscal', acoes: [] },
+  { id: 'consultor', rotulo: 'Consultor', ver: 'usar_consultor', acoes: [] },
+  { id: 'equipe', rotulo: 'Equipe', ver: 'gerir_pessoas',
+    acoes: ['gerir_cargos', 'gerir_categorias'] },
+];
+
+/**
+ * AS EXCECOES da regra de coerencia: acao que NAO implica o `ver` do modulo.
+ * As duas sao de Equipe, e por isso o modulo `equipe` nao entra na tabela do
+ * gatilho da 0071 (BLOCO F) -- a omissao la e a mesma lista daqui.
+ *
+ *  `gerir_categorias` (spec 4.2): categorias sao BASE. Quem cria categoria do
+ * setor nao precisa ver a aba Equipe.
+ *
+ *  `gerir_cargos` (decidido em 22/09, depois da auditoria de pre-voo): a
+ * concessao em massa da 0071 da os OITO `ver_<modulo>`, e `gerir_pessoas` NAO e
+ * um deles. Exigir `gerir_cargos => gerir_pessoas` deixaria todo cargo legado
+ * com `gerir_cargos` e sem `gerir_pessoas` IMPOSSIVEL de salvar (22023), e esta
+ * funcao o "consertaria" concedendo `gerir_pessoas` sozinha -- alargamento de
+ * alcada sem decisao do dono. A implicacao fica para o dono decidir (divida
+ * registrada no fecho da fase).
+ */
+export const ACOES_SEM_VER: readonly Permissao[] = ['gerir_categorias', 'gerir_cargos'];
+
+/** O recorte do vinculo que os espelhos de modulo leem (`useMeuVinculo`). */
+export type VinculoParaModulo = {
+  papel: PapelEspaco | null;
+  permissoes: readonly Permissao[] | null;
+} | null;
+
+/**
+ * "Este vinculo tem este verbo?" -- dono passa por cima de tudo (0029/0032).
+ * `vinculo === null` (carregando, erro, sem linha) e fail-closed: nunca
+ * oferecer o que pode ser recusado.
+ */
+export function temVerbo(vinculo: VinculoParaModulo, verbo: Permissao): boolean {
+  if (vinculo === null) return false;
+  if (vinculo.papel === 'dono') return true;
+  return (vinculo.permissoes ?? []).includes(verbo);
+}
+
+/**
+ * "Este vinculo ve este modulo?" -- o espelho de EXIBICAO da perna
+ * `espaco_id in (select espacos_onde_posso('<ver>'))` que a 0071 acrescenta a
+ * cada policy de SELECT.
+ *
+ * Modulo sem `ver` e visivel para qualquer um, INCLUSIVE com `vinculo === null`:
+ * Lancamentos e o chao do produto, e esconde-lo enquanto o vinculo carrega
+ * faria a barra piscar em toda navegacao.
+ */
+export function podeVerModulo(vinculo: VinculoParaModulo, moduloId: ModuloId): boolean {
+  const modulo = MODULOS.find((m) => m.id === moduloId);
+  if (modulo === undefined) return false;
+  if (modulo.ver === null) return true;
+  return temVerbo(vinculo, modulo.ver);
+}
+
+/**
+ * A REGRA DE COERENCIA (Vhsys), no cliente: acao marcada implica o `ver` do
+ * modulo dela. Devolve um conjunto NOVO -- nunca muta a entrada.
+ *
+ * O banco cobra a mesma regra por gatilho (`22023`, 0071 BLOCO F). Esta funcao
+ * existe para a tela marcar o `ver` sozinha, em vez de deixar o usuario levar um
+ * erro do servidor na cara ao salvar.
+ */
+export function fecharCoerencia(permissoes: Iterable<Permissao>): Set<Permissao> {
+  const saida = new Set(permissoes);
+  for (const modulo of MODULOS) {
+    if (modulo.ver === null) continue;
+    const temAcaoMarcada = modulo.acoes.some(
+      (a) => saida.has(a) && !ACOES_SEM_VER.includes(a),
+    );
+    if (temAcaoMarcada) saida.add(modulo.ver);
+  }
+  return saida;
+}
+
+/**
+ * O caminho de volta: desmarcar o `ver` de um modulo tira as ACOES dele junto
+ * -- senao o conjunto sairia incoerente e o gatilho recusaria o salvamento.
+ * As acoes de `ACOES_SEM_VER` NAO saem: elas nunca dependeram do `ver`.
+ */
+export function desmarcarModulo(
+  permissoes: Iterable<Permissao>,
+  moduloId: ModuloId,
+): Set<Permissao> {
+  const saida = new Set(permissoes);
+  const modulo = MODULOS.find((m) => m.id === moduloId);
+  if (modulo === undefined) return saida;
+  if (modulo.ver !== null) saida.delete(modulo.ver);
+  for (const acao of modulo.acoes) {
+    if (!ACOES_SEM_VER.includes(acao)) saida.delete(acao);
+  }
+  return saida;
 }
