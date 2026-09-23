@@ -1310,6 +1310,15 @@ begin
 end
 $fn$;
 
+--  SEM GRANT PARA NINGUEM, e a convencao e medida: `0069:171-174` faz o mesmo
+-- com `tg_transacoes_trava_com_baixa()`. Gatilho nao precisa de `execute` -- o
+-- privilegio e conferido no `create trigger`, nunca no disparo --, e o `revoke` e
+-- obrigatorio porque toda funcao NASCE com `execute` para `PUBLIC`, o que inclui
+-- `anon`. Chamada direta de uma funcao `returns trigger` fora de gatilho morre
+-- com 0A000, entao nao e buraco; e superficie nao qualificada, e a assercao F2
+-- abaixo recusa que ela volte.
+revoke all on function public.tg_cargos_coerencia_de_modulo() from public, anon;
+
 comment on function public.tg_cargos_coerencia_de_modulo() is
   U&'Recusa (22023) um cargo que tenha uma a\00E7\00E3o de um m\00F3dulo sem o verbo de leitura daquele m\00F3dulo. Espelho da regra que `fecharCoerencia` (app/src/lib/permissoes.ts) aplica na tela. S\00E3o SETE m\00F3dulos: os seis com `ver_<modulo>` mais Equipe, onde `gerir_cargos` exige `gerir_pessoas` (decis\00E3o do dono, 23/09). A \00FAnica a\00E7\00E3o de fora \00E9 `gerir_categorias`, porque categorias s\00E3o base.';
 
@@ -1661,22 +1670,30 @@ begin
   -- `coalesce`, argumento nulo faz `in (select ...)` valer NULL, `if not NULL`
   -- nao entra no ramo e a guarda vira FAIL-OPEN (medido em 09/09). A setima,
   -- `saldo_efetivado_da_conta`, e perna de FILTRO e nao entra nesta conta.
-  --  ANINHAMENTO REAL, E NAO DUAS PALAVRAS NA MESMA LINHA: o `[^)]*` entre os
-  -- dois exige que NENHUM parentese tenha fechado no caminho -- e o que separa
+  --  ANINHAMENTO REAL, E NAO DUAS PALAVRAS NA MESMA LINHA: o `[^)]*` entre
+  -- `coalesce(` e `espacos_onde_posso(` exige que NENHUM parentese tenha fechado
+  -- no caminho -- e o que separa
   -- `coalesce(x in (select espacos_onde_posso(...)), false)` de
   -- `coalesce(a, b) and espacos_onde_posso(...)`, que o `.*` aceitaria.
+  --  E O PADRAO COBRA O SEGUNDO ARGUMENTO, `false`, ate o fecho do `coalesce`.
+  -- MUTACAO MEDIDA (Codex, 23/09): trocando `, false)` por `, true)` na guarda de
+  -- `posicao_de_caixa`, a versao anterior desta assercao PASSAVA -- e um
+  -- `coalesce(..., true)` e exatamente o FAIL-OPEN que o `coalesce` existe para
+  -- fechar: com argumento nulo a chamada vale NULL, o coalesce devolve TRUE, o
+  -- `if not TRUE` nao entra no ramo e qualquer um passa. Medir so a presenca do
+  -- `coalesce` mede a forma, nao a garantia.
   --  E A LINHA E RECORTADA NO `--` ANTES DA REGEX: um `-- coalesce(
-  -- espacos_onde_posso(` de comentario inline, no fim de uma linha de codigo
-  -- qualquer, satisfaria a busca sem que o codigo fizesse nada disso.
+  -- espacos_onde_posso(..., false)` de comentario inline, no fim de uma linha de
+  -- codigo qualquer, satisfaria a busca sem que o codigo fizesse nada disso.
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
      and p.proname in ('posicao_de_caixa','titulos_por_faixa','projecao_de_caixa',
                        'previa_de_vencimentos','consumo_de_horas','horas_a_faturar')
      and exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
                   where split_part(linha, '--', 1)
-                        ~ 'coalesce\s*\([^)]*espacos_onde_posso\s*\(');
+                        ~ 'coalesce\s*\([^)]*espacos_onde_posso\s*\(.*\)\s*,\s*false\s*\)');
   if v_n <> 6 then
-    raise exception '0071 D3: so % das 6 RPCs que levantam checam o verbo dentro de coalesce', v_n;
+    raise exception '0071 D3: so % das 6 RPCs que levantam checam o verbo dentro de coalesce(..., false)', v_n;
   end if;
 
   -- E1. TODO cargo com os oito `ver` (D5) -- ninguem perde acesso no deploy.
@@ -1741,6 +1758,21 @@ begin
      and (g.tgtype & 16) = 16;   -- UPDATE
   if v_n <> 1 then
     raise exception '0071 F1: o gatilho de coerencia nao esta em cargos como BEFORE INSERT OR UPDATE (achei %)', v_n;
+  end if;
+
+  -- F2. A FUNCAO DO GATILHO NAO TEM `execute` PUBLICO. Toda funcao NASCE com
+  -- `execute` para `PUBLIC` (o que inclui `anon` e `authenticated`), e o `revoke`
+  -- do BLOCO F e o que tira. MEDIDO em 23/09: sem ele, `has_function_privilege`
+  -- respondia true para os dois papeis.
+  --  A ANCORA POSITIVA DESTA NEGATIVA NAO CABE AQUI, e por isso ela esta dita:
+  -- o `revoke` nao pode ter desligado o gatilho, e quem prova que ele CONTINUA
+  -- disparando e o caso de 22023 em
+  -- app/tests/migration-0071-coerencia.spec.ts -- privilegio de `execute` nao e
+  -- consultado no disparo, so no `create trigger`. F1 acima ja afere que o
+  -- gatilho esta pendurado.
+  if has_function_privilege('anon', 'public.tg_cargos_coerencia_de_modulo()', 'execute')
+     or has_function_privilege('authenticated', 'public.tg_cargos_coerencia_de_modulo()', 'execute') then
+    raise exception '0071 F2: a funcao do gatilho de coerencia ficou com execute publico';
   end if;
 end $$;
 
