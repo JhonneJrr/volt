@@ -21,11 +21,12 @@
  * uma vez, e `podeCriarCargoNoGrau` vive em `autoridadeDeCriacao.ts`. Nenhum
  * predicado de segurança é recopiado aqui dentro.
  */
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Check, Minus, Plus } from 'lucide-react';
 import { cn } from '../../../components/ui';
-import { ESCOPOS, PERMISSOES, ROTULO_ESCOPO, ROTULO_PERMISSAO } from '../../../lib/permissoes';
-import type { Escopo, Permissao } from '../../../lib/permissoes';
+import { ACOES_SEM_VER, ESCOPOS, MODULOS, ROTULO_ESCOPO, ROTULO_PERMISSAO, desmarcarModulo, fecharCoerencia } from '../../../lib/permissoes';
+import type { Escopo, ModuloId, Permissao } from '../../../lib/permissoes';
 
 /**
  * Divergência 4 do plano (brief da Task 7, seção 5): `anexar_nota` é o único
@@ -41,30 +42,6 @@ import type { Escopo, Permissao } from '../../../lib/permissoes';
  */
 const AVISO_ANEXAR_NOTA =
   'Ainda sem controle no banco: qualquer pessoa logada consegue anexar nota hoje, mesmo com este item desmarcado.';
-
-/**
- * "O que ela pode fazer", em DOIS GRUPOS (canvas `PainelCargo.dc.html:84,108`
- * e `CriarCargo.dc.html:83`). Nove caixas numa coluna só era uma parede — o
- * dono chamou o painel de "todo mal feito". Os grupos são de LEITURA: a ordem
- * que vai para o banco continua sendo a de `PERMISSOES`, que é a mesma do enum
- * `public.permissao_cargo` e que `permissoes.spec.ts` cobra.
- *
- * A checagem de completude está na própria construção: um verbo novo no enum
- * que ninguém agrupar aparece no grupo "Gestão e equipe" por descarte, nunca
- * some da tela.
- */
-const PERMISSOES_DE_LANCAMENTO: readonly Permissao[] = [
-  'lancar',
-  'anexar_nota',
-  'editar_proprio',
-  'editar_alheio',
-  'apagar_lancamento',
-];
-
-const GRUPOS_DE_PERMISSAO: { titulo: string; verbos: Permissao[] }[] = [
-  { titulo: 'Lançamentos', verbos: PERMISSOES.filter((p) => PERMISSOES_DE_LANCAMENTO.includes(p)) },
-  { titulo: 'Gestão e equipe', verbos: PERMISSOES.filter((p) => !PERMISSOES_DE_LANCAMENTO.includes(p)) },
-];
 
 /** A linha de escolha do canvas: 44px de alvo, sem caixa, e a opção ATIVA
  *  destacada pelo fundo de acento — não por uma borda em toda linha, que era
@@ -131,55 +108,62 @@ function LinhaEscopo({
   );
 }
 
-function LinhaPermissao({
-  valor,
+/**
+ * O aviso da linha de Faturamento (decisão do dono, ANEXO 2 de 23/09): faturar
+ * uma cobrança de CONTRATO depende de `contrato_cobrancas`, que delega a
+ * `contratos` — sem `ver_contratos` a lista de cobranças faturáveis vem
+ * vazia. Não é a correção de uma promessa falsa (como `AVISO_ANEXAR_NOTA`): é
+ * um pré-requisito entre dois módulos que a matriz, por ser uma linha por
+ * módulo, não mostraria sozinha.
+ */
+const AVISO_FATURAR_CONTRATOS =
+  'Para faturar cobranças de contrato, o cargo também precisa de Ver contratos.';
+
+function CaixaDeVerbo({
+  rotulo,
   marcado,
   desabilitado,
+  titulo,
   aoAlternar,
 }: {
-  valor: Permissao;
+  rotulo: string;
   marcado: boolean;
-  /** Verbo que ULTRAPASSA os de quem edita (achado Critical da revisão da
-   *  Task 7). `disabled` no `<input>` nativo já impede o toggle. */
   desabilitado?: boolean;
+  titulo?: string;
   aoAlternar: (marcado: boolean) => void;
 }) {
   return (
-    <div className="flex flex-col">
-      <label
-        title={desabilitado ? 'Fora do seu alcance: você não tem este verbo.' : undefined}
+    <label
+      title={titulo}
+      className={cn(
+        CLASSE_LINHA,
+        'hover:bg-surface-hover',
+        desabilitado && 'opacity-50',
+        // A COR DO TEXTO MORA NO `<label>`, não no `<span>` de dentro — os
+        // medidores de contraste põem `color: transparent` no elemento do
+        // seletor e amostram o pixel do centro. Ver o comentário original em
+        // `LinhaEscopo`.
+        marcado ? 'text-text-primary' : 'text-text-secondary',
+      )}
+    >
+      <input
+        type="checkbox"
+        checked={marcado}
+        disabled={desabilitado}
+        onChange={(e) => aoAlternar(e.target.checked)}
+        className="sr-only"
+      />
+      <span
+        aria-hidden
         className={cn(
-          CLASSE_LINHA,
-          'hover:bg-surface-hover',
-          desabilitado && 'opacity-50',
-          // A cor no `<label>`, não no `<span>` — ver o comentário em
-          // `LinhaEscopo`. O verbo MARCADO fica em `text-primary` e o
-          // desmarcado em `text-secondary`, como o canvas desenha.
-          marcado ? 'text-text-primary' : 'text-text-secondary',
+          'grid size-[18px] shrink-0 place-items-center rounded-[5px]',
+          marcado ? 'bg-accent text-white' : 'border-[1.5px] border-border-glass-strong bg-surface',
         )}
       >
-        <input
-          type="checkbox"
-          checked={marcado}
-          disabled={desabilitado}
-          onChange={(e) => aoAlternar(e.target.checked)}
-          className="sr-only"
-        />
-        <span
-          aria-hidden
-          className={cn(
-            'grid size-[18px] shrink-0 place-items-center rounded-[5px]',
-            marcado ? 'bg-accent text-white' : 'border-[1.5px] border-border-glass-strong bg-surface',
-          )}
-        >
-          {marcado && <Check size={11} strokeWidth={2.4} />}
-        </span>
-        <span className="text-[13px]">{ROTULO_PERMISSAO[valor]}</span>
-      </label>
-      {valor === 'anexar_nota' && (
-        <p className="px-3 pb-1 text-[11px] leading-snug text-text-muted">{AVISO_ANEXAR_NOTA}</p>
-      )}
-    </div>
+        {marcado && <Check size={11} strokeWidth={2.4} />}
+      </span>
+      <span className="text-[13px]">{rotulo}</span>
+    </label>
   );
 }
 
@@ -218,48 +202,165 @@ export function CampoDeEscopo({
 }
 
 /**
- * "O que ela pode fazer" inteiro — os dois grupos de verbos. Mesma razão de
- * `CampoDeEscopo`: a `desabilitado` é mirror da 0045 e não pode ter duas
- * escritas.
+ * "O que ela pode fazer", em MATRIZ POR MÓDULO (spec §6.5 de 22/09).
+ *
+ * Substitui os dois grupos ("Lançamentos" e "Gestão e equipe") que existiam
+ * desde a Fase 6. O catch-all daqueles grupos era uma parede de caixas sem
+ * hierarquia; com vinte e sete verbos ele seria ilegível. A matriz devolve a
+ * hierarquia real do domínio: **uma linha por módulo**, com o "Ver" que abre a
+ * aba de um lado e as ações que ele habilita do outro.
+ *
+ * ── A regra de coerência mora AQUI, e numa só escrita ───────────────────────
+ * Marcar uma ação marca o `ver` do módulo (`fecharCoerencia`); desmarcar o
+ * `ver` desmarca as ações (`desmarcarModulo`). Por isso a prop é
+ * `aoDefinir(proximo)` e não `aoAlternar(valor, marcado)`: com a antiga, os
+ * DOIS chamadores (`EditorDeCargo` e `DialogoCriarCargo`) escreveriam a própria
+ * versão da regra — e o banco recusaria com `22023` o lado que ficasse para
+ * trás (gatilho `trg_cargos_coerencia_de_modulo`, 0071 BLOCO F).
+ *
+ * `<table>` de verdade, e não uma grade de `<div>`: o cabeçalho de coluna
+ * ("Ver" / "Pode") é o que dá nome acessível a cada caixa por posição, e
+ * `rowheader` dá ao leitor de tela o módulo de cada linha sem repetir o nome em
+ * todo `aria-label`.
  */
 export function CampoDePermissoes({
   permissoes,
   permissoesPermitidas,
-  aoAlternar,
+  aoDefinir,
   className,
 }: {
   permissoes: ReadonlySet<Permissao>;
   /** `null` = dono, sem restrição. Para um delegado, os PRÓPRIOS verbos. */
   permissoesPermitidas: Permissao[] | null;
-  aoAlternar: (valor: Permissao, marcado: boolean) => void;
-  /** O canvas da CRIAÇÃO põe os dois grupos lado a lado (`:83`); o do painel
-   *  os empilha, porque ele tem 384px de largura. A diferença é só esta
-   *  classe — o conteúdo é o mesmo. */
+  aoDefinir: (proximo: ReadonlySet<Permissao>) => void;
   className?: string;
 }) {
+  const [moduloEsvaziado, setModuloEsvaziado] = useState<ModuloId | null>(null);
+
+  function alternarVer(modulo: (typeof MODULOS)[number], marcado: boolean) {
+    if (modulo.ver === null) return;
+    if (marcado) {
+      const proximo = new Set(permissoes);
+      proximo.add(modulo.ver);
+      setModuloEsvaziado(null);
+      aoDefinir(proximo);
+      return;
+    }
+    const tinhaAcao = modulo.acoes.some(
+      (a) => permissoes.has(a) && !ACOES_SEM_VER.includes(a),
+    );
+    setModuloEsvaziado(tinhaAcao ? modulo.id : null);
+    aoDefinir(desmarcarModulo(permissoes, modulo.id));
+  }
+
+  function alternarAcao(valor: Permissao, marcado: boolean) {
+    const proximo = new Set(permissoes);
+    if (marcado) proximo.add(valor);
+    else proximo.delete(valor);
+    setModuloEsvaziado(null);
+    aoDefinir(fecharCoerencia(proximo));
+  }
+
   return (
     <fieldset className="flex flex-col">
       <legend className={cn('mb-2', CLASSE_EYEBROW)}>O que ela pode fazer</legend>
-      <div className={className}>
-        {GRUPOS_DE_PERMISSAO.map((grupo) => (
-          <div key={grupo.titulo} className="flex flex-col">
-            <p className="mt-2 px-3 pb-0.5 text-[11.5px] font-semibold text-text-secondary first:mt-0">
-              {grupo.titulo}
-            </p>
-            {grupo.verbos.map((valor) => (
-              <LinhaPermissao
-                key={valor}
-                valor={valor}
-                marcado={permissoes.has(valor)}
-                // `null` (dono) nunca desabilita nada. Para quem edita por
-                // delegação, um verbo fora dos MEUS próprios verbos fica
-                // desabilitado — mirror completo da 0045 (achado Critical).
-                desabilitado={permissoesPermitidas !== null && !permissoesPermitidas.includes(valor)}
-                aoAlternar={(marcado) => aoAlternar(valor, marcado)}
-              />
-            ))}
-          </div>
-        ))}
+      <div className={cn('overflow-x-auto', className)}>
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr>
+              <th scope="col" className={cn('pb-1 pl-3', CLASSE_EYEBROW)}>Módulo</th>
+              <th scope="col" className={cn('pb-1', CLASSE_EYEBROW)}>Ver</th>
+              <th scope="col" className={cn('pb-1', CLASSE_EYEBROW)}>Pode</th>
+            </tr>
+          </thead>
+          <tbody>
+            {MODULOS.map((modulo) => {
+              const marcado = modulo.ver === null || permissoes.has(modulo.ver);
+              const foraDoAlcance =
+                modulo.ver !== null
+                && permissoesPermitidas !== null
+                && !permissoesPermitidas.includes(modulo.ver);
+              return (
+                <tr key={modulo.id} className="align-top">
+                  <th
+                    scope="row"
+                    className="py-1.5 pl-3 pr-2 text-[13px] font-semibold text-text-primary"
+                  >
+                    {modulo.rotulo}
+                  </th>
+                  <td className="py-1.5 pr-2">
+                    {modulo.ver === null ? (
+                      // 🔴 O MÓDULO BASE NÃO TEM CAIXA "Ver", e isso não é
+                      // economia de pixel: uma caixa marcada e desabilitada é um
+                      // controle que mente — ela parece ter estado, e não tem.
+                      // Todo cargo vê Lançamentos, sempre, e o texto diz isso.
+                      <span className="px-3 text-[13px] text-text-muted">sempre visível</span>
+                    ) : (
+                      <CaixaDeVerbo
+                        // 🔴 O RÓTULO É O DA §4.1, lido de `ROTULO_PERMISSAO` —
+                        // "Ver faturas", "Ver contas, saldos e títulos",
+                        // "Gerir pessoas e cargos". NUNCA `Ver ${modulo.rotulo}`:
+                        // isso produziria "Ver Faturamento" e "Ver Equipe", que
+                        // não existem em lugar nenhum do produto, e a tela
+                        // passaria a ter DUAS convenções de rótulo para o mesmo
+                        // verbo — a da matriz e a de `ROTULO_PERMISSAO`.
+                        rotulo={ROTULO_PERMISSAO[modulo.ver]}
+                        marcado={marcado}
+                        desabilitado={foraDoAlcance}
+                        titulo={
+                          foraDoAlcance
+                            ? 'Fora do seu alcance: você não tem este verbo.'
+                            : undefined
+                        }
+                        aoAlternar={(v) => alternarVer(modulo, v)}
+                      />
+                    )}
+                  </td>
+                  {/* ⚠️ O `<td>` NÃO é `flex flex-col`: trocar o `display` de uma
+                      célula a tira do algoritmo de tabela, e as colunas param de
+                      alinhar entre as linhas. O empilhamento vai num `<div>`
+                      DENTRO dela. */}
+                  <td className="py-1.5">
+                    <div className="flex flex-col">
+                    {modulo.acoes.map((acao) => (
+                      <div key={acao} className="flex flex-col">
+                        <CaixaDeVerbo
+                          rotulo={ROTULO_PERMISSAO[acao]}
+                          marcado={permissoes.has(acao)}
+                          desabilitado={
+                            permissoesPermitidas !== null && !permissoesPermitidas.includes(acao)
+                          }
+                          titulo={
+                            permissoesPermitidas !== null && !permissoesPermitidas.includes(acao)
+                              ? 'Fora do seu alcance: você não tem este verbo.'
+                              : undefined
+                          }
+                          aoAlternar={(v) => alternarAcao(acao, v)}
+                        />
+                        {acao === 'anexar_nota' && (
+                          <p className="px-3 pb-1 text-[11px] leading-snug text-text-muted">
+                            {AVISO_ANEXAR_NOTA}
+                          </p>
+                        )}
+                        {acao === 'faturar' && (
+                          <p className="px-3 pb-1 text-[11px] leading-snug text-text-muted">
+                            {AVISO_FATURAR_CONTRATOS}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                    {moduloEsvaziado === modulo.id && (
+                      <p role="status" className="px-3 pb-1 text-[11px] leading-snug text-text-muted">
+                        As ações deste módulo foram desmarcadas junto.
+                      </p>
+                    )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </fieldset>
   );

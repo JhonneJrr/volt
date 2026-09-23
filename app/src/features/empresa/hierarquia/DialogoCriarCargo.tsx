@@ -97,7 +97,7 @@ export interface CargoNovo {
  * que não tenha `anexar_nota` abre o diálogo sem ele marcado, senão a
  * contenção `permissoes <@` da 0045 recusaria a criação inteira.
  */
-const VERBOS_DE_PARTIDA: readonly Permissao[] = ['lancar', 'anexar_nota', 'editar_proprio'];
+export const VERBOS_DE_PARTIDA: readonly Permissao[] = ['lancar', 'anexar_nota', 'editar_proprio'];
 
 export function DialogoCriarCargo({
   origem,
@@ -311,21 +311,17 @@ function FormularioDeCargoNovo({
         }}
       />
 
-      {/* Duas colunas no desktop, como o canvas (`:83`). Empilha abaixo de
-          `sm` porque nove linhas de 44px em duas colunas de ~150px quebram o
-          rótulo em três linhas cada. */}
+      {/* 🔴 A `className` mudou de sentido (matriz, Task 12): antes ela punha
+          os DOIS GRUPOS lado a lado (`grid grid-cols-1 gap-x-4 sm:grid-cols-2`);
+          agora ela é a largura mínima da TABELA dentro do `overflow-x-auto` —
+          mantê-la como grade criaria uma grade dentro de uma tabela. */}
       <CampoDePermissoes
         permissoes={permissoes}
         permissoesPermitidas={permissoesPermitidas}
-        className="grid grid-cols-1 gap-x-4 sm:grid-cols-2"
-        aoAlternar={(valor, marcado) => {
+        className="min-w-[min(520px,100%)]"
+        aoDefinir={(proximo) => {
           limparErro();
-          setPermissoes((atual) => {
-            const proximo = new Set(atual);
-            if (marcado) proximo.add(valor);
-            else proximo.delete(valor);
-            return proximo;
-          });
+          setPermissoes(proximo);
         }}
       />
 

@@ -135,14 +135,9 @@ export function EditorDeCargo({
     if (anuncioSucesso) setAnuncioSucesso(false);
   }
 
-  function alternarPermissao(valor: Permissao, marcado: boolean) {
+  function definirPermissoes(proximo: ReadonlySet<Permissao>) {
     limparFeedback();
-    setPermissoes((atual) => {
-      const proximo = new Set(atual);
-      if (marcado) proximo.add(valor);
-      else proximo.delete(valor);
-      return proximo;
-    });
+    setPermissoes(proximo);
   }
 
   /**
@@ -225,11 +220,11 @@ export function EditorDeCargo({
         }}
       />
 
-      {/* 4. O que ela pode fazer — dois grupos. */}
+      {/* 4. O que ela pode fazer — matriz por módulo. */}
       <CampoDePermissoes
         permissoes={permissoes}
         permissoesPermitidas={permissoesPermitidas}
-        aoAlternar={alternarPermissao}
+        aoDefinir={definirPermissoes}
       />
 
       {/* 5. O rodapé FIXO. `sticky bottom-0` dentro do painel (que é o
