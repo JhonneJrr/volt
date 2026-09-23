@@ -290,15 +290,174 @@ create policy metas_select on public.metas
 
 --  `aportes` NAO E TOCADA: ela delega a meta por `exists` (0040:93-99).
 
--- === BLOCO G (PARCIAL -- Task 4) ===========================================
--- ELE AFERE SO O QUE EXISTE NESTA PASSADA (BLOCOS A e B), e isso e regra do
+-- === BLOCO C -- OS CADASTROS E AS DUAS VIEWS DE ESCOLHA (D6) ================
+--  D6 POR EXTENSO: o cadastro fica atras do verbo do MODULO DONO
+-- (`contas`/`fornecedores` -> `ver_contas`; `clientes` -> `ver_comercial`), e os
+-- outros modulos leem uma VIEW RESTRITA DE IDENTIFICACAO, liberada pelo verbo de
+-- QUEM CONSOME. O conselho de 22/09 recusou a opcao A (cadastro visivel a todo
+-- membro, com a tela escondendo) porque ela repetiria a divida 157 em mais tres
+-- tabelas -- quem barra e o RLS, e nao a tela.
+--
+--  NENHUMA DAS QUATRO TABELAS DESTE BLOCO TEM `setor_id` NEM COLUNA DE AUTOR
+-- (`contas` 0003:30-43 + 0024, `fornecedores` 0068:1150-1176, `clientes`
+-- 0052:135, `conciliacoes` 0068). Logo NAO ha aqui o parentese de escopo nem a
+-- perna do NULO ESTRUTURAL que os BLOCOS A e B escrevem: nao existe
+-- `setor_id is null` para `espacos_sem_setor()` decidir. So o verbo. A spec 9
+-- registra "escopo em cadastros" como divida futura -- inventar um recorte sem
+-- coluna seria fingir um controle que o modelo nao sustenta.
+
+--  CONTAS (12.1). O texto vivo e `contas_select` da 0024:266-268, que era so
+-- `espaco_id in (select public.espacos_meus())`.
+drop policy if exists contas_select on public.contas;
+create policy contas_select on public.contas
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_onde_posso('ver_contas'::public.permissao_cargo))
+  );
+
+--  `conciliacoes` NAO E TOCADA: ela delega a `contas` por `exists`
+-- (0068:138-145), e a policy da tabela referenciada E APLICADA dentro do exists
+-- (0060:619). Repetir o verbo la seria uma segunda escrita da mesma regra, e e
+-- assim que duas regras divergem. A assercao C5 abaixo guarda essa ausencia.
+
+--  FORNECEDORES (12.3). Espelha `contas`: cadastro sem setor, atras do verbo do
+-- modulo dono (o texto vivo e 0068:1176-1178). Nenhuma tela de outro modulo o
+-- consome hoje (grep de 22/09) -- por isso ele NAO ganha view de escolha. No dia
+-- em que ganhar, a view nasce no molde das duas abaixo.
+drop policy if exists fornecedores_select on public.fornecedores;
+create policy fornecedores_select on public.fornecedores
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_onde_posso('ver_contas'::public.permissao_cargo))
+  );
+
+--  CLIENTES (4.1). `clientes` e transversal (0052:135): sem setor, sem autor. O
+-- Vhsys tem "Somente deste usuario" para Clientes -- candidato de fase futura,
+-- registrado na spec 9.
+drop policy if exists clientes_select on public.clientes;
+create policy clientes_select on public.clientes
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_onde_posso('ver_comercial'::public.permissao_cargo))
+  );
+
+--  AS DUAS VIEWS DE ESCOLHA (D6).
+--
+--  ATENCAO -- ELAS NAO SAO `security_invoker`, E ISSO E O PONTO INTEIRO. View
+-- comum, dona `postgres`, le a tabela com o privilegio do DONO -- e dono de
+-- tabela BYPASSA RLS (nenhuma tabela deste repo tem `force row level security`).
+-- Com `security_invoker = true` a view herdaria `contas_select` e devolveria
+-- ZERO linhas exatamente para quem ela existe para atender.
+--  E o OPOSTO de `titulos_em_aberto` (0068:1818-1836) e `chamados_com_sla`
+-- (0064:1799), que sao `security_invoker` de proposito. As duas doutrinas
+-- convivem porque o objetivo e outro: aquelas sao janelas sobre a MESMA linha;
+-- estas sao RECORTE DE COLUNA, que a RLS nao sabe fazer (RLS e por LINHA).
+--
+--  O `where` PROPRIO E O PORTAO, e ele tem duas partes: (a) ser membro do
+-- espaco, e (b) ter ALGUM verbo que consome aquele cadastro. A forma
+-- `in (select f() union select f() ...)` e InitPlan -- avaliada uma vez por
+-- consulta, nao por linha (divida 151).
+--
+--  COLUNAS: so identificacao (mais a MARCA DE COMPLETUDE de cliente). NENHUM
+-- valor, saldo, limite, documento ou contato. `saldo_inicial`,
+-- `incluir_no_saldo_geral`, `dia_fechamento` e `dia_vencimento` ficam FORA.
+--
+--  O VERBO DO MODULO DONO ENTRA NA UNIAO DE CADA VIEW (`ver_contas` na de
+-- contas, `ver_comercial` na de clientes). Sem ele, quem e dono do modulo --
+-- justamente quem mais mexe no cadastro -- dependeria de ter por acaso um verbo
+-- consumidor de terceiros para ler a propria lista reduzida. A view e um
+-- RECORTE do que ele ja pode ver inteiro: ela nunca abre nada para ele.
+--
+--  `faturar` e `atender_chamados` estao nas listas embora o gatilho de
+-- coerencia (Task 7) ja garanta que quem os tem tambem tem `ver_faturamento` /
+-- `ver_suporte`. A redundancia e DELIBERADA: e ela que mantem a view correta se
+-- um dia a coerencia for afrouxada para esses dois. Ela NAO abre nada hoje.
+create or replace view public.contas_para_escolha as
+select c.id,
+       c.espaco_id,
+       c.nome,
+       c.tipo,
+       c.arquivada
+  from public.contas c
+ where c.espaco_id in (select public.espacos_meus())
+   and c.espaco_id in (
+         select public.espacos_onde_posso('lancar'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('ver_contas'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('baixar_titulo'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('conciliar_banco'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('ver_vendas'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('ver_contratos'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('ver_faturamento'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('faturar'::public.permissao_cargo)
+       );
+
+comment on view public.contas_para_escolha is
+  U&'Lista de ESCOLHA de contas: id, nome, tipo e arquivada, e mais nada. Existe porque quem lan\00E7a, fatura ou registra pedido precisa APONTAR a conta sem enxergar saldo, limite ou ciclo do cart\00E3o (D6 da spec de 22/09). NAO e `security_invoker` de prop\00F3sito: o `where` pr\00F3prio e o port\00E3o.';
+
+--  `tem_documento` E COLUNA REAL de `public.clientes` (0055:738), mantida pelo
+-- gatilho `trg_cliente_documento_marca` (0055:751-762) e NAO escrivel por
+-- `authenticated` (0055:769-782). Ela vai DIRETO, sem `exists` sobre
+-- `cliente_documentos`: e a mesma origem que o tipo `Cliente` do cliente ja le
+-- hoje (`lib/services/clientes.ts:56,98`), e e dela que FaturamentoPage.tsx:546
+-- e FichaDoContrato.tsx:197 alimentam o aviso "Cliente sem documento" do
+-- `QuadroDeTributos`. E COMPLETUDE, nao o numero -- o CPF/CNPJ mora em
+-- `public.cliente_documentos` (0055:653-663), lido so por escopo `tudo`, e a
+-- view NAO o toca: a divida 78 nao reabre.
+create or replace view public.clientes_para_escolha as
+select c.id,
+       c.espaco_id,
+       c.nome,
+       c.tem_documento
+  from public.clientes c
+ where c.espaco_id in (select public.espacos_meus())
+   and c.espaco_id in (
+         select public.espacos_onde_posso('ver_comercial'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('ver_vendas'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('ver_contratos'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('ver_faturamento'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('ver_suporte'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('atender_chamados'::public.permissao_cargo)
+          union
+         select public.espacos_onde_posso('gerir_clientes'::public.permissao_cargo)
+       );
+
+comment on view public.clientes_para_escolha is
+  U&'Lista de ESCOLHA de clientes: id, nome e a marca `tem_documento`, e mais nada. O DOCUMENTO NAO entra -- ele mora em `cliente_documentos` (0055), lido s\00F3 por escopo `tudo`; `tem_documento` e s\00F3 a marca de completude que o quadro de tributos l\00EA. NAO e `security_invoker` de prop\00F3sito (D6).';
+
+--  GRANT FINO SEMPRE DEPOIS DO MARTELO. O `alter default privileges` da 0016
+-- (0016:95-96) ainda concede `select` em objeto novo a `authenticated` -- o
+-- revoke da 0055:98-99 tirou dali so `insert, update, delete`. Logo view nova
+-- NASCE legivel por qualquer `authenticated`, e o `revoke` abaixo e cinto sobre
+-- suspensorio; o `grant` e a porta declarada.
+revoke all on public.contas_para_escolha    from public, anon;
+revoke all on public.clientes_para_escolha  from public, anon;
+grant select on public.contas_para_escolha   to authenticated;
+grant select on public.clientes_para_escolha to authenticated;
+
+-- === BLOCO G (PARCIAL -- Task 5) ===========================================
+-- ELE AFERE SO O QUE EXISTE NESTA PASSADA (BLOCOS A, B e C), e isso e regra do
 -- repo (docs/HARNESS.md:175-191): a migration roda como UMA transacao, e uma
 -- assercao que falha da `raise exception` -> ROLLBACK DE TUDO. Nenhuma tabela
 -- fica criada, o helper que monta o banco de teste estoura, e TODOS os casos
 -- ficam vermelhos pelo mesmo motivo -- apagando o sinal que esta passada existe
 -- para colher. "O bloco vai reclamar nesta passada" NAO e instrucao aceitavel.
 --
--- A TASK 5 SUBSTITUI ESTE BLOCO PELO DELA. E a UNICA excecao a regra "nenhuma
+-- A TASK 6 SUBSTITUI ESTE BLOCO PELO DELA. E a UNICA excecao a regra "nenhuma
 -- tarefa reescreve bloco de tarefa anterior": o bloco parcial e andaime, nao
 -- entrega. A Task 7 substitui o ultimo parcial pelo BLOCO G completo.
 --
@@ -413,6 +572,75 @@ begin
      and p.qual like '%espacos_onde_posso%';
   if v_n <> 0 then
     raise exception '0071 B3: % policies que delegam ao pai ganharam perna de verbo propria', v_n;
+  end if;
+
+  -- C1. As TRES policies de cadastro existem, CADA UMA NA SUA TABELA, e cobram
+  -- o verbo do MODULO DONO. O par (tabela, policy) pelo motivo de A1: nome de
+  -- policy e unico por TABELA, nao por schema.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and ( ((p.tablename, p.policyname) = ('contas',       'contas_select')
+            and p.qual like '%ver_contas%')
+        or ((p.tablename, p.policyname) = ('fornecedores', 'fornecedores_select')
+            and p.qual like '%ver_contas%')
+        or ((p.tablename, p.policyname) = ('clientes',     'clientes_select')
+            and p.qual like '%ver_comercial%') );
+  if v_n <> 3 then
+    raise exception '0071 C1: esperava 3 policies de cadastro cobrando o verbo, achei %', v_n;
+  end if;
+
+  -- C2. As duas views existem e NAO sao security_invoker -- se alguem ligar a
+  -- opcao, elas herdam `contas_select`/`clientes_select` e devolvem ZERO linhas
+  -- justamente para quem existem para atender, SEM erro nenhum.
+  select count(*) into v_n from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'v'
+     and c.relname in ('contas_para_escolha','clientes_para_escolha')
+     and not exists (select 1 from unnest(coalesce(c.reloptions, '{}')) as o(opcao)
+                      where o.opcao ~* '^security_invoker=(true|on|yes|1)$');
+  if v_n <> 2 then
+    raise exception '0071 C2: esperava 2 views de escolha SEM security_invoker, achei %', v_n;
+  end if;
+
+  -- C3. O grant fino pegou: `authenticated` le, `anon` nao. As duas pernas, e
+  -- nao so a de `anon`: sem a segunda, um `revoke` largo demais passaria verde
+  -- e o picker ficaria vazio em producao.
+  if has_table_privilege('anon', 'public.contas_para_escolha', 'select')
+     or has_table_privilege('anon', 'public.clientes_para_escolha', 'select') then
+    raise exception '0071 C3: as views de escolha ficaram legiveis por anon';
+  end if;
+  if not has_table_privilege('authenticated', 'public.contas_para_escolha', 'select')
+     or not has_table_privilege('authenticated', 'public.clientes_para_escolha', 'select') then
+    raise exception '0071 C3b: authenticated nao le as views de escolha';
+  end if;
+
+  -- C4. As COLUNAS das duas views sao EXATAMENTE as declaradas. A contagem e
+  -- das colunas que NAO estao na lista: qualquer uma a mais (saldo, limite,
+  -- documento, contato) aparece aqui, e uma a menos derruba o teste de colunas
+  -- do spec desta tarefa.
+  select count(*) into v_n from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'v' and a.attnum > 0
+     and not a.attisdropped
+     and ( (c.relname = 'contas_para_escolha'
+             and a.attname not in ('id','espaco_id','nome','tipo','arquivada'))
+        or (c.relname = 'clientes_para_escolha'
+             and a.attname not in ('id','espaco_id','nome','tem_documento')) );
+  if v_n <> 0 then
+    raise exception '0071 C4: % colunas nao declaradas vazaram nas views de escolha', v_n;
+  end if;
+
+  -- C5. `conciliacoes_select` CONTINUA SEM VERBO PROPRIO: ela delega a `contas`
+  -- por `exists`, e a policy da tabela referenciada e aplicada dentro dele. Um
+  -- verbo repetido la seria a segunda escrita da mesma regra. Mesma familia da
+  -- B3, do lado dos cadastros.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and (p.tablename, p.policyname) = ('conciliacoes', 'conciliacoes_select')
+     and p.qual ~* '(public\.)?contas\M'
+     and p.qual not like '%espacos_onde_posso%';
+  if v_n <> 1 then
+    raise exception '0071 C5: conciliacoes_select parou de delegar a contas, ou ganhou perna de verbo propria';
   end if;
 end $$;
 

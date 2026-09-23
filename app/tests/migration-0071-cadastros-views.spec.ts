@@ -1,0 +1,451 @@
+import { expect, test } from 'playwright/test';
+import { bancoComMigrationsReais, comoUsuario } from './helpers/pglite-rls';
+import {
+  contarComo,
+  espacoComTresAtores,
+  membroCom,
+} from './helpers/hierarquia-fabricas';
+
+/**
+ * BLOCO C da 0071 -- os cadastros atras do verbo do MODULO DONO, e as duas
+ * views de escolha (D6 da spec de 22/09).
+ *
+ * Microprocessos: 12.1 (contas), 12.3 (fornecedores), 12.4 (conciliacao),
+ * 4.1 (carteira de clientes).
+ *
+ * 🔴 TODA CONTAGEM E RECORTADA POR `espaco_id`, E ISSO NAO E ENFEITE. O gatilho
+ * REAL de signup (`handle_new_user`, 0009/0018/0026) cria, para CADA usuario, um
+ * espaco PESSOAL com a conta "Carteira" dentro. Nesse espaco a pessoa e DONA, e
+ * `espacos_onde_posso` inclui o dono -- logo ela continua vendo aquela conta
+ * depois da 0071, como deve. Uma contagem global de `public.contas` mediria
+ * ESSA conta junto e devolveria 1 onde o recorte da empresa e 0: o teste
+ * ficaria verde com a policy errada. Medido em 23/09 (sonda: 2/2/2 antes do
+ * BLOCO C, com uma unica conta na empresa).
+ *
+ * 🔴 AS DUAS VIEWS NAO SAO `security_invoker`, e e esse o ponto: view comum, dona
+ * `postgres`, le a tabela com o privilegio do DONO, que BYPASSA RLS. O `where`
+ * proprio da view e o portao. Ver o comentario do BLOCO C na migration.
+ *
+ * 🔴 `contas`, `clientes`, `fornecedores` e `conciliacoes` NAO TEM `setor_id`
+ * NEM coluna de autor -- por isso NAO existe aqui o par (a)/(b) do NULO
+ * ESTRUTURAL que as Tasks 3 e 4 escreveram: nao ha `setor_id is null` para
+ * `espacos_sem_setor()` decidir. O que se prova no lugar disso e o verbo, o
+ * recorte de COLUNA das views e a barreira entre empresas.
+ */
+
+const CONTAS_NO_ESPACO = 'select count(*)::int as n from public.contas where espaco_id = $1';
+const FORNECEDORES_NO_ESPACO =
+  'select count(*)::int as n from public.fornecedores where espaco_id = $1';
+const CLIENTES_NO_ESPACO = 'select count(*)::int as n from public.clientes where espaco_id = $1';
+const CONCILIACOES_NO_ESPACO =
+  'select count(*)::int as n from public.conciliacoes where espaco_id = $1';
+const VIEW_CONTAS_NO_ESPACO =
+  'select count(*)::int as n from public.contas_para_escolha where espaco_id = $1';
+const VIEW_CLIENTES_NO_ESPACO =
+  'select count(*)::int as n from public.clientes_para_escolha where espaco_id = $1';
+
+/**
+ * Os verbos que CONSOMEM cada view -- a mesma uniao que o `where` da view
+ * enumera. Cada um ganha um caso proprio abaixo: um cargo com AQUELE verbo e
+ * mais nenhum. Se um deles cair da uniao, o caso dele fica vermelho sozinho, e
+ * nao escondido atras de um vizinho.
+ */
+const CONSUMIDORES_DE_CONTA = [
+  'lancar',
+  'ver_contas',
+  'baixar_titulo',
+  'conciliar_banco',
+  'ver_vendas',
+  'ver_contratos',
+  'ver_faturamento',
+  'faturar',
+] as const;
+
+const CONSUMIDORES_DE_CLIENTE = [
+  'ver_comercial',
+  'ver_vendas',
+  'ver_contratos',
+  'ver_faturamento',
+  'ver_suporte',
+  'atender_chamados',
+  'gerir_clientes',
+] as const;
+
+/** As colunas da view, na ordem de declaracao, lidas do catalogo SQL padrao. */
+async function colunasDaView(
+  db: Awaited<ReturnType<typeof bancoComMigrationsReais>>,
+  nome: string,
+): Promise<string[]> {
+  const { rows } = await db.query<{ column_name: string }>(
+    `select column_name
+       from information_schema.columns
+      where table_schema = 'public' and table_name = $1
+      order by ordinal_position`,
+    [nome],
+  );
+  return rows.map((r) => r.column_name);
+}
+
+// ─── 12.1 / 12.3 / 12.4 / 4.1 -- o cadastro atras do verbo do modulo dono ────
+
+test('12.1: contas -- so quem tem `ver_contas` recebe a linha', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme contas', ver: 'ver_contas' });
+
+  // ANCORA POSITIVA: a conta da fabrica existe e o dono a ve.
+  expect(await contarComo(db, a.dono, CONTAS_NO_ESPACO, [a.espaco])).toBe(1);
+  expect(await contarComo(db, a.comVer, CONTAS_NO_ESPACO, [a.espaco])).toBe(1);
+  // E quem nao tem o verbo nao ve -- mesmo com escopo `tudo`.
+  expect(await contarComo(db, a.semVer, CONTAS_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+test('12.1: a conta do espaco PESSOAL continua visivel a quem e dono dela', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme pessoal', ver: 'ver_contas' });
+
+  // O gatilho de signup cria um espaco pessoal com a conta "Carteira" para cada
+  // usuario, e la a pessoa e DONA -- `espacos_onde_posso` inclui o dono.
+  const { rows } = await db.query<{ id: string }>(
+    `select e.id from public.espacos e
+      join public.espaco_membros m on m.espaco_id = e.id
+     where e.pessoal and m.usuario_id = $1`,
+    [a.semVer],
+  );
+  const pessoal = rows[0].id;
+
+  // ANCORA POSITIVA: ele continua vendo a Carteira do proprio espaco pessoal...
+  expect(await contarComo(db, a.semVer, CONTAS_NO_ESPACO, [pessoal])).toBe(1);
+  // ...e mesmo assim nao alcanca a conta da EMPRESA, onde lhe falta o verbo.
+  expect(await contarComo(db, a.semVer, CONTAS_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+test('12.4: conciliacoes continuam delegando a conta, sem perna propria', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme conciliacao', ver: 'ver_contas' });
+  await db.query(
+    `insert into public.conciliacoes (espaco_id, conta_id, data_referencia, saldo_do_banco, saldo_do_sistema)
+     values ($1, $2, date '2026-02-10', 0, 0)`,
+    [a.espaco, a.conta],
+  );
+
+  // ANCORA POSITIVA: a conciliacao existe e sobe pela conta.
+  expect(await contarComo(db, a.dono, CONCILIACOES_NO_ESPACO, [a.espaco])).toBe(1);
+  expect(await contarComo(db, a.comVer, CONCILIACOES_NO_ESPACO, [a.espaco])).toBe(1);
+  // E some junto com ela.
+  expect(await contarComo(db, a.semVer, CONCILIACOES_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+test('12.3: fornecedores -- `ver_contas` governa o cadastro de contraparte', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme fornecedor', ver: 'ver_contas' });
+  await db.query(
+    `insert into public.fornecedores (espaco_id, nome) values ($1, 'Grafica Sol')`,
+    [a.espaco],
+  );
+
+  // ANCORA POSITIVA: o fornecedor existe e o dono o ve.
+  expect(await contarComo(db, a.dono, FORNECEDORES_NO_ESPACO, [a.espaco])).toBe(1);
+  expect(await contarComo(db, a.comVer, FORNECEDORES_NO_ESPACO, [a.espaco])).toBe(1);
+  expect(await contarComo(db, a.semVer, FORNECEDORES_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+test('12.3: fornecedores NAO ganham view de escolha nesta fase', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ table_name: string }>(
+    `select table_name from information_schema.views
+      where table_schema = 'public' and table_name like '%_para_escolha'
+      order by table_name`,
+  );
+  // ANCORA POSITIVA: as DUAS views de escolha da fase existem...
+  expect(rows.map((r) => r.table_name)).toEqual([
+    'clientes_para_escolha',
+    'contas_para_escolha',
+  ]);
+  // ...e nenhuma terceira nasceu de carona (nenhuma tela de outro modulo
+  // consome fornecedor hoje -- grep de 22/09).
+  await db.close();
+});
+
+test('4.1: clientes -- `ver_comercial` governa a carteira', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme carteira', ver: 'ver_comercial' });
+
+  // ANCORA POSITIVA: o cliente da fabrica existe e o dono o ve.
+  expect(await contarComo(db, a.dono, CLIENTES_NO_ESPACO, [a.espaco])).toBe(1);
+  expect(await contarComo(db, a.comVer, CLIENTES_NO_ESPACO, [a.espaco])).toBe(1);
+  expect(await contarComo(db, a.semVer, CLIENTES_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+// ─── D6 -- as duas views de escolha ─────────────────────────────────────────
+
+test('D6: quem lanca le contas_para_escolha SEM ver a tabela de contas', async () => {
+  const db = await bancoComMigrationsReais();
+  // O cargo COM `ver_vendas` (e `lancar`) e o consumidor; o SEM so tem `lancar`,
+  // e `lancar` ja e verbo consumidor da view.
+  const a = await espacoComTresAtores(db, { nome: 'Acme escolha', ver: 'ver_vendas' });
+
+  // ANCORA POSITIVA: os dois leem a VIEW -- ela existe e responde.
+  expect(await contarComo(db, a.comVer, VIEW_CONTAS_NO_ESPACO, [a.espaco])).toBe(1);
+  expect(await contarComo(db, a.semVer, VIEW_CONTAS_NO_ESPACO, [a.espaco])).toBe(1);
+  // E nenhum dos dois alcanca a TABELA: nenhum tem `ver_contas`.
+  expect(await contarComo(db, a.comVer, CONTAS_NO_ESPACO, [a.espaco])).toBe(0);
+  expect(await contarComo(db, a.semVer, CONTAS_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+test('D6: cargo sem NENHUM verbo consumidor le ZERO linhas da view de contas', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme sem escolha', ver: 'ver_suporte' });
+  // `ver_suporte` NAO e verbo consumidor de conta -- e o cargo nao tem mais nada.
+  const soChamados = await membroCom(db, a, {
+    nome: 'So chamados', escopo: 'proprios', verbos: ['ver_suporte'],
+  });
+
+  // ANCORA POSITIVA: a conta existe e o dono a ve pela view.
+  expect(await contarComo(db, a.dono, VIEW_CONTAS_NO_ESPACO, [a.espaco])).toBe(1);
+  // E quem so tem `ver_suporte` nao.
+  expect(await contarComo(db, soChamados, VIEW_CONTAS_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+test('D6: cargo sem NENHUM verbo consumidor le ZERO linhas da view de clientes', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme sem carteira', ver: 'ver_contas' });
+  // `conciliar_banco` consome CONTA, nunca CLIENTE -- e a escolha e de proposito:
+  // ela prova que a uniao de cada view e a SUA, e nao a soma das duas.
+  const soConciliador = await membroCom(db, a, {
+    nome: 'So conciliador', escopo: 'proprios', verbos: ['conciliar_banco'],
+  });
+
+  // ANCORA POSITIVA: o cliente existe, o dono o ve pela view, e o conciliador
+  // alcanca a view de CONTAS -- logo a sessao dele esta montada.
+  expect(await contarComo(db, a.dono, VIEW_CLIENTES_NO_ESPACO, [a.espaco])).toBe(1);
+  expect(await contarComo(db, soConciliador, VIEW_CONTAS_NO_ESPACO, [a.espaco])).toBe(1);
+  // E ainda assim ele le ZERO da view de clientes.
+  expect(await contarComo(db, soConciliador, VIEW_CLIENTES_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+test('D6: a view de contas NAO expoe saldo, limite nem ciclo do cartao', async () => {
+  const db = await bancoComMigrationsReais();
+  // ANCORA POSITIVA: a view existe e tem exatamente as cinco colunas de
+  // identificacao, nesta ordem.
+  expect(await colunasDaView(db, 'contas_para_escolha')).toEqual([
+    'id', 'espaco_id', 'nome', 'tipo', 'arquivada',
+  ]);
+  await db.close();
+});
+
+test('D6: a view de clientes NAO expoe documento, contato nem observacoes', async () => {
+  const db = await bancoComMigrationsReais();
+  // ANCORA POSITIVA: a view existe, com as tres colunas de identificacao mais a
+  // marca de completude -- e NADA do documento, do contato ou do endereco.
+  expect(await colunasDaView(db, 'clientes_para_escolha')).toEqual([
+    'id', 'espaco_id', 'nome', 'tem_documento',
+  ]);
+  await db.close();
+});
+
+test('D6: a tabela de contas TEM as colunas de valor que a view deixou de fora', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ column_name: string }>(
+    `select column_name from information_schema.columns
+      where table_schema = 'public' and table_name = 'contas'
+        and column_name in ('saldo_inicial','incluir_no_saldo_geral',
+                            'dia_fechamento','dia_vencimento')
+      order by column_name`,
+  );
+  // ANCORA POSITIVA: as quatro colunas EXISTEM na tabela -- o teste de colunas
+  // da view acima recorta de verdade, e nao passa por elas nunca terem existido.
+  expect(rows.map((r) => r.column_name)).toEqual([
+    'dia_fechamento', 'dia_vencimento', 'incluir_no_saldo_geral', 'saldo_inicial',
+  ]);
+  await db.close();
+});
+
+test('D6: `tem_documento` da view e a COLUNA de clientes, e nao o documento', async () => {
+  const db = await bancoComMigrationsReais();
+  // ESCOPO `proprios` de proposito: `cliente_documentos_select` (0055:884-890)
+  // libera so quem tem escopo `tudo`, e o cargo padrao da fabrica e `tudo` --
+  // com ele o `toBe(0)` do numero ficaria verde por motivo nenhum.
+  const a = await espacoComTresAtores(db, {
+    nome: 'Acme doc', ver: 'ver_vendas', escopo: 'proprios',
+  });
+  // O gatilho `trg_cliente_documento_marca` (0055:751-762) acende a marca.
+  await db.query(
+    `insert into public.cliente_documentos (espaco_id, cliente_id, documento, tipo)
+     values ($1, $2, '11222333000181', 'cnpj')`,
+    [a.espaco, a.cliente],
+  );
+
+  const marca = await comoUsuario(db, a.comVer, async () => {
+    const { rows } = await db.query<{ tem_documento: boolean }>(
+      `select tem_documento from public.clientes_para_escolha where espaco_id = $1`,
+      [a.espaco],
+    );
+    return rows[0]?.tem_documento ?? null;
+  });
+  // ANCORA POSITIVA: a marca chega ACESA ate quem so tem `ver_vendas`.
+  expect(marca).toBe(true);
+  // E o NUMERO continua fora do alcance dele: `cliente_documentos` e lida so
+  // por escopo `tudo`, e a view nao a toca.
+  expect(
+    await contarComo(
+      db, a.comVer,
+      'select count(*)::int as n from public.cliente_documentos where espaco_id = $1',
+      [a.espaco],
+    ),
+  ).toBe(0);
+  // ANCORA da ancora: a linha do documento EXISTE (o superusuario a ve) -- o
+  // zero acima e recorte, nao cenario vazio.
+  const { rows: cru } = await db.query<{ n: number }>(
+    'select count(*)::int as n from public.cliente_documentos where espaco_id = $1',
+    [a.espaco],
+  );
+  expect(Number(cru[0].n)).toBe(1);
+  await db.close();
+});
+
+test('D6: as duas views NAO sao security_invoker -- e isso e o ponto', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ relname: string; invoker: boolean }>(
+    `select c.relname,
+            exists (select 1 from unnest(coalesce(c.reloptions, '{}')) as o(opcao)
+                     where o.opcao ~* '^security_invoker=(true|on|yes|1)$') as invoker
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public'
+        and c.relname in ('contas_para_escolha', 'clientes_para_escolha',
+                          'titulos_em_aberto', 'chamados_com_sla')
+      order by c.relname`,
+  );
+  const mapa = Object.fromEntries(rows.map((r) => [r.relname, r.invoker]));
+  // ANCORA POSITIVA: as duas views ANTIGAS continuam `security_invoker` -- a
+  // doutrina delas nao foi tocada.
+  expect(mapa.titulos_em_aberto).toBe(true);
+  expect(mapa.chamados_com_sla).toBe(true);
+  // E as duas novas NAO sao: o `where` proprio delas e o portao.
+  expect(mapa.contas_para_escolha).toBe(false);
+  expect(mapa.clientes_para_escolha).toBe(false);
+  await db.close();
+});
+
+test('D6: o grant das duas views e so para `authenticated` -- `anon` fica fora', async () => {
+  const db = await bancoComMigrationsReais();
+  const { rows } = await db.query<{ auth_contas: boolean; auth_cli: boolean; anon_contas: boolean; anon_cli: boolean }>(
+    `select has_table_privilege('authenticated', 'public.contas_para_escolha',   'select') as auth_contas,
+            has_table_privilege('authenticated', 'public.clientes_para_escolha', 'select') as auth_cli,
+            has_table_privilege('anon',          'public.contas_para_escolha',   'select') as anon_contas,
+            has_table_privilege('anon',          'public.clientes_para_escolha', 'select') as anon_cli`,
+  );
+  // ANCORA POSITIVA: `authenticated` LE as duas -- o grant fino pegou depois do
+  // martelo do `revoke`.
+  expect(rows[0].auth_contas).toBe(true);
+  expect(rows[0].auth_cli).toBe(true);
+  // E `anon` nao le nenhuma das duas.
+  expect(rows[0].anon_contas).toBe(false);
+  expect(rows[0].anon_cli).toBe(false);
+  await db.close();
+});
+
+test('D6: a view nao vaza entre empresas', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme A', ver: 'ver_vendas' });
+  const b = await espacoComTresAtores(db, { nome: 'Acme B', ver: 'ver_vendas' });
+
+  // ANCORA POSITIVA: cada um le a conta da PROPRIA empresa pela view.
+  expect(await contarComo(db, a.comVer, VIEW_CONTAS_NO_ESPACO, [a.espaco])).toBe(1);
+  expect(await contarComo(db, b.comVer, VIEW_CONTAS_NO_ESPACO, [b.espaco])).toBe(1);
+  // E nenhum dos dois alcanca a conta do vizinho -- apesar de as DUAS existirem.
+  expect(await contarComo(db, a.comVer, VIEW_CONTAS_NO_ESPACO, [b.espaco])).toBe(0);
+  expect(await contarComo(db, b.comVer, VIEW_CONTAS_NO_ESPACO, [a.espaco])).toBe(0);
+  const { rows } = await db.query<{ n: number }>(
+    'select count(*)::int as n from public.contas where espaco_id in ($1, $2)',
+    [a.espaco, b.espaco],
+  );
+  expect(Number(rows[0].n)).toBe(2);
+  await db.close();
+});
+
+test('D6: `ver_vendas` le a view de clientes sem alcancar a carteira', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme cliente escolha', ver: 'ver_vendas' });
+
+  // ANCORA POSITIVA: ele escolhe o cliente pelo nome.
+  expect(await contarComo(db, a.comVer, VIEW_CLIENTES_NO_ESPACO, [a.espaco])).toBe(1);
+  const nome = await comoUsuario(db, a.comVer, async () => {
+    const { rows } = await db.query<{ nome: string }>(
+      `select nome from public.clientes_para_escolha where espaco_id = $1`,
+      [a.espaco],
+    );
+    return rows[0]?.nome ?? null;
+  });
+  expect(nome).toBe('Padaria Central');
+  // E nao alcanca a tabela completa: ele nao tem `ver_comercial`.
+  expect(await contarComo(db, a.comVer, CLIENTES_NO_ESPACO, [a.espaco])).toBe(0);
+  // Quem so tem `lancar` nao e consumidor de cliente: zero na view tambem.
+  expect(await contarComo(db, a.semVer, VIEW_CLIENTES_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+// ─── D6 -- um caso POR VERBO CONSUMIDOR, em cada uniao ──────────────────────
+//
+// 🔴 UM VERBO SO EM CADA CARGO. Se o cargo trouxesse `lancar` de brinde (como o
+// da fabrica traz), todo caso da view de contas ficaria verde pelo `lancar` e a
+// queda de qualquer outro verbo da uniao passaria despercebida.
+
+for (const verbo of CONSUMIDORES_DE_CONTA) {
+  test(`D6: \`${verbo}\` sozinho le id e nome na view de contas`, async () => {
+    const db = await bancoComMigrationsReais();
+    const a = await espacoComTresAtores(db, { nome: `Acme ${verbo}`, ver: 'ver_orcamento' });
+    const so = await membroCom(db, a, { nome: `So ${verbo}`, verbos: [verbo] });
+
+    // ANCORA POSITIVA: a conta existe e o dono a ve pela view.
+    expect(await contarComo(db, a.dono, VIEW_CONTAS_NO_ESPACO, [a.espaco])).toBe(1);
+
+    const linhas = await comoUsuario(db, so, async () => {
+      const { rows } = await db.query<{ id: string; nome: string }>(
+        `select id, nome from public.contas_para_escolha where espaco_id = $1`,
+        [a.espaco],
+      );
+      return rows;
+    });
+    expect(linhas).toEqual([{ id: a.conta, nome: 'Banco' }]);
+
+    // E a TABELA continua fechada, a nao ser para o verbo do modulo dono.
+    expect(await contarComo(db, so, CONTAS_NO_ESPACO, [a.espaco])).toBe(
+      verbo === 'ver_contas' ? 1 : 0,
+    );
+    await db.close();
+  });
+}
+
+for (const verbo of CONSUMIDORES_DE_CLIENTE) {
+  test(`D6: \`${verbo}\` sozinho le id e nome na view de clientes`, async () => {
+    const db = await bancoComMigrationsReais();
+    const a = await espacoComTresAtores(db, { nome: `Acme cli ${verbo}`, ver: 'ver_orcamento' });
+    const so = await membroCom(db, a, { nome: `So ${verbo}`, verbos: [verbo] });
+
+    // ANCORA POSITIVA: o cliente existe e o dono o ve pela view.
+    expect(await contarComo(db, a.dono, VIEW_CLIENTES_NO_ESPACO, [a.espaco])).toBe(1);
+
+    const linhas = await comoUsuario(db, so, async () => {
+      const { rows } = await db.query<{ id: string; nome: string }>(
+        `select id, nome from public.clientes_para_escolha where espaco_id = $1`,
+        [a.espaco],
+      );
+      return rows;
+    });
+    expect(linhas).toEqual([{ id: a.cliente, nome: 'Padaria Central' }]);
+
+    // E a TABELA continua fechada, a nao ser para o verbo do modulo dono.
+    expect(await contarComo(db, so, CLIENTES_NO_ESPACO, [a.espaco])).toBe(
+      verbo === 'ver_comercial' ? 1 : 0,
+    );
+    await db.close();
+  });
+}

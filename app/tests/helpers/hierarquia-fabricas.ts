@@ -146,6 +146,45 @@ export async function cargoCom(
 }
 
 /**
+ * Um membro NOVO do espaco, com um cargo que tem EXATAMENTE os verbos pedidos.
+ *
+ * 🔴 EXISTE PARA O TESTE "UM VERBO SO". `espacoComTresAtores` monta o cargo do
+ * `comVer` com `['lancar', <ver>]` -- e `lancar` E VERBO CONSUMIDOR das views de
+ * escolha (D6). Provar "o verbo X sozinho abre a view" com aquele cargo seria
+ * teatro: a view responderia pelo `lancar` e o teste ficaria verde mesmo se X
+ * tivesse caido da uniao. Aqui os verbos sao os que o chamador escreveu, e mais
+ * nenhum.
+ *
+ * `criarUsuario` (e nao um `insert` cru em `auth.users`) porque e ele que
+ * dispara o gatilho REAL de signup.
+ */
+export async function membroCom(
+  db: PGlite,
+  a: TresAtores,
+  opcoes: {
+    nome: string;
+    verbos: string[];
+    escopo?: 'tudo' | 'setor' | 'proprios';
+    setor?: string | null;
+  },
+): Promise<string> {
+  const cargo = await cargoCom(db, a.espaco, {
+    nome: `${opcoes.nome} ${randomUUID().slice(0, 8)}`,
+    escopo: opcoes.escopo ?? 'tudo',
+    verbos: opcoes.verbos,
+  });
+  const uid = await criarUsuario(db, {
+    email: `membro-${randomUUID().slice(0, 8)}@hierarquia.local`,
+  });
+  await db.query(
+    `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id, setor_id)
+     values ($1, $2, 'membro', $3, $4)`,
+    [a.espaco, uid, cargo, opcoes.setor === undefined ? a.setor : opcoes.setor],
+  );
+  return uid;
+}
+
+/**
  * `select count(*)` sob a sessao do usuario dado, com RLS valendo.
  *
  * 🔴 NAO ANINHE: `comoUsuario` limpa o GUC na saida, e uma chamada dentro de
