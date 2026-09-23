@@ -478,17 +478,703 @@ grant select on public.clientes_para_escolha to authenticated;
 revoke insert, update, delete on public.contas_para_escolha    from authenticated, anon, public;
 revoke insert, update, delete on public.clientes_para_escolha  from authenticated, anon, public;
 
--- === BLOCO G (PARCIAL -- Task 5) ===========================================
--- ELE AFERE SO O QUE EXISTE NESTA PASSADA (BLOCOS A, B e C), e isso e regra do
+-- === BLOCO D -- AS SETE RPCS `security definer` DE LEITURA ==================
+--  `security definer` RODA COM A RLS FORA DO CAMINHO. Sem checagem no corpo,
+-- um cargo sem `ver_contas` continuaria somando a posicao de caixa da empresa
+-- inteira por RPC, com as policies do BLOCO C intactas. Esta e a porta lateral.
+--
+--  TODA REPUBLICACAO AQUI E COPIA LITERAL DO CORPO VIVO, com DUAS mudancas: a
+-- linha do marcador (`-- 0068 ` / `-- 0064 ` vira `-- 0071 `) e a insercao da
+-- guarda. Procedencia:
+--   saldo_efetivado_da_conta  <- 0068_contas_fase2.sql:179-219
+--   posicao_de_caixa          <- 0068_contas_fase2.sql:1338-1400
+--   titulos_por_faixa         <- 0068_contas_fase2.sql:1426-1494
+--   projecao_de_caixa         <- 0068_contas_fase2.sql:1584-1798
+--   previa_de_vencimentos     <- 0064_suporte.sql:1759-1794
+--   consumo_de_horas          <- 0064_suporte.sql:2214-2286
+--   horas_a_faturar           <- 0064_suporte.sql:2637-2702
+--  As tres da 0064 NAO TINHAM linha de marcador: nelas ele nasce aqui, como
+-- primeira linha depois do `begin`.
+--
+--  A ASSINATURA TEM DE SER EXATA. `create or replace` com assinatura diferente
+-- cria SOBRECARGA -- a regra velha continua viva e chamavel, e nada reclama. A
+-- assercao D1 conta as sete por `pg_proc` e cobra o marcador.
+--
+--  A ORDEM DAS GUARDAS: PARAMETRO PRIMEIRO, VERBO DEPOIS. `null in (select ...)`
+-- e NULL, e `if not NULL` NAO ENTRA NO RAMO -- e assim que uma guarda vira
+-- fail-open (medido em 09/09). Por isso toda checagem de verbo vai dentro de
+-- `coalesce(..., false)`, e nunca antes da guarda de parametro nulo.
+--  EM `projecao_de_caixa` AS GUARDAS DE PARAMETRO SAO DUAS (nulo e a faixa de
+-- 1 a 104, as duas 22023) e a do verbo entra depois das DUAS: colocada no meio,
+-- ela trocaria o 22023 de "104 semanas e o teto" por 42501 e mudaria o contrato
+-- de uma validacao que nada tem a ver com permissao.
+--
+--  DIVERGENCIA REGISTRADA (a mensagem de Contas): o texto do plano era
+-- 'voce nao tem acesso a Contas nesta empresa', sem o verbo. As tres de Contas
+-- levam `(ver_contas)` no fim, como as de Suporte e Faturamento -- mesma razao:
+-- a mensagem e o unico jeito de um teste distinguir ESTE 42501 de outro.
+
+--  A EXCECAO DO BLOCO, E A RAZAO E DE DOMINIO: `saldo_efetivado_da_conta` e
+-- `language sql`, NAO recebe espaco (recebe uma CONTA) e e chamada POR LINHA
+-- dentro de `posicao_de_caixa` (0068:1367,1377), `projecao_de_caixa`
+-- (0068:1620), `abrir_conciliacao` (0068:313) e `fechar_conciliacao`
+-- (0068:393). O proprio SQL da 0068 declara o que ela e: "saldo_efetivado_da_
+-- conta FILTRA" (0068:703) -- ela e o ESPELHO da policy, e policy filtra, nao
+-- levanta. Logo ela ganha o verbo como PERNA DE FILTRO, nas tres subconsultas,
+-- e continua devolvendo 0 para quem nao alcanca a conta -- que e o que ela ja
+-- fazia para quem nao e membro. As outras SEIS levantam 42501.
+create or replace function public.saldo_efetivado_da_conta(p_conta uuid, p_ate date)
+returns numeric
+language sql
+stable
+security definer
+set search_path = ''
+as $fn$
+  -- 0071 -- saldo efetivado de uma conta ate uma data, atras de ver_contas
+  select
+    coalesce((select c.saldo_inicial
+                from public.contas c
+               where c.id = p_conta
+                 and c.espaco_id in (select public.espacos_meus())
+                 and c.espaco_id in (select public.espacos_onde_posso('ver_contas'::public.permissao_cargo))), 0)
+  + coalesce((
+      select sum(case when t.tipo = 'entrada' then t.valor else -t.valor end)
+        from public.transacoes t
+       where t.conta_id = p_conta
+         and t.data <= p_ate
+         and t.efetivada
+         and not exists (select 1 from public.titulo_baixas b where b.transacao_id = t.id)
+         and t.espaco_id in (select public.espacos_meus())
+         and t.espaco_id in (select public.espacos_onde_posso('ver_contas'::public.permissao_cargo))
+         and ( t.espaco_id in (select public.espacos_escopo_tudo())
+               or t.setor_id in (select public.meus_setores())
+               or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+               or t.criado_por = (select auth.uid()) )
+    ), 0)
+  + coalesce((
+      select sum(case when t.tipo = 'entrada'
+                      then  (b.valor_principal + b.juros + b.multa)
+                      else -(b.valor_principal + b.juros + b.multa) end)
+        from public.titulo_baixas b
+        join public.transacoes t on t.id = b.transacao_id
+       where b.conta_id = p_conta
+         and b.data_baixa <= p_ate
+         and t.espaco_id in (select public.espacos_meus())
+         and t.espaco_id in (select public.espacos_onde_posso('ver_contas'::public.permissao_cargo))
+         and ( t.espaco_id in (select public.espacos_escopo_tudo())
+               or t.setor_id in (select public.meus_setores())
+               or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+               or t.criado_por = (select auth.uid()) )
+    ), 0);
+$fn$;
+
+revoke all on function public.saldo_efetivado_da_conta(uuid, date) from public, anon;
+grant execute on function public.saldo_efetivado_da_conta(uuid, date) to authenticated;
+
+create or replace function public.posicao_de_caixa(p_espaco uuid)
+returns table (
+  conta_id        uuid,
+  nome            text,
+  tipo            public.tipo_conta,
+  saldo_efetivado numeric,
+  saldo_projetado numeric,
+  entra_no_total  boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_hoje date;
+  c_sem_ver constant text := U&'voc\00EA n\00E3o tem acesso a Contas nesta empresa (ver_contas)';
+begin
+  -- 0071 -- posicao de caixa por conta, atras de ver_contas
+  if p_espaco is null then
+    raise exception 'posicao_de_caixa exige o espaco' using errcode = '22023';
+  end if;
+
+  --  A GUARDA DO VERBO VEM DEPOIS DA DE PARAMETRO, SEMPRE. `null in (select
+  -- ...)` e NULL, e `if not NULL` NAO ENTRA NO RAMO: na ordem inversa, chamada
+  -- com espaco nulo PASSARIA pela guarda de permissao. Por isso o `coalesce`.
+  if not coalesce(p_espaco in (select public.espacos_onde_posso('ver_contas'::public.permissao_cargo)), false) then
+    raise exception '%', c_sem_ver using errcode = '42501';
+  end if;
+
+  v_hoje := public.hoje_no_espaco(p_espaco);
+
+  return query
+  select
+    c.id,
+    c.nome,
+    c.tipo,
+    public.saldo_efetivado_da_conta(c.id, v_hoje),
+    --  PROJETADO = TUDO o que vai ter andado (efetivado SEM corte de data)
+    -- MAIS o saldo dos titulos ainda pendentes daquela conta.
+    --  SEM CORTE DE DATA, e nao ate hoje (Rodada 1): lancamento efetivado com
+    -- data FUTURA e baixa com `data_baixa` FUTURA ficam fora do efetivado de
+    -- hoje -- e a baixa futura ja SAIU do `saldo_do_titulo` do pendente. Com o
+    -- corte em hoje, esse dinheiro sumia dos DOIS numeros. `'infinity'` pega
+    -- todos, e o efetivado da coluna ao lado continua cortando em hoje.
+    --  E `saldo_do_titulo`, nunca `valor`: com baixa parcial o valor de face
+    -- conta uma segunda vez o dinheiro que ja entrou.
+    public.saldo_efetivado_da_conta(c.id, 'infinity'::date)
+      + coalesce((
+          select sum(case when t.tipo = 'entrada'
+                          then  public.saldo_do_titulo(t.id)
+                          else -public.saldo_do_titulo(t.id) end)
+            from public.transacoes t
+           where t.conta_id = c.id
+             and not t.efetivada
+             --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
+             and t.espaco_id in (select public.espacos_meus())
+             and ( t.espaco_id in (select public.espacos_escopo_tudo())
+                   or t.setor_id in (select public.meus_setores())
+                   or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+                   or t.criado_por = (select auth.uid()) )
+        ), 0),
+    c.incluir_no_saldo_geral
+  from public.contas c
+  where c.espaco_id = p_espaco
+    and not c.arquivada
+    --  O predicado de `contas_select` (0024:266-268): conta nao tem setor.
+    and c.espaco_id in (select public.espacos_meus())
+  order by c.nome;
+end;
+$fn$;
+
+revoke all on function public.posicao_de_caixa(uuid) from public, anon;
+grant execute on function public.posicao_de_caixa(uuid) to authenticated;
+
+create or replace function public.titulos_por_faixa(
+  p_espaco uuid,
+  p_tipo   public.tipo_transacao
+)
+returns table (
+  faixa      text,
+  quantidade integer,
+  total      numeric
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_hoje date;
+  c_sem_ver constant text := U&'voc\00EA n\00E3o tem acesso a Contas nesta empresa (ver_contas)';
+begin
+  -- 0071 -- titulos pendentes por faixa de vencimento (12.1 e 12.3), atras de ver_contas
+  if p_espaco is null or p_tipo is null then
+    raise exception 'titulos_por_faixa exige o espaco e o tipo' using errcode = '22023';
+  end if;
+
+  --  A GUARDA DO VERBO VEM DEPOIS DA DE PARAMETRO, SEMPRE. `null in (select
+  -- ...)` e NULL, e `if not NULL` NAO ENTRA NO RAMO: na ordem inversa, chamada
+  -- com espaco nulo PASSARIA pela guarda de permissao. Por isso o `coalesce`.
+  if not coalesce(p_espaco in (select public.espacos_onde_posso('ver_contas'::public.permissao_cargo)), false) then
+    raise exception '%', c_sem_ver using errcode = '42501';
+  end if;
+
+  v_hoje := public.hoje_no_espaco(p_espaco);
+
+  return query
+  with pendentes as (
+    select
+      public.saldo_do_titulo(t.id) as saldo,
+      (t.data - v_hoje) as dias
+    from public.transacoes t
+    where t.espaco_id = p_espaco
+      and t.tipo = p_tipo
+      and not t.efetivada
+      and t.transferencia_id is null
+      --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
+      and t.espaco_id in (select public.espacos_meus())
+      and ( t.espaco_id in (select public.espacos_escopo_tudo())
+            or t.setor_id in (select public.meus_setores())
+            or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+            or t.criado_por = (select auth.uid()) )
+  ),
+  classificadas as (
+    select
+      case
+        when p.dias >  5   then 'a_vencer'
+        when p.dias >= 0   then 'vence_em_5'
+        when p.dias >= -30 then 'vencido_30'
+        when p.dias >= -60 then 'vencido_60'
+        else                    'vencido_60_mais'
+      end as rotulo,
+      p.saldo
+    from pendentes p
+    --  Titulo com saldo zerado nao e pendencia.
+    where p.saldo > 0
+  )
+  select
+    k.rotulo,
+    count(*)::integer,
+    sum(k.saldo)
+  from classificadas k
+  group by k.rotulo
+  --  ORDEM DE URGENCIA DECRESCENTE, a mesma de `ORDEM_FAIXAS` (aging.ts).
+  -- Faixa vazia e OMITIDA, como `agruparPorFaixa` faz.
+  order by array_position(
+    array['vencido_60_mais','vencido_60','vencido_30','vence_em_5','a_vencer'],
+    k.rotulo
+  );
+end;
+$fn$;
+
+revoke all on function public.titulos_por_faixa(uuid, public.tipo_transacao) from public, anon;
+grant execute on function public.titulos_por_faixa(uuid, public.tipo_transacao) to authenticated;
+
+create or replace function public.projecao_de_caixa(
+  p_espaco  uuid,
+  p_semanas integer
+)
+returns table (
+  semana_inicio   date,
+  entradas        numeric,
+  saidas          numeric,
+  saldo_acumulado numeric
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_hoje     date;
+  v_primeira date;
+  v_ultima   date;
+  v_caixa    numeric;
+  c_sem_ver constant text := U&'voc\00EA n\00E3o tem acesso a Contas nesta empresa (ver_contas)';
+begin
+  -- 0071 -- fluxo de caixa projetado, semana a semana (12.5), atras de ver_contas
+  if p_espaco is null or p_semanas is null then
+    raise exception 'projecao_de_caixa exige o espaco e o numero de semanas' using errcode = '22023';
+  end if;
+  if p_semanas < 1 or p_semanas > 104 then
+    raise exception 'projecao_de_caixa aceita de 1 a 104 semanas, recebeu %', p_semanas
+      using errcode = '22023';
+  end if;
+
+  --  A GUARDA DO VERBO VEM DEPOIS DA DE PARAMETRO, SEMPRE. `null in (select
+  -- ...)` e NULL, e `if not NULL` NAO ENTRA NO RAMO: na ordem inversa, chamada
+  -- com espaco nulo PASSARIA pela guarda de permissao. Por isso o `coalesce`.
+  if not coalesce(p_espaco in (select public.espacos_onde_posso('ver_contas'::public.permissao_cargo)), false) then
+    raise exception '%', c_sem_ver using errcode = '42501';
+  end if;
+
+  v_hoje     := public.hoje_no_espaco(p_espaco);
+  v_primeira := v_hoje - (extract(isodow from v_hoje)::integer - 1);
+  v_ultima   := v_primeira + (p_semanas * 7) - 1;
+
+  --  O PONTO DE PARTIDA: o que ja esta em caixa HOJE, no conjunto de contas do
+  -- caixa (o mesmo do fluxo, abaixo). `0.00` e nao `0`: escala 2, como o resto.
+  select coalesce(sum(public.saldo_efetivado_da_conta(c.id, v_hoje)), 0.00)
+    into v_caixa
+    from public.contas c
+   where c.espaco_id = p_espaco
+     and c.incluir_no_saldo_geral
+     and not c.arquivada
+     and c.tipo <> 'cartao'
+     and c.espaco_id in (select public.espacos_meus());
+
+  return query
+  with contas_caixa as (
+    --  O MESMO conjunto do caixa inicial, repetido literal.
+    select c.id
+      from public.contas c
+     where c.espaco_id = p_espaco
+       and c.incluir_no_saldo_geral
+       and not c.arquivada
+       and c.tipo <> 'cartao'
+       and c.espaco_id in (select public.espacos_meus())
+  ),
+  semanas as (
+    select v_primeira + (n * 7) as inicio
+      from generate_series(0, p_semanas - 1) as n
+  ),
+  ultimo_vencido as (
+    --  O FECHAMENTO do ciclo mais recente cujo vencimento ja passou (antes de
+    -- hoje), por cartao. Os ciclos sao mensais e o vencimento cai no maximo no
+    -- mes seguinte ao fechamento, entao quatro meses de candidatos bastam. O
+    -- vencimento e a mesma regra da perna (4) e de `gerar_fatura_de_cartao`.
+    select c.id as conta_id, max(cand.fech) as fech
+      from public.contas c
+      cross join lateral (
+        select public.ciclo_do_cartao(c.dia_fechamento, (v_hoje - make_interval(months => k))::date) as fech
+          from generate_series(0, 3) as k
+      ) cand
+     where c.espaco_id = p_espaco
+       and c.tipo = 'cartao'
+       and c.dia_fechamento is not null
+       and c.dia_vencimento is not null
+       and (case
+              when public.ciclo_do_cartao(c.dia_vencimento, cand.fech) > cand.fech
+                then public.ciclo_do_cartao(c.dia_vencimento, cand.fech)
+              else public.ciclo_do_cartao(c.dia_vencimento, (cand.fech + interval '1 month')::date)
+            end) < v_hoje
+     group by c.id
+  ),
+  fluxo as (
+    --  (1) TITULO PENDENTE, pelo saldo.
+    select t.data as quando, t.tipo as sentido, public.saldo_do_titulo(t.id) as quanto
+      from public.transacoes t
+     where t.espaco_id = p_espaco
+       and not t.efetivada
+       and t.transferencia_id is null
+       and t.conta_id in (select k.id from contas_caixa k)
+       and t.data <= v_ultima
+       --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
+       and t.espaco_id in (select public.espacos_meus())
+       and ( t.espaco_id in (select public.espacos_escopo_tudo())
+             or t.setor_id in (select public.meus_setores())
+             or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+             or t.criado_por = (select auth.uid()) )
+
+    union all
+
+    --  (2) EFETIVADO COM DATA FUTURA, pelo valor. "Sem baixa" pelo mesmo motivo
+    -- de `saldo_efetivado_da_conta`: titulo liquidado por baixa anda pela
+    -- baixa, perna (3), e nao pelo valor de face.
+    select t.data, t.tipo, t.valor
+      from public.transacoes t
+     where t.espaco_id = p_espaco
+       and t.efetivada
+       and t.data > v_hoje
+       and t.data <= v_ultima
+       and t.conta_id in (select k.id from contas_caixa k)
+       and not exists (select 1 from public.titulo_baixas b where b.transacao_id = t.id)
+       and ( t.transferencia_id is null
+             or not exists (select 1 from public.transacoes t2
+                             where t2.transferencia_id = t.transferencia_id
+                               and t2.id <> t.id
+                               and t2.conta_id in (select k.id from contas_caixa k)) )
+       --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
+       and t.espaco_id in (select public.espacos_meus())
+       and ( t.espaco_id in (select public.espacos_escopo_tudo())
+             or t.setor_id in (select public.meus_setores())
+             or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+             or t.criado_por = (select auth.uid()) )
+
+    union all
+
+    --  (3) BAIXA COM DATA FUTURA, pelo que move dinheiro, na conta em que ela cai.
+    select b.data_baixa, t.tipo, (b.valor_principal + b.juros + b.multa)
+      from public.titulo_baixas b
+      join public.transacoes t on t.id = b.transacao_id
+     where t.espaco_id = p_espaco
+       and b.data_baixa > v_hoje
+       and b.data_baixa <= v_ultima
+       and b.conta_id in (select k.id from contas_caixa k)
+       --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
+       and t.espaco_id in (select public.espacos_meus())
+       and ( t.espaco_id in (select public.espacos_escopo_tudo())
+             or t.setor_id in (select public.meus_setores())
+             or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+             or t.criado_por = (select auth.uid()) )
+
+    union all
+
+    --  (4) COMPRA DE CARTAO, no vencimento da fatura do ciclo dela. Soma o que
+    -- esta EM ABERTO na compra visivel, nunca o total da fatura.
+    select v.venc, t.tipo, public.saldo_do_titulo(t.id)
+      from public.transacoes t
+      join public.contas c on c.id = t.conta_id
+      left join ultimo_vencido uv on uv.conta_id = c.id
+      cross join lateral (
+        select case
+                 when c.dia_fechamento is null then null
+                 when t.data <= public.ciclo_do_cartao(c.dia_fechamento, t.data)
+                   then public.ciclo_do_cartao(c.dia_fechamento, t.data)
+                 else public.ciclo_do_cartao(c.dia_fechamento, (t.data + interval '1 month')::date)
+               end as fech
+      ) f
+      cross join lateral (
+        select case
+                 when f.fech is null or c.dia_vencimento is null then t.data
+                 when public.ciclo_do_cartao(c.dia_vencimento, f.fech) > f.fech
+                   then public.ciclo_do_cartao(c.dia_vencimento, f.fech)
+                 else public.ciclo_do_cartao(c.dia_vencimento, (f.fech + interval '1 month')::date)
+               end as venc
+      ) v
+     where t.espaco_id = p_espaco
+       and c.espaco_id = p_espaco
+       --  SEM filtro de `arquivada`: arquivar o cartao nao quita a divida.
+       and c.tipo = 'cartao'
+       and t.transferencia_id is null
+       and v.venc <= v_ultima
+       --  CICLO JA PAGO sai: o pagamento foi uma transferencia do banco, e ela ja
+       -- esta no caixa de hoje (ou na perna (2), se tiver data futura).
+       and not exists (select 1 from public.fatura_de_cartao fc
+                        where fc.conta_id = t.conta_id
+                          and fc.fechamento = f.fech
+                          and fc.paga_em is not null)
+       --  VENCIMENTO PASSADO so entra se for o ciclo MAIS RECENTE ja vencido OU
+       -- uma fatura EMITIDA e nao paga. Um `or` so: o ciclo que e as duas coisas
+       -- conta uma vez.
+       and ( v.venc >= v_primeira
+             or f.fech = uv.fech
+             or exists (select 1 from public.fatura_de_cartao fe
+                         where fe.conta_id = t.conta_id
+                           and fe.fechamento = f.fech
+                           and fe.paga_em is null) )
+       --  O PREDICADO DA POLICY DE `transacoes` (0032:289-295), literal.
+       and t.espaco_id in (select public.espacos_meus())
+       and ( t.espaco_id in (select public.espacos_escopo_tudo())
+             or t.setor_id in (select public.meus_setores())
+             or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+             or t.criado_por = (select auth.uid()) )
+  ),
+  movimento as (
+    select
+      --  O QUE VENCEU E NAO ANDOU E CAIXA ESPERADO, nao caixa perdido: e
+      -- dobrado para a PRIMEIRA semana da janela em vez de sumir do grafico.
+      greatest(x.quando - (extract(isodow from x.quando)::integer - 1), v_primeira) as semana,
+      sum(case when x.sentido = 'entrada' then x.quanto else 0.00 end) as ent,
+      sum(case when x.sentido = 'saida'   then x.quanto else 0.00 end) as sai
+    from fluxo x
+    where x.quanto > 0
+    group by 1
+  )
+  select
+    s.inicio,
+    coalesce(m.ent, 0.00),
+    coalesce(m.sai, 0.00),
+    v_caixa
+      + sum(coalesce(m.ent, 0.00) - coalesce(m.sai, 0.00))
+          over (order by s.inicio rows between unbounded preceding and current row)
+  from semanas s
+  left join movimento m on m.semana = s.inicio
+  order by s.inicio;
+end;
+$fn$;
+
+revoke all on function public.projecao_de_caixa(uuid, integer) from public, anon;
+grant execute on function public.projecao_de_caixa(uuid, integer) to authenticated;
+
+create or replace function public.previa_de_vencimentos(p_politica uuid, p_inicio timestamptz)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_pol     constant text := U&'pol\00EDtica n\00E3o encontrada';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_sem_ver_sup constant text := U&'voc\00EA n\00E3o tem acesso ao Suporte nesta empresa (ver_suporte)';
+  v_espaco uuid;
+  v_snap   jsonb;
+  v_inicio timestamptz;
+  v_saida  jsonb := '{}'::jsonb;
+  v_p      text;
+  v_venc   record;
+begin
+  -- 0071 -- previa dos vencimentos de SLA da politica (9.5), atras de ver_suporte
+  select p.espaco_id into v_espaco from public.politicas_sla p where p.id = p_politica;
+  if not found then
+    raise exception '%', c_sem_pol using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from public.espaco_membros m
+                  where m.espaco_id = v_espaco and m.usuario_id = (select auth.uid()) and m.ativo) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+  --  A GUARDA DO VERBO, DEPOIS DA DE VINCULO. `coalesce` porque `v_espaco`
+  -- nulo faria `in (select ...)` devolver NULL e `if not NULL` nao entrar no
+  -- ramo -- o molde do fail-open medido em 09/09.
+  if not coalesce(v_espaco in (select public.espacos_onde_posso('ver_suporte'::public.permissao_cargo)), false) then
+    raise exception '%', c_sem_ver_sup using errcode = '42501';
+  end if;
+  --  O NULO DE `p_inicio` E DADO: "agora".
+  v_inicio := coalesce(p_inicio, pg_catalog.now());
+  v_snap := public.snapshot_de_politica(p_politica);
+  foreach v_p in array array['urgente', 'alta', 'normal', 'baixa'] loop
+    select * into v_venc from public.vencimentos_pelo_snapshot(v_inicio, v_snap, v_p::public.prioridade_chamado, 0);
+    v_saida := v_saida || pg_catalog.jsonb_build_object(v_p, pg_catalog.jsonb_build_object(
+      'primeira_resposta_vence_em', v_venc.primeira_resposta_vence_em,
+      'resolucao_vence_em', v_venc.resolucao_vence_em));
+  end loop;
+  return v_saida;
+end $$;
+
+revoke all on function public.previa_de_vencimentos(uuid, timestamptz) from public, anon;
+grant execute on function public.previa_de_vencimentos(uuid, timestamptz) to authenticated;
+
+create or replace function public.consumo_de_horas(p_contrato uuid, p_referencia date)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao   constant text := U&'sess\00E3o ausente';
+  c_sem_args     constant text := U&'informe o contrato e a data de refer\00EAncia';
+  c_sem_contrato constant text := U&'contrato n\00E3o encontrado';
+  c_sem_ver_sup constant text := U&'voc\00EA n\00E3o tem acesso ao Suporte nesta empresa (ver_suporte)';
+  v_uid       uuid := (select auth.uid());
+  v_ct        public.contratos%rowtype;
+  v_per       record;
+  v_fech      public.contrato_fechamentos_horas%rowtype;
+  v_consumido numeric;
+  v_saldo     numeric;
+  v_exc       numeric;
+begin
+  -- 0071 -- consumo de horas do contrato no periodo (7.2), atras de ver_suporte
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_contrato is null or p_referencia is null then
+    raise exception '%', c_sem_args using errcode = '22023';
+  end if;
+  select * into v_ct from public.contratos ct where ct.id = p_contrato;
+  --  Contrato de OUTRA empresa e contrato INEXISTENTE: a MESMA resposta.
+  if not found
+     or not exists (select 1 from public.espaco_membros m
+                     where m.espaco_id = v_ct.espaco_id and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_contrato using errcode = 'P0002';
+  end if;
+  --  A GUARDA DO VERBO, DEPOIS DA DE CONTRATO. `coalesce` pelo mesmo motivo
+  -- de sempre: `null in (select ...)` e NULL e `if not NULL` nao levanta.
+  if not coalesce(v_ct.espaco_id in (select public.espacos_onde_posso('ver_suporte'::public.permissao_cargo)), false) then
+    raise exception '%', c_sem_ver_sup using errcode = '42501';
+  end if;
+  --  O NULO DA FRANQUIA E DADO: contrato sem pacote.
+  if v_ct.horas_franquia_periodo is null then
+    return pg_catalog.jsonb_build_object('tem_pacote', false);
+  end if;
+  select * into v_per from public.periodo_do_contrato(p_contrato, p_referencia);
+  if v_per.periodo_inicio is null then
+    return pg_catalog.jsonb_build_object('tem_pacote', true, 'fechado', false, 'periodo_inicio', null);
+  end if;
+
+  select * into v_fech from public.contrato_fechamentos_horas f
+   where f.contrato_id = p_contrato and f.periodo_inicio = v_per.periodo_inicio and f.situacao = 'fechado';
+  if found then
+    return pg_catalog.jsonb_build_object(
+      'tem_pacote', true, 'fechado', true,
+      'periodo_inicio', v_per.periodo_inicio, 'periodo_fim', v_per.periodo_fim,
+      'franquia_horas', v_fech.franquia_horas, 'consumido_horas', v_fech.consumido_horas,
+      'saldo_disponivel_horas', v_fech.saldo_anterior_usado_horas,
+      'excedente_horas', v_fech.excedente_horas, 'valor_excedente', v_fech.valor_excedente);
+  end if;
+
+  select coalesce(round(sum(a.minutos * a.fator_consumo) / 60.0, 2), 0) into v_consumido
+    from public.apontamentos a join public.chamados ch on ch.id = a.chamado_id
+   where ch.contrato_id = p_contrato and a.faturavel
+     --  Chamado CANCELADO e servico nao prestado: nao consome o pacote (revisao da T5).
+     and ch.status <> 'cancelado'
+     and a.data_trabalho between v_per.periodo_inicio and v_per.periodo_fim;
+  select coalesce(sum(f.saldo_gerado_horas
+                      - coalesce((select sum(s.horas) from public.contrato_saldo_consumos s
+                                   where s.fechamento_origem_id = f.id), 0)), 0)
+    into v_saldo
+    from public.contrato_fechamentos_horas f
+   where f.contrato_id = p_contrato and f.situacao = 'fechado' and f.saldo_gerado_horas > 0
+     and f.saldo_expira_apos >= v_per.periodo_fim and f.periodo_inicio < v_per.periodo_inicio;
+  v_exc := greatest(v_consumido - v_ct.horas_franquia_periodo - v_saldo, 0);
+  return pg_catalog.jsonb_build_object(
+    'tem_pacote', true, 'fechado', false,
+    'periodo_inicio', v_per.periodo_inicio, 'periodo_fim', v_per.periodo_fim,
+    'franquia_horas', v_ct.horas_franquia_periodo, 'consumido_horas', v_consumido,
+    'saldo_disponivel_horas', v_saldo, 'excedente_horas', v_exc,
+    'valor_excedente', round(v_exc * v_ct.valor_hora_excedente, 2));
+end $$;
+
+revoke all on function public.consumo_de_horas(uuid, date) from public, anon;
+grant execute on function public.consumo_de_horas(uuid, date) to authenticated;
+
+create or replace function public.horas_a_faturar(p_espaco uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao  constant text := U&'sess\00E3o ausente';
+  c_sem_espaco  constant text := U&'informe a empresa';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_sem_alcada  constant text := U&'voc\00EA n\00E3o tem al\00E7ada para emitir faturas nesta empresa';
+  c_sem_ver_fat constant text := U&'voc\00EA n\00E3o tem acesso ao Faturamento nesta empresa (ver_faturamento)';
+  v_uid uuid := (select auth.uid());
+begin
+  -- 0071 -- horas e excedentes a faturar (9.4/10.5), atras de ver_faturamento
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_espaco is null then
+    raise exception '%', c_sem_espaco using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.espaco_membros m
+                  where m.espaco_id = p_espaco and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+  --  A GUARDA DO VERBO VEM ANTES DA DE ALCADA, e a ordem e a prova: um 42501
+  -- de quem nao tem `ver_faturamento` so pode ter vindo daqui, e a mensagem o
+  -- diz (a da alcada velha nao cita verbo nenhum).
+  if not coalesce(p_espaco in (select public.espacos_onde_posso('ver_faturamento'::public.permissao_cargo)), false) then
+    raise exception '%', c_sem_ver_fat using errcode = '42501';
+  end if;
+  if not coalesce(public.posso_no_setor(p_espaco, null::uuid, 'faturar'::public.permissao_cargo), false) then
+    raise exception '%', c_sem_alcada using errcode = '42501';
+  end if;
+  return pg_catalog.jsonb_build_object(
+    'valor_hora_avulsa', (select sc.valor_hora_avulsa from public.suporte_configuracoes sc where sc.espaco_id = p_espaco),
+    'excedentes', coalesce((
+      select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'fechamento_id', f.id, 'cliente_id', ct.cliente_id, 'cliente_nome', cl.nome,
+               'contrato_id', ct.id, 'contrato_numero', ct.numero,
+               'periodo_inicio', f.periodo_inicio, 'periodo_fim', f.periodo_fim,
+               'excedente_horas', f.excedente_horas, 'valor_excedente', f.valor_excedente)
+             order by cl.nome, f.periodo_inicio)
+        from public.contrato_fechamentos_horas f
+        join public.contratos ct on ct.id = f.contrato_id
+        join public.clientes cl on cl.id = ct.cliente_id
+       where f.espaco_id = p_espaco and f.situacao = 'fechado'
+         and f.valor_excedente > 0 and f.fatura_item_id is null
+         --  ESCOPO (revisao M11): a lista nao le mais do que `chamados_select` e
+         -- `faturas_select` deixariam -- `tudo`, o setor do membro, ou sem setor.
+         --  A perna `is null` e EXPLICITA: `null in (...)` e NULL e cortaria o
+         -- contrato sem setor, que nao e de setor nenhum (0060:594).
+         and ( p_espaco in (select public.espacos_escopo_tudo())
+               or ct.setor_id is null
+               or ct.setor_id in (select public.meus_setores()) )), '[]'::jsonb),
+    'atendimentos', coalesce((
+      select pg_catalog.jsonb_agg(s.x order by s.x ->> 'cliente_nome', (s.x ->> 'chamado_numero')::integer)
+        from (select pg_catalog.jsonb_build_object(
+                       'chamado_id', ch.id, 'chamado_numero', ch.numero, 'chamado_titulo', ch.titulo,
+                       'cliente_id', ch.cliente_id, 'cliente_nome', cl.nome,
+                       'minutos', sum(a.minutos),
+                       'apontamento_ids', pg_catalog.jsonb_agg(a.id order by a.id)) as x
+                from public.apontamentos a
+                join public.chamados ch on ch.id = a.chamado_id
+                join public.clientes cl on cl.id = ch.cliente_id
+               where a.espaco_id = p_espaco and ch.contrato_id is null and a.faturavel
+                 and a.fechamento_id is null and a.fatura_item_id is null
+                 --  Chamado CANCELADO nao se fatura (revisao M13).
+                 and ch.status <> 'cancelado'
+                 and ( p_espaco in (select public.espacos_escopo_tudo())
+                       or ch.setor_id in (select public.meus_setores()) )
+               group by ch.id, ch.numero, ch.titulo, ch.cliente_id, cl.nome) s), '[]'::jsonb));
+end $$;
+
+revoke all on function public.horas_a_faturar(uuid) from public, anon;
+grant execute on function public.horas_a_faturar(uuid) to authenticated;
+
+-- === BLOCO G (PARCIAL -- Task 6) ===========================================
+-- ELE AFERE SO O QUE EXISTE NESTA PASSADA (BLOCOS A, B, C e D), e isso e regra do
 -- repo (docs/HARNESS.md:175-191): a migration roda como UMA transacao, e uma
 -- assercao que falha da `raise exception` -> ROLLBACK DE TUDO. Nenhuma tabela
 -- fica criada, o helper que monta o banco de teste estoura, e TODOS os casos
 -- ficam vermelhos pelo mesmo motivo -- apagando o sinal que esta passada existe
 -- para colher. "O bloco vai reclamar nesta passada" NAO e instrucao aceitavel.
 --
--- A TASK 6 SUBSTITUI ESTE BLOCO PELO DELA. E a UNICA excecao a regra "nenhuma
--- tarefa reescreve bloco de tarefa anterior": o bloco parcial e andaime, nao
--- entrega. A Task 7 substitui o ultimo parcial pelo BLOCO G completo.
+-- A TASK 7 SUBSTITUI ESTE BLOCO PELO BLOCO G COMPLETO. E a UNICA excecao a
+-- regra "nenhuma tarefa reescreve bloco de tarefa anterior": o bloco parcial e
+-- andaime, nao entrega. Este e o ULTIMO parcial.
 --
 --  NAO HA `raise` FORA DESTE BLOCO em nenhuma das Tasks 3-6 -- nenhuma funcao
 -- nova e chamada aqui, e o gatilho so nasce na Task 7.
@@ -719,6 +1405,62 @@ begin
      and p.qual not like '%espacos_onde_posso%';
   if v_n <> 1 then
     raise exception '0071 C5: conciliacoes_select parou de delegar a contas POR conta_id, ou ganhou perna de verbo propria';
+  end if;
+  -- D1. As SETE funcoes tem o marcador `-- 0071 `, uma de cada nome. Duas com o
+  -- mesmo nome = assinatura errada no `create or replace` = SOBRECARGA, com a
+  -- regra velha viva e chamavel.
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('saldo_efetivado_da_conta','posicao_de_caixa','titulos_por_faixa',
+                       'projecao_de_caixa','previa_de_vencimentos','consumo_de_horas',
+                       'horas_a_faturar')
+     and p.prosrc like '%-- 0071 %';
+  if v_n <> 7 then
+    raise exception '0071 D1: esperava 7 funcoes com o marcador -- 0071 , achei %', v_n;
+  end if;
+
+  -- D1b. E UMA ASSINATURA SO POR NOME. A D1 conta linhas de `pg_proc` com o
+  -- marcador: uma sobrecarga NOVA (assinatura errada) tambem carregaria o
+  -- marcador e a contagem passaria de 7 -- mas uma sobrecarga que ficou com a
+  -- regra VELHA nao tem marcador nenhum e a D1 sozinha nao a enxerga. Esta conta
+  -- os nomes, com marcador ou sem.
+  select count(*) into v_n from (
+    select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname in ('saldo_efetivado_da_conta','posicao_de_caixa','titulos_por_faixa',
+                         'projecao_de_caixa','previa_de_vencimentos','consumo_de_horas',
+                         'horas_a_faturar')
+     group by p.proname having count(*) <> 1) x;
+  if v_n <> 0 then
+    raise exception '0071 D1b: % das 7 RPCs tem mais de uma assinatura viva (sobrecarga)', v_n;
+  end if;
+
+  -- D2. A checagem do verbo esta em CODIGO, nao em comentario. O recorte e
+  -- linha a linha jogando fora o que comeca com `--` (Global Constraint: busca
+  -- textual em prosrc MEDE COMENTARIO junto do codigo).
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('saldo_efetivado_da_conta','posicao_de_caixa','titulos_por_faixa',
+                       'projecao_de_caixa','previa_de_vencimentos','consumo_de_horas',
+                       'horas_a_faturar')
+     and exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+                  where linha ~ 'espacos_onde_posso' and linha !~ '^\s*--');
+  if v_n <> 7 then
+    raise exception '0071 D2: so % das 7 RPCs consultam espacos_onde_posso em codigo', v_n;
+  end if;
+
+  -- D3. AS SEIS QUE LEVANTAM levantam DENTRO de `coalesce(..., false)`. Sem o
+  -- `coalesce`, argumento nulo faz `in (select ...)` valer NULL, `if not NULL`
+  -- nao entra no ramo e a guarda vira FAIL-OPEN (medido em 09/09). A setima,
+  -- `saldo_efetivado_da_conta`, e perna de FILTRO e nao entra nesta conta.
+  select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('posicao_de_caixa','titulos_por_faixa','projecao_de_caixa',
+                       'previa_de_vencimentos','consumo_de_horas','horas_a_faturar')
+     and exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
+                  where linha ~ 'coalesce\(.*espacos_onde_posso' and linha !~ '^\s*--');
+  if v_n <> 6 then
+    raise exception '0071 D3: so % das 6 RPCs que levantam checam o verbo dentro de coalesce', v_n;
   end if;
 end $$;
 

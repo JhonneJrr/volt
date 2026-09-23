@@ -142,9 +142,14 @@ export async function montarCenario(db: PGlite): Promise<Cenario> {
     atendenteB: await usuarioComCargo(db, espaco, 'Atendente B', 'setor', `${VERBOS_BASE},atender_chamados,ver_suporte`, setorB),
     proprio: await usuarioComCargo(db, espaco, 'Estagiario', 'proprios', `${VERBOS_BASE},atender_chamados,ver_suporte`, setorA),
     comercial: await usuarioComCargo(db, espaco, 'Comercial', 'setor', `${VERBOS_BASE},gerir_clientes`, setorA),
+    //  `ver_faturamento` ENTROU NA 0071 (BLOCO D): `horas_a_faturar` passou a
+    // cobrar o verbo do modulo Faturamento ANTES da alcada `faturar`. O cargo do
+    // gestor ja tinha `faturar`, e no mapa de modulos `faturar` mora DENTRO de
+    // Faturamento -- o cargo coerente e o que tem os dois. Conserto pelo cargo do
+    // cenario, nunca afrouxando a guarda.
     gestor: await usuarioComCargo(
       db, espaco, 'Gestor de suporte', 'tudo',
-      `${VERBOS_BASE},atender_chamados,gerir_suporte,gerir_contratos,faturar,ver_suporte`, null,
+      `${VERBOS_BASE},atender_chamados,gerir_suporte,gerir_contratos,faturar,ver_suporte,ver_faturamento`, null,
     ),
   };
 }
@@ -1612,6 +1617,18 @@ test('C39b: horas_a_faturar lista o excedente fechado e o atendimento sem contra
   expect(r.excedentes).toEqual([expect.objectContaining({ fechamento_id: f1, valor_excedente: 150 })]);
   expect(r.atendimentos).toEqual([expect.objectContaining({ chamado_id: avulso, minutos: 90, apontamento_ids: [a1] })]);
   //  Vermelha se a alcada `faturar` sumir. Ancora: o gestor leu acima.
+  //  O ATENDENTE GANHA `ver_faturamento` AQUI, e e o que mantem esta assercao
+  // sobre a ALCADA. Desde a 0071 (BLOCO D) `horas_a_faturar` cobra o verbo do
+  // modulo ANTES da alcada; sem o verbo, o 42501 que ele levaria seria o da
+  // guarda nova e este caso pararia de provar `faturar`. Com o verbo e sem a
+  // alcada, o unico erro possivel e o de alcada -- e a mensagem o diz.
+  await db.query(
+    `update public.cargos
+        set permissoes = permissoes || '{ver_faturamento}'::public.permissao_cargo[]
+      where id = (select cargo_id from public.espaco_membros
+                   where usuario_id = $1 and espaco_id = $2)`,
+    [c.atendenteA, c.espaco],
+  );
   const e = await comoUsuario(db, c.atendenteA, () => erroDe(() => db.query(`select public.horas_a_faturar($1)`, [c.espaco])));
   expect([e.code, e.message]).toEqual(['42501', 'você não tem alçada para emitir faturas nesta empresa']);
 });
