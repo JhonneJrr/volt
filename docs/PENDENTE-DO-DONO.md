@@ -75,6 +75,61 @@ casa com o que a asserção `c_pos` e a regex de B2 (`fatura_itens_select` sem
 referência a `faturas`) esperam — medido só no PGlite 18.3 (dívida 276 do
 `ROADMAP-EMPRESA.md`).
 
+🔴 **Aplique como `postgres`, e SEM JWT de usuário.** `oportunidades.criado_por`
+nasce com `default auth.uid()` — se a conexão que aplica a migration carregar
+um JWT (de qualquer usuário), **todas** as oportunidades antigas herdariam
+esse usuário como autor no backfill, e a asserção A4 abortaria a migration
+inteira (fail-closed — mas melhor não descobrir isso em produção, na hora).
+Conexão direta pelo pooler como `postgres`, sem token.
+
+### 82. Push de `worktree-hierarquia` para `origin/master`
+
+**O que fazer:** dar `git push`, **só depois** do item 80 (a `0070`/`0071`
+aplicadas) — o front passa a ler as views de escolha e a esperar os oito
+verbos; publicar antes faria o app no ar exigir um verbo que o banco ainda
+não cobra em lugar nenhum.
+
+**Por que só você:** é o auto-deploy da Vercel — todo push publica.
+
+**Custo de não fazer:** o código fica pronto e parado neste worktree
+indefinidamente.
+
+**Detalhe:** depois do push, a matriz de um cargo **novo** mostra só
+Lançamentos marcado (`{lancar, anexar_nota, editar_proprio}`, escopo
+`proprios`) — vale conferir na tela. O Consultor pausado (dívidas 262 a 265
+do `ROADMAP-EMPRESA.md`) pode retomar a fase 3 dele (cobertura) a qualquer
+momento depois disso — ela dependia desta fase estar pronta, não aplicada.
+
+### 83. Validar à mão o "fino" desta fase
+
+**O que fazer:** a matriz de cargo bloco a bloco, o Painel com um cargo
+restrito (só alguns blocos aparecem), e as listas de escolha em Vendas,
+Contratos, Faturamento e Suporte para um cargo sem `ver_comercial`/
+`ver_contas` (o nome do cliente/conta continua aparecendo pela view, mesmo
+sem o cadastro).
+
+**Por que só você:** é a política do projeto desde 02/09 — o fino a suíte
+automatizada não cobre; só um smoke de aceitação (o que a T13 já prova).
+
+**Custo de não fazer:** um detalhe visual ou um recorte errado na view
+passaria sem ninguém notar até um funcionário reclamar.
+
+### 84. Decidir sobre `* text=auto` no `.gitattributes`
+
+**O que fazer:** decidir se o repo adota `* text=auto` (renormaliza todo
+blob para o fim de linha nativo do sistema, num commit próprio) ou continua
+com a mistura atual — `.sql` já forçado a LF, o resto do repo com blobs
+`.ts`/`.tsx` em CRLF e LF convivendo.
+
+**Por que só você:** é custo (um commit gigante de churn, uma vez) contra
+benefício (edição em qualquer editor deixa de reescrever fim de linha na
+primeira mudança) — decisão de convenção do repo, não de código.
+
+**Custo de não fazer:** continua como hoje — quem editar um blob CRLF com
+uma ferramenta LF-only gera milhares de linhas de diff por engano.
+
+**Detalhe:** dívida 274 do `ROADMAP-EMPRESA.md`.
+
 ---
 
 ## 🔴 Roteiros manuais — com condição de parada
