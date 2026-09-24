@@ -1,5 +1,11 @@
 # Tela de permissões do cargo — redesenho (ABERTA, sem uma linha de código ainda)
 
+> ⏭️ **SUPERADO como fonte de decisão em 24/09 (tarde):** as três perguntas da
+> §5 foram respondidas e o desenho foi aprovado em
+> `2026-09-24-tela-de-cargo-folha-design.md`. Este arquivo segue valendo pelo
+> que MEDIU (§2) e pela pesquisa (§3); o que ele diz sobre "aberto" e sobre a
+> rodada extra do Gemini (§6.1) não vale mais.
+
 **Aberta em 24/09/2026**, logo depois de a fase Hierarquia fechar, ser aplicada
 em produção e ser publicada (`origin/master` em `dc5e4f0`).
 
