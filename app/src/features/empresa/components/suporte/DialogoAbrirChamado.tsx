@@ -1,9 +1,9 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Button, CLASSE_SELECT_VIDRO, Input } from '../../../../components/ui';
 import { Dialog } from '../../../gastos/components/Dialog';
 import {
-  useAbrirChamado, useClientesParaEscolha, useConfiguracaoDoSuporte, useContatosDoCliente, useContratos,
-  usePreviaDeVencimentos, useSetores,
+  useAbrirChamado, useClientesParaEscolha, useConfiguracaoDoSuporte, useContatosDoCliente,
+  useContratosVigentesDoCliente, usePreviaDeVencimentos, useSetores,
 } from '../../../../lib/hooks';
 import { traduzirErroDeSuporte } from '../../../../lib/services/suporte';
 import { ROTULO_ORIGEM, ROTULO_PRIORIDADE, type OrigemChamado, type PrioridadeChamado } from '../../../../lib/suporte';
@@ -41,7 +41,6 @@ export function DialogoAbrirChamado({
   //  `clientes_para_escolha` e liberada tambem por `ver_suporte`/`atender_chamados`.
   const clientes = useClientesParaEscolha(espacoId);
   const setores = useSetores(espacoId);
-  const contratos = useContratos(espacoId, 'andamento');
   const config = useConfiguracaoDoSuporte(espacoId);
   const abrir = useAbrirChamado();
 
@@ -70,10 +69,14 @@ export function DialogoAbrirChamado({
   }, [open]);
 
   // Os contratos EM VIGOR deste cliente — §9.2 pré-seleciona quando há um só.
-  const doCliente = useMemo(
-    () => (contratos.data ?? []).filter((c) => c.cliente_id === clienteId && c.status === 'vigente'),
-    [contratos.data, clienteId],
-  );
+  //
+  // 🔴 A LISTA VEM DA VIEW `contratos_para_escolha`, NUNCA DA TABELA (onda de
+  // conserto, 24/09). Com `useContratos(espacoId, 'andamento')` o atendente sem
+  // `ver_contratos` recebia lista VAZIA — e aí este `<select>` só oferecia "Sem
+  // contrato (tempo e material)", todo chamado nascia avulso e a hora era
+  // faturada por `valor_hora_avulsa` em vez de consumir o pacote do contrato.
+  // Dado errado, efeito em dinheiro, nenhum sinal na tela.
+  const doCliente = useContratosVigentesDoCliente(espacoId, clienteId || null);
   const contratoId = contratoEscolhido ?? (doCliente.length === 1 ? doCliente[0].id : null);
   const contrato = doCliente.find((c) => c.id === contratoId) ?? null;
   const setorId = setorEscolhido ?? contrato?.setor_id ?? null;
@@ -210,9 +213,12 @@ export function DialogoAbrirChamado({
             onChange={(e) => setContratoEscolhido(e.target.value || null)}
           >
             <option value="">Sem contrato (tempo e material)</option>
+            {/* O rótulo é o NÚMERO do contrato, e não o título: `titulo` é texto
+                de negócio e fica FORA da view de escolha por decisão da 0071
+                (nenhum valor, título ou objeto — a dívida 157 não reabre). */}
             {doCliente.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.numero !== null ? `#${c.numero}` : 'sem número'} — {c.titulo}
+                {c.numero !== null ? `Contrato #${c.numero}` : 'Contrato sem número'}
               </option>
             ))}
           </select>

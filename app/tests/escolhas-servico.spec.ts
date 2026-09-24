@@ -140,3 +140,57 @@ test('D6: as OITO telas donas do cadastro CONTINUAM na tabela completa', () => {
     expect(codigo, `${caminho} deixou de ler a tabela completa`).toContain(esperado);
   }
 });
+
+/**
+ * ONDA DE CONSERTO (24/09) -- a OITAVA tela de escolha, e a que tinha efeito em
+ * dinheiro.
+ *
+ * `DialogoAbrirChamado` lia a TABELA `contratos` (`useContratos(espacoId,
+ * 'andamento')`) para achar o contrato em vigor do cliente. Desde a 0071
+ * `contratos_select` exige `ver_contratos`, que quem ATENDE normalmente nao tem:
+ * a lista vinha VAZIA, o `<select>` so oferecia "Sem contrato (tempo e
+ * material)", todo chamado nascia avulso e a hora era faturada por
+ * `valor_hora_avulsa` em vez de consumir o pacote. Dado errado, efeito em
+ * dinheiro, nenhum sinal na tela.
+ */
+test('D6: o dialogo de abrir chamado le a VIEW de contratos, nunca a tabela', () => {
+  const codigo = linhasDeCodigo(
+    readFileSync(
+      join(process.cwd(), 'src/features/empresa/components/suporte/DialogoAbrirChamado.tsx'),
+      'utf8',
+    ),
+  );
+  // Ancora positiva: ele usa o hook NOVO, que le `contratos_para_escolha`.
+  expect(codigo).toContain('useContratosVigentesDoCliente');
+  //  E NAO usa mais `useContratos(`. O `(` desambigua, como no teste das sete
+  // telas acima: `useContratos(` nao casa com `useContratosVigentesDoCliente(`.
+  expect(codigo, 'DialogoAbrirChamado ainda usa useContratos()').not.toContain('useContratos(');
+
+  //  E O HOOK NOVO LE A VIEW, e nao a tabela: sem esta metade, um
+  // `useContratosVigentesDoCliente` implementado sobre `useContratos` passaria
+  // verde no teste da tela e o defeito continuaria vivo um andar abaixo.
+  const hooks = linhasDeCodigo(
+    readFileSync(join(process.cwd(), 'src/lib/hooks/useEscolhas.ts'), 'utf8'),
+  );
+  expect(hooks).toContain('export function useContratosVigentesDoCliente');
+  expect(hooks).toContain('useContratosParaEscolha(espacoId)');
+});
+
+/**
+ * As TRES colunas que a onda de 24/09 acrescentou a view de contratos sao CHAVE,
+ * e o servico tem de pedi-las: sem `cliente_id` o dialogo nao filtra, sem
+ * `setor_id` o chamado nao herda a fila e sem `politica_sla_id` a previa dos dois
+ * prazos cai na politica padrao do espaco em todo contrato.
+ */
+test('D6: o servico pede as tres chaves novas da view de contratos', () => {
+  const soCodigo = linhasDeCodigo(lerServico());
+  // Ancora positiva: a lista de colunas da view de contratos esta la, inteira.
+  expect(soCodigo).toContain(
+    'id, espaco_id, pedido_id, numero, status, cliente_id, setor_id, politica_sla_id',
+  );
+  //  E o que continua FORA: valor, titulo e objeto. A divida 157 nao reabre por
+  // uma lista de escolha.
+  for (const proibida of ['valor_periodo', 'titulo', 'objeto']) {
+    expect(soCodigo, `o servico de escolha pede "${proibida}"`).not.toContain(proibida);
+  }
+});

@@ -51,16 +51,17 @@ export async function listarClientesParaEscolha(espacoId: UUID): Promise<Cliente
  * `contratoVivoDoPedido` (`lib/contratos.ts`), e filtrar aqui esconderia do
  * `find` a metade que ele existe para descartar.
  *
- * SEM `order by`: diferente das duas irmas, esta lista nao vira seletor -- ela e
- * dobrada num `Map<pedido_id, contrato>` (`useContratosPorPedido`), e ordem de
- * lista que ninguem le e contrato que ninguem precisa manter.
+ * SEM `order by`: ela nao vira seletor ORDENADO como as duas irmas. Ela e dobrada
+ * num `Map<pedido_id, contrato>` (`useContratosPorPedido`) e filtrada por cliente
+ * (`useContratosVigentesDoCliente`, onda de 24/09) -- nos dois casos a ordem da
+ * lista nao e lida, e ordem que ninguem le e contrato que ninguem precisa manter.
  */
 export async function listarContratosParaEscolha(
   espacoId: UUID,
 ): Promise<ContratoParaEscolha[]> {
   const { data, error } = await supabase
     .from('contratos_para_escolha')
-    .select('id, espaco_id, pedido_id, numero, status')
+    .select('id, espaco_id, pedido_id, numero, status, cliente_id, setor_id, politica_sla_id')
     .eq('espaco_id', espacoId);
 
   if (error) throw error;

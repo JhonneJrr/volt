@@ -211,11 +211,6 @@ export function serieMensal(
 }
 
 /**
- * Uma linha de GASTO POR SETOR — o balde `null` é "Sem setor", nunca
- * descartado (mesma disciplina de `agregarPorCategoria`/`agregarOrcadoPorCentro`
- * com categoria/centro nulos).
- */
-/**
  * A serie que o rio DESENHA: os pontos reais, mais o 7o ponto PROJETADO quando
  * ha projecao. Pura de proposito -- e o unico lugar onde os dois estados do rio
  * se decidem, e por isso ele e afirmavel sem browser.
@@ -244,6 +239,11 @@ export function montarSerieDoRio(
   ];
 }
 
+/**
+ * Uma linha de GASTO POR SETOR — o balde `null` é "Sem setor", nunca
+ * descartado (mesma disciplina de `agregarPorCategoria`/`agregarOrcadoPorCentro`
+ * com categoria/centro nulos).
+ */
 export interface GastoSetor {
   setorId: UUID | null;
   /** Em reais — soma feita em centavos por dentro, dividida só na saída. */

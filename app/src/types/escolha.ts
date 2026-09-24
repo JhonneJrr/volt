@@ -58,9 +58,18 @@ export interface ClienteParaEscolha {
  * `pedido_id` E A CHAVE: e por ela que a lista resolve o contrato de cada linha.
  * Nula no contrato AVULSO (caminho B da 0057), que e estado legitimo.
  *
- * SEM `valor_periodo`, `titulo`, `objeto` nem `cliente_id`: a divida 157 -- o
- * funcionario de escopo `setor` que via todo contrato da empresa COM VALORES --
- * foi fechada pela 0071 e nao reabre por uma lista de escolha.
+ * SEM `valor_periodo`, `titulo` nem `objeto`: a divida 157 -- o funcionario de
+ * escopo `setor` que via todo contrato da empresa COM VALORES -- foi fechada
+ * pela 0071 e nao reabre por uma lista de escolha.
+ *
+ * AS TRES ULTIMAS NASCERAM NA ONDA DE CONSERTO (24/09), e nenhuma e valor nem
+ * texto de negocio -- as tres sao CHAVE. `DialogoAbrirChamado` lia a TABELA
+ * `contratos` para achar o contrato em vigor do cliente: sem `ver_contratos` a
+ * lista vinha vazia, o `<select>` so oferecia "Sem contrato (tempo e material)"
+ * e a hora saia faturada por `valor_hora_avulsa` em vez de consumir o pacote --
+ * dado errado, efeito em dinheiro, nenhum sinal na tela. `cliente_id` e o
+ * filtro, `setor_id` e a fila que o chamado herda e `politica_sla_id` e de onde
+ * saem os dois prazos.
  */
 export interface ContratoParaEscolha {
   id: UUID;
@@ -69,4 +78,9 @@ export interface ContratoParaEscolha {
   /** Nulo em rascunho -- carimbado na aprovacao (0057:110-116). */
   numero: number | null;
   status: StatusContrato;
+  cliente_id: UUID;
+  /** Nulo no contrato sem setor (0057:129). */
+  setor_id: UUID | null;
+  /** Nulo no contrato sem politica propria -- ai vale a padrao do espaco. */
+  politica_sla_id: UUID | null;
 }

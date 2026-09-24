@@ -124,3 +124,38 @@ export function useContratosPorPedido(espacoId: UUID | null): {
   // pode afirmar que o pedido nao tem contrato.
   return { mapa, isPending, isError };
 }
+
+/**
+ * Os contratos VIGENTES de um cliente, pela lista de escolha (onda de 24/09).
+ *
+ * 🔴 POR QUE ELE EXISTE -- E UM DEFEITO COM EFEITO EM DINHEIRO.
+ * `DialogoAbrirChamado` lia a TABELA `contratos` (`useContratos(espacoId,
+ * 'andamento')`). Desde a 0071 `contratos_select` exige `ver_contratos`, e quem
+ * ATENDE chamado normalmente nao o tem: a lista vinha VAZIA, o `<select>` de
+ * "Contrato em vigor" so oferecia "Sem contrato (tempo e material)" e TODO
+ * chamado nascia avulso. Chamado avulso tem a hora faturada por
+ * `valor_hora_avulsa` em vez de consumir o pacote do contrato -- dado errado,
+ * efeito em dinheiro e NENHUM sinal na tela. A view `contratos_para_escolha`
+ * passou a ser liberada tambem por `ver_suporte`/`atender_chamados`, e e dela
+ * que esta lista vem.
+ *
+ * `clienteId` nulo (ou vazio) devolve lista vazia -- sem cliente escolhido nao
+ * ha contrato a oferecer, e e o estado inicial do dialogo.
+ *
+ * Reusa a MESMA query de `useContratosParaEscolha` (mesma chave de cache), como
+ * `useNomesDeClientes` e `useContratosPorPedido` -- a tela nao paga uma segunda
+ * requisicao pelo filtro.
+ */
+export function useContratosVigentesDoCliente(
+  espacoId: UUID | null,
+  clienteId: UUID | null,
+): ContratoParaEscolha[] {
+  const { data } = useContratosParaEscolha(espacoId);
+  return useMemo(
+    () =>
+      clienteId === null || clienteId === ''
+        ? []
+        : (data ?? []).filter((c) => c.cliente_id === clienteId && c.status === 'vigente'),
+    [data, clienteId],
+  );
+}

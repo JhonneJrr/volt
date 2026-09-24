@@ -307,3 +307,97 @@ test('T23: "pendências", "a pagar" e "a receber" levam ao bloco de títulos de 
   await expect(page).toHaveURL(/\/empresa\/contas\?aba=pagar#bloco-titulos$/);
   await expect(page.locator('#aba-pagar')).toHaveAttribute('aria-selected', 'true');
 });
+
+// ── Onda de conserto (24/09): os atalhos passam pelo portão do vínculo ──────
+//
+// 🔴 O DEFEITO ERA DE INTERFACE, COM A D1 VALENDO NO BANCO. `ATALHOS_DE_BUSCA`
+// era montado sem olhar o vínculo, e os dois atalhos levam a `/empresa/contas`:
+// quem não tem `ver_contas` digitava "pendências", via a opção, clicava e era
+// jogado de volta ao Painel pela rota (`RotaPorModulo`) — oferecer o que vai ser
+// recusado é a mesma mentira que a barra lateral já não conta.
+test('Hierarquia: sem `ver_contas`, "pendências" NÃO oferece os dois atalhos de Contas', async ({
+  page,
+}) => {
+  // O vínculo de um cargo sem `ver_contas` — e COM `ver_dre_analises`, para que
+  // o cenário não fique vazio por outro motivo.
+  await interceptarRest(page, 'setores', [{ id: 'setor-comercial', nome: 'Comercial' }]);
+  await interceptarRest(page, 'cargos', [
+    {
+      id: 'cargo-analista',
+      nome: 'Analista',
+      escopo: 'tudo',
+      permissoes: ['lancar', 'ver_dre_analises'],
+    },
+  ]);
+  await interceptarRest(page, 'espaco_membros', [
+    {
+      usuario_id: 'usuario-teste',
+      papel: 'membro',
+      cargo_id: 'cargo-analista',
+      setor_id: 'setor-comercial',
+      ativo: true,
+    },
+  ]);
+
+  await page.goto('/empresa/lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+
+  await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
+  const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
+  const campo = paleta.getByPlaceholder('Digite um comando ou busque um lançamento…');
+
+  // ÂNCORA POSITIVA DUPLA: a paleta abriu com conteúdo (o item que o verbo dele
+  // permite está lá) e "Ir para Contas" NÃO está — o vínculo chegou de verdade.
+  // Sem estas duas, o `toHaveCount(0)` abaixo ficaria verde numa paleta vazia.
+  await expect(paleta.getByRole('option', { name: 'Ir para DRE' })).toBeVisible();
+  await expect(paleta.getByRole('option', { name: /^Ir para Contas/ })).toHaveCount(0);
+
+  // E o sinônimo antigo não traz nenhum dos dois atalhos.
+  for (const termo of ['pendências', 'a pagar', 'a receber']) {
+    await campo.fill(termo);
+    await expect(paleta.getByRole('option', { name: 'Contas a pagar' })).toHaveCount(0);
+    await expect(paleta.getByRole('option', { name: 'Contas a receber' })).toHaveCount(0);
+  }
+});
+
+test('Hierarquia: COM `ver_contas`, "pendências" volta a oferecer os dois atalhos', async ({
+  page,
+}) => {
+  //  O PAR DO CASO ACIMA, e não um duplicado do teste da T23: ali o ator é o
+  // DONO (que passa por cima de tudo); aqui é um MEMBRO cujo cargo tem
+  // `ver_contas` e nada mais. É este caso que prova que o filtro novo olha o
+  // VERBO, e não o papel — um filtro escrito como `papel === 'dono'` deixaria o
+  // caso negativo verde e este vermelho.
+  await interceptarRest(page, 'setores', [{ id: 'setor-comercial', nome: 'Comercial' }]);
+  await interceptarRest(page, 'cargos', [
+    {
+      id: 'cargo-financeiro',
+      nome: 'Financeiro',
+      escopo: 'tudo',
+      permissoes: ['lancar', 'ver_contas'],
+    },
+  ]);
+  await interceptarRest(page, 'espaco_membros', [
+    {
+      usuario_id: 'usuario-teste',
+      papel: 'membro',
+      cargo_id: 'cargo-financeiro',
+      setor_id: 'setor-comercial',
+      ativo: true,
+    },
+  ]);
+
+  await page.goto('/empresa/lancamentos');
+  await expect(page.getByRole('heading', { name: 'Lançamentos' })).toBeVisible();
+
+  await page.getByRole('button', { name: /Buscar ou comandar/ }).click();
+  const paleta = page.getByRole('dialog', { name: 'Paleta de comandos' });
+  const campo = paleta.getByPlaceholder('Digite um comando ou busque um lançamento…');
+
+  // ÂNCORA POSITIVA: com o verbo, a aba Contas está na lista vazia...
+  await expect(paleta.getByRole('option', { name: /^Ir para Contas/ })).toBeVisible();
+  // ...e os dois atalhos aparecem quando a palavra antiga é digitada.
+  await campo.fill('pendências');
+  await expect(paleta.getByRole('option', { name: 'Contas a pagar' })).toBeVisible();
+  await expect(paleta.getByRole('option', { name: 'Contas a receber' })).toBeVisible();
+});

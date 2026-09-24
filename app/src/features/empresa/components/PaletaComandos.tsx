@@ -7,7 +7,7 @@ import { formatBRL } from '../../../lib/format';
 import { cn } from '../../../components/ui';
 import { itensParaNav } from '../itensDeNavegacao';
 import { destinoDeTitulo } from '../destinoDeTitulo';
-import type { VinculoParaModulo } from '../../../lib/permissoes';
+import { podeVerModulo, type VinculoParaModulo } from '../../../lib/permissoes';
 import { alternarTemaCircular } from './ToggleTemaEmpresa';
 
 /**
@@ -254,16 +254,24 @@ function CorpoDaPaleta({
       }));
   }, [q, transacoes]); // eslint-disable-line react-hooks/exhaustive-deps -- `ir` fecha sobre `navigate`/`aoFechar` estáveis.
 
+  // 🔴 OS ATALHOS PASSAM PELO MESMO PORTÃO DA BARRA (onda de conserto, 24/09).
+  // Os dois levam a `/empresa/contas`: montados sem olhar o vínculo, quem não
+  // tem `ver_contas` digitava "pendências", via a opção, clicava e era jogado de
+  // volta ao Painel pela rota — a D1 valendo no banco e violada na interface.
+  // `podeVerModulo` é o MESMO espelho que `itensParaNav` usa acima, e o vínculo
+  // é o que a casca já leu: as duas superfícies não podem discordar.
   const atalhos: ItemPaleta[] = useMemo(
     () =>
-      ATALHOS_DE_BUSCA.map((a) => ({
-        chave: a.chave,
-        rotulo: a.rotulo,
-        Icone: a.Icone,
-        termos: a.termos,
-        executar: () => ir(destinoDeTitulo(a.aba)),
-      })),
-    [], // eslint-disable-line react-hooks/exhaustive-deps -- `ir` fecha sobre `navigate`/`aoFechar` estáveis.
+      podeVerModulo(vinculo, 'contas')
+        ? ATALHOS_DE_BUSCA.map((a) => ({
+            chave: a.chave,
+            rotulo: a.rotulo,
+            Icone: a.Icone,
+            termos: a.termos,
+            executar: () => ir(destinoDeTitulo(a.aba)),
+          }))
+        : [],
+    [vinculo], // eslint-disable-line react-hooks/exhaustive-deps -- `ir` fecha sobre `navigate`/`aoFechar` estáveis.
   );
 
   const itens: ItemPaleta[] = useMemo(() => {
