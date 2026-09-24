@@ -266,7 +266,7 @@ drop policy if exists cliente_contatos_select on public.cliente_contatos;
 create policy cliente_contatos_select on public.cliente_contatos
   for select to authenticated using (espaco_id in (select public.espacos_meus()));
 
--- === DOWN-5 -- AS SETE FUNCOES VOLTAM AO CORPO ANTERIOR ====================
+-- === DOWN-5 -- AS NOVE FUNCOES VOLTAM AO CORPO ANTERIOR ====================
 --  COPIA LITERAL, com o marcador de procedencia ORIGINAL (`-- 0068 ` /
 -- `-- 0064 `) de volta. As SETE ficam AQUI, por extenso: um `0071_down.sql` que
 -- so as descrevesse NAO RODARIA, e o teste do rollback o executa com

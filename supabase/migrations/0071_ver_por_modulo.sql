@@ -1989,7 +1989,7 @@ begin
     raise exception '0071 B3: esperava 3 filhas delegando ao pai e SEM perna de verbo propria, achei %', v_n;
   end if;
 
-  -- C1. As TRES policies de cadastro existem, CADA UMA NA SUA TABELA, e cobram
+  -- C1. As CINCO policies de cadastro existem, CADA UMA NA SUA TABELA, e cobram
   -- o verbo do MODULO DONO em `AND` de topo. O par (tabela, policy) pelo motivo
   -- de A1: nome de policy e unico por TABELA, nao por schema.
   --  O PADRAO E A CHAMADA EM POSICAO, E NAO O NOME DO VERBO SOLTO. Com
