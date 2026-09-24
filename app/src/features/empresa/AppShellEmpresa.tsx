@@ -356,7 +356,30 @@ export function AppShellEmpresa() {
   // ANTES do `isPending`, `useMeuVinculo.ts:67-71`), então esta condição já
   // libera a nav sozinha, e `vinculoParaNav` continua `null` (fail-closed: só
   // o chão do produto aparece) até a próxima tentativa.
-  const aindaResolvendoNav = empresaDoUsuario !== null && (carregandoGerencio || vinculoPendente);
+  //
+  // Fix round 2 (causa raiz do TypeError em `nav-retratil.spec.ts:77`,
+  // depuração de 24/09): faltava esperar `espacoId` CONVERGIR para
+  // `empresaDoUsuario.id`, não só `carregandoGerencio`/`vinculoPendente`.
+  // `espacoId` nasce como o espaço PESSOAL (`espacoAtivo.tsx:81`,
+  // `escolhido ? escolhido : usuarioId`) e só vira o da empresa quando o
+  // efeito abaixo chama `setEspacoId` — e `useMeuVinculo()` já consulta com o
+  // `espacoId` de CADA render, sem esperar essa correção. Medido com log de
+  // render: às vezes a query sob o `espacoId` PESSOAL (ainda errado) resolve
+  // (`vinculoPendente: false`) ANTES do efeito corrigir `espacoId` — a barra
+  // MONTA um render cedo demais; no render seguinte `espacoId` corrige, a
+  // MESMA query reinicia sob a chave nova (`espacoId` faz parte da queryKey de
+  // `useVinculos`/`useSetores`/`useCargos`), `vinculoPendente` volta a `true`,
+  // e a barra DESMONTA antes de montar de vez quando a consulta certa resolve
+  // — um ciclo real de montar→desmontar→remontar, não flake de CPU. Um
+  // `nav.boundingBox()` que caia bem na janela desmontada lê `null` (o mesmo
+  // sintoma de "elemento não existe", não de "invisível"). `espacoId !==
+  // empresaDoUsuario.id` fecha a janela: enquanto o espaço ainda é o errado
+  // (pessoal), a barra fica suprimida INDEPENDENTE do que
+  // `carregandoGerencio`/`vinculoPendente` digam sobre uma consulta que nem é
+  // a certa.
+  const aindaResolvendoNav =
+    empresaDoUsuario !== null &&
+    (espacoId !== empresaDoUsuario.id || carregandoGerencio || vinculoPendente);
 
   useEffect(() => {
     if (semSessao || carregandoEspacos || erroSemDadoBom || empresaDoUsuario === null) return;
