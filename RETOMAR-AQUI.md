@@ -1,5 +1,24 @@
 # RETOMAR AQUI
 
+## 🔴 O QUE ESTA EM CURSO — tela de cargo, gaveta inferior (24/09, sessao nova)
+
+O dono reprovou o front de marcar as permissoes do cargo (*"o front ficou
+horrivel"*). Pesquisa de mercado feita, dois mockups produzidos pelo Gemini, e
+**ele aprovou a proposta B** (*"gostei da proposta B, ficou muito mais
+legivel"*). Depois mandou duas mudancas: trazer o **resumo executivo** da
+proposta A, e trocar a gaveta lateral por uma **folha inferior mais larga,
+subindo com animacao fluida**.
+
+**Nada foi implementado ainda.** Entrar por
+`docs/superpowers/specs/2026-09-24-tela-de-cargo-gaveta-inferior.md` — ele tem
+o que foi medido, o que o dono decidiu, os mockups prontos e **as tres
+perguntas abertas** que bloqueiam o desenho (a maior: a folha inferior vale so
+para o cargo ou para os tres paineis?).
+
+Mockups e pesquisa em `docs/superpowers/mockups/2026-09-24-tela-de-cargo/`.
+
+---
+
 **O estado de hoje, 24/09:** a fase **Hierarquia (verbos `ver_<modulo>`) esta
 FECHADA, APLICADA E PUBLICADA.** `0070` e `0071` estao em producao (aplicadas
 pelo pooler, instrucao por instrucao, com pre-voo e foto antes/depois), e o

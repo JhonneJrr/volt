@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tela de cargo — duas propostas</title>
+<style>
+  :root { color-scheme: light; --roxo:#6d5efc; --texto:#12131c; --apagado:#5f637b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+         color:var(--texto); background:#eef1f7; }
+  header { padding:20px 16px 12px; max-width:1100px; margin:0 auto; }
+  h1 { margin:0 0 4px; font-size:18px; letter-spacing:-.01em; }
+  p.sub { margin:0; color:var(--apagado); font-size:13px; }
+  nav { display:flex; gap:8px; padding:0 16px 12px; max-width:1100px; margin:0 auto; flex-wrap:wrap; }
+  nav button { font:inherit; font-weight:600; padding:8px 14px; border-radius:10px; cursor:pointer;
+               border:1px solid rgba(23,26,45,.12); background:rgba(255,255,255,.74); color:var(--texto); }
+  nav button[aria-pressed="true"] { background:var(--roxo); border-color:var(--roxo); color:#fff; }
+  .palco { max-width:1100px; margin:0 auto; padding:0 16px 24px; }
+  iframe { width:100%; height:78vh; border:1px solid rgba(255,255,255,.9); border-radius:12px;
+           background:#fff; box-shadow:0 8px 32px -8px rgba(23,26,45,.18); }
+  .lado { display:grid; gap:12px; }
+  @media (min-width:900px) { .lado.duplo { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tela de permissões do cargo — duas propostas</h1>
+  <p class="sub">A: parte de um cargo pronto. B: começa vazia, a ação aparece ao ligar o módulo.</p>
+</header>
+<nav>
+  <button type="button" data-ver="bok" aria-pressed="true">B — a que você aprovou</button>
+  <button type="button" data-ver="b" aria-pressed="false">B — refinada depois</button>
+  <button type="button" data-ver="bb" aria-pressed="false">As duas versões da B</button>
+  <button type="button" data-ver="a" aria-pressed="false">Proposta A</button>
+</nav>
+<div class="palco">
+  <div class="lado" id="palco">
+    <iframe title="B aprovada" src="proposta-B-aprovada.html"></iframe>
+  </div>
+</div>
+<script>
+  const palco = document.getElementById('palco');
+  const A = 'proposta-A-cargo-pronto.html';
+  const B = 'proposta-B-refinada.html';
+  const BOK = 'proposta-B-aprovada.html';
+  const VISTAS = {
+    a: [[A, 'Proposta A']],
+    b: [[B, 'B refinada']],
+    bok: [[BOK, 'B aprovada']],
+    bb: [[BOK, 'B aprovada'], [B, 'B refinada']],
+  };
+  function mostrar(v) {
+    palco.classList.toggle('duplo', v === 'bb');
+    const fontes = VISTAS[v] ?? VISTAS.bok;
+    palco.innerHTML = fontes.map(([src,t]) =>
+      '<iframe title="' + t + '" src="' + src + '"></iframe>').join('');
+    for (const b of document.querySelectorAll('nav button')) {
+      b.setAttribute('aria-pressed', String(b.dataset.ver === v));
+    }
+  }
+  for (const b of document.querySelectorAll('nav button')) {
+    b.addEventListener('click', () => mostrar(b.dataset.ver));
+  }
+</script>
+</body>
+</html>
