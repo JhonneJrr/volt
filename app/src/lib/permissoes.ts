@@ -553,3 +553,102 @@ export const VERBOS_DE_PARTIDA: readonly Permissao[] = ['lancar', 'anexar_nota',
 export function ehVerboDeLeitura(verbo: Permissao): boolean {
   return verbo.startsWith('ver_');
 }
+
+/** Um modulo que TEM verbo de entrada -- todos menos Lancamentos. */
+export type ModuloComVer = Modulo & { ver: Permissao };
+
+/**
+ * Os modulos que a CAIXA-MAE "Ver todos os modulos" alcanca (spec
+ * 2026-09-24-tela-de-cargo-folha §5.3 e §6.2; divergencia D-P2 do plano):
+ * so os de LEITURA PURA (`ehVerboDeLeitura`) e, para um delegado, so os que
+ * estao ao alcance dele (`alcance` = os verbos do cargo dele; `null` = dono).
+ *
+ * Fiscal, Consultor e Equipe ficam de fora de proposito: neles o verbo de
+ * entrada JA e acao. "Ver todos os modulos" que concedesse gerir pessoas seria
+ * o contrario do menor privilegio que a caixa promete.
+ */
+export function modulosDaCaixaMae(alcance: readonly Permissao[] | null): ModuloComVer[] {
+  return MODULOS.filter(
+    (m): m is ModuloComVer =>
+      m.ver !== null && ehVerboDeLeitura(m.ver) && (alcance === null || alcance.includes(m.ver)),
+  );
+}
+
+export type EstadoDaCaixaMae = {
+  estado: 'nenhum' | 'parcial' | 'todos';
+  ligados: number;
+  total: number;
+};
+
+/** "Todos" e RELATIVO AO ALCANCE: sem isso, um delegado sem `ver_fiscal` nunca
+ *  tiraria a caixa de "parcial". */
+export function estadoDaCaixaMae(
+  permissoes: ReadonlySet<Permissao>,
+  alcance: readonly Permissao[] | null,
+): EstadoDaCaixaMae {
+  const modulos = modulosDaCaixaMae(alcance);
+  const ligados = modulos.filter((m) => permissoes.has(m.ver)).length;
+  const total = modulos.length;
+  const estado = ligados === 0 ? 'nenhum' : ligados === total ? 'todos' : 'parcial';
+  return { estado, ligados, total };
+}
+
+/** Liga SO o "Ver" dos modulos da caixa-mae -- nunca uma acao. */
+export function ligarTodosOsVer(
+  permissoes: Iterable<Permissao>,
+  alcance: readonly Permissao[] | null,
+): Set<Permissao> {
+  const saida = new Set(permissoes);
+  for (const modulo of modulosDaCaixaMae(alcance)) saida.add(modulo.ver);
+  return saida;
+}
+
+/** Desliga o "Ver" dos modulos da caixa-mae, e as acoes caem pela cascata de
+ *  `desmarcarModulo`. Modulo fora do alcance nao e tocado. */
+export function desligarTodosOsVer(
+  permissoes: Iterable<Permissao>,
+  alcance: readonly Permissao[] | null,
+): Set<Permissao> {
+  let saida = new Set(permissoes);
+  for (const modulo of modulosDaCaixaMae(alcance)) saida = desmarcarModulo(saida, modulo.id);
+  return saida;
+}
+
+export type ResultadoDaCopia = {
+  escopo: Escopo;
+  permissoes: Set<Permissao>;
+  /** Verbos da origem que ficaram de fora por estarem fora do alcance, na ordem de `PERMISSOES`. */
+  deFora: Permissao[];
+  /** `true` quando o escopo da origem estava fora do alcance e o atual foi mantido. */
+  escopoMantido: boolean;
+};
+
+/**
+ * "Copiar permissoes de outro cargo" (spec folha §5.3 e §6.2): permissoes da
+ * origem INTERSECTADAS com o alcance de quem edita; escopo da origem so se
+ * couber. Nome e grau nao viajam -- nao estao na entrada.
+ *
+ * 🔴 NAO chama `fecharCoerencia` depois. A interseção de dois conjuntos
+ * coerentes ja e coerente; "fechar" aqui so poderia ACENDER um "Ver" fora do
+ * alcance, que a 0045 recusaria no Salvar.
+ *
+ * Divergencia D-P3 do plano: a lista de origem da tela e `cargosVisiveis`, que
+ * para um delegado ja e ⊆ alcance (`cargoNaoMaiorQue`, a mesma regua). Esta
+ * interseção e defesa em profundidade para o dia em que esse recorte mudar.
+ */
+export function copiarPermissoesDe(
+  origem: { escopo: Escopo; permissoes: readonly Permissao[] },
+  alcance: { permissoes: readonly Permissao[] | null; escopos: readonly Escopo[] | null },
+  escopoAtual: Escopo,
+): ResultadoDaCopia {
+  const daOrigem = new Set(origem.permissoes);
+  const permissoes = new Set<Permissao>();
+  const deFora: Permissao[] = [];
+  for (const p of PERMISSOES) {
+    if (!daOrigem.has(p)) continue;
+    if (alcance.permissoes === null || alcance.permissoes.includes(p)) permissoes.add(p);
+    else deFora.push(p);
+  }
+  const escopoCabe = alcance.escopos === null || alcance.escopos.includes(origem.escopo);
+  return { escopo: escopoCabe ? origem.escopo : escopoAtual, permissoes, deFora, escopoMantido: !escopoCabe };
+}
