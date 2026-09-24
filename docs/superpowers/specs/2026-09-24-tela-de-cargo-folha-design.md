@@ -168,8 +168,14 @@ não tem caixa "Ver" desabilitada (`CamposDeCargo.tsx:306-310`).
 Faixa com borda de acento à esquerda, rótulo **"Resumo do cargo"** e a **frase
 viva**, reescrita a cada clique:
 
-> *"Este cargo vê Contas, Contratos e Faturamento. Pode emitir faturas e dar
-> baixa em título. Vê só os lançamentos do setor dela."*
+> *"Este cargo vê Lançamentos, Contas, Contratos e Faturamento. Pode dar baixa
+> em título a pagar ou a receber e emitir faturas. Vê só os lançamentos do
+> setor dela."*
+
+(A frase acima é exatamente o que a regra abaixo produz para
+`setor` + `ver_contas`, `baixar_titulo`, `ver_contratos`, `ver_faturamento`,
+`faturar` — corrigida depois da auditoria externa de 24/09, que pegou o exemplo
+antigo violando a própria regra.)
 
 - **A regra que monta a frase**, sem exceção escrita à mão:
   - **"vê …"** lista Lançamentos (sempre) e todo módulo cujo verbo de entrada
@@ -179,7 +185,9 @@ viva**, reescrita a cada clique:
     são ação (`parametrizar_fiscal`, `usar_consultor`, `gerir_pessoas` — os que
     não começam com `ver_`);
   - a última frase é o `ROTULO_ESCOPO` do escopo escolhido.
-- Os nomes de módulo aparecem como etiquetas.
+- Os nomes de módulo da parte **"vê"** aparecem como etiquetas. Fiscal,
+  Consultor e Equipe, quando ligados, aparecem em "pode", como ação — não como
+  etiqueta.
 - Abaixo, dois contadores: **"N módulos com acesso · M ações"** — N conta
   Lançamentos mais os módulos ligados (de 1 a 12); M conta os verbos marcados
   que **não** são de entrada de módulo.
@@ -201,7 +209,8 @@ viva**, reescrita a cada clique:
 ### 5.3 A barra de massa (da proposta B)
 
 - **Caixa-mãe "Ver todos os módulos"**, com terceiro estado (parcial) e o
-  contador **"(3 de 11 ligados)"**. Marcar liga **só o "Ver"** de cada módulo,
+  contador **"(3 de 8 ligados)"** — só os 8 módulos de leitura pura, ver D-P2
+  no adendo 8b. Marcar liga **só o "Ver"** de cada módulo,
   nunca as ações — menor privilégio. Desmarcar desliga os "Ver", e as ações caem
   pela cascata (`desmarcarModulo`). **Clicar no estado parcial liga todos**
   (o comportamento padrão da caixa-mãe; um segundo clique desliga). Checkbox

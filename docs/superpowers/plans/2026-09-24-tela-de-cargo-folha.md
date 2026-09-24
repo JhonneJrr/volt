@@ -780,6 +780,36 @@ test.describe('geometria -- com movimento reduzido a folha já nasce na posiçã
 });
 
 test.describe('a descida -- movimento normal', () => {
+  /**
+   * O SENSOR dos tokens de movimento (achado 3.2 da auditoria externa de
+   * 24/09): sem ele, uma folha que perdesse a transição e aparecesse já na
+   * posição final passaria em todos os outros testes. Lê o valor COMPUTADO,
+   * que é determinístico — nada de medir posição no meio do caminho.
+   */
+  test('a subida dura 400ms na curva do sistema, e a descida 200ms na curva de saída', async ({ page }) => {
+    const { folha } = await abrirCargo(page);
+    await esperarSubida(folha);
+    expect(await folha.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe('0.4s');
+    expect(await folha.evaluate((el) => getComputedStyle(el).transitionTimingFunction)).toBe(
+      'cubic-bezier(0.16, 1, 0.3, 1)',
+    );
+
+    const descida = await page.evaluate(async () => {
+      const painel = document.querySelector<HTMLElement>('[data-painel-hierarquia]');
+      const fechar = Array.from(painel?.querySelectorAll('button') ?? []).find(
+        (b) => b.textContent?.trim() === 'Fechar',
+      );
+      if (fechar === undefined) throw new Error('botão Fechar não encontrado');
+      fechar.click();
+      await new Promise((resolver) => requestAnimationFrame(() => resolver(null)));
+      const depois = document.querySelector<HTMLElement>('[data-painel-hierarquia]');
+      if (depois === null) return null;
+      const estilo = getComputedStyle(depois);
+      return { duracao: estilo.transitionDuration, curva: estilo.transitionTimingFunction };
+    });
+    expect(descida).toEqual({ duracao: '0.2s', curva: 'cubic-bezier(0.3, 0, 0.8, 0.15)' });
+  });
+
   test('Fechar: a folha DESCE montada e só depois sai; o foco volta à placa', async ({ page }) => {
     const { folha, placa } = await abrirCargo(page);
     await esperarSubida(folha);
@@ -1148,7 +1178,7 @@ export function PainelHierarquia({ selecao, aoFechar, children }: PainelHierarqu
 - [ ] **Step 5: Rodar e ver passar**
 
 Run: `npx playwright test --project=visual-empresa tests/visual-empresa/folha-do-cargo.spec.ts`
-Expected: `8 passed`. Se "em tela baixa ... o miolo rola" falhar por o conteúdo não passar da altura, NÃO afrouxe: confira que o `data-miolo-da-folha` é o elemento com `overflow-y-auto` e que a folha tem `overflow-hidden`.
+Expected: `9 passed`. Se "em tela baixa ... o miolo rola" falhar por o conteúdo não passar da altura, NÃO afrouxe: confira que o `data-miolo-da-folha` é o elemento com `overflow-y-auto` e que a folha tem `overflow-hidden`.
 
 - [ ] **Step 6: Prova por mutação da descida**
 
@@ -1287,13 +1317,13 @@ test('ligar o "Ver" faz as ações nascerem NA LINHA; desligar recolhe', async (
   const faturamento = modulo(painel, 'Faturamento');
   await expect(faturamento.getByRole('checkbox', { name: 'Ver faturas' })).not.toBeChecked();
   await expect(faturamento.getByRole('checkbox', { name: 'Emitir faturas' })).toHaveCount(0);
-  await expect(faturamento.getByText('2 ações aparecem ao ligar o Ver')).toBeVisible();
+  await expect(faturamento.getByText('2 ações aparecem ao marcar "Ver faturas"')).toBeVisible();
 
   await alternar(painel, 'Ver faturas');
   await expect(faturamento).toHaveAttribute('data-ligado', 'true');
   await expect(faturamento.getByRole('checkbox', { name: 'Emitir faturas' })).toBeVisible();
   await expect(faturamento.getByRole('checkbox', { name: 'Anular faturas e emitir notas de crédito' })).toBeVisible();
-  await expect(faturamento.getByText('2 ações aparecem ao ligar o Ver')).toHaveCount(0);
+  await expect(faturamento.getByText('2 ações aparecem ao marcar "Ver faturas"')).toHaveCount(0);
 
   await alternar(painel, 'Ver faturas');
   await expect(faturamento).toHaveAttribute('data-ligado', 'false');
@@ -1344,7 +1374,7 @@ test('a exceção do Equipe: categorias à vista com o "Ver" desligado; "cargos"
   await expect(verEquipe).not.toBeChecked();
   await expect(categorias).toBeVisible();
   await expect(cargos).toHaveCount(0);
-  await expect(equipe.getByText('1 ação aparece ao ligar o Ver')).toBeVisible();
+  await expect(equipe.getByText('1 ação aparece ao marcar "Gerir pessoas e cargos"')).toBeVisible();
 
   // `gerir_categorias` marca SEM arrastar o "Ver" (`ACOES_SEM_VER`).
   await alternar(painel, 'Criar e apagar categorias do setor');
@@ -1672,8 +1702,12 @@ function LinhaDoModulo({
           </p>
         )}
         {escondidas > 0 && (
+          // A dica NOMEIA a caixa que revela as ações (achado 2.2 da auditoria
+          // externa de 24/09): no Equipe ela se chama "Gerir pessoas e
+          // cargos", e "ao ligar o Ver" mandaria procurar uma caixa que não
+          // existe naquela linha.
           <p data-dica-do-modulo className="px-3 py-3 text-[11px] text-text-secondary">
-            {escondidas === 1 ? '1 ação aparece' : `${escondidas} ações aparecem`} ao ligar o Ver
+            {`${escondidas === 1 ? '1 ação aparece' : `${escondidas} ações aparecem`} ao marcar "${ROTULO_PERMISSAO[modulo.ver]}"`}
           </p>
         )}
         {esvaziado && (
@@ -1705,6 +1739,17 @@ export interface MatrizDoCargoProps {
  * antiga, os DOIS chamadores (`EditorDeCargo` e `DialogoCriarCargo`)
  * escreveriam a própria versão da regra, e o banco recusaria com `22023` o
  * lado que ficasse para trás (gatilho da 0071 BLOCO F).
+ *
+ * ── Por que `alternarAcao` PODE fechar a coerência e a cópia NÃO ───────────
+ * Para um delegado, a ação que ele consegue clicar está ao alcance dele (senão
+ * ela nasce `disabled`), e o alcance — os verbos do próprio cargo — é
+ * coerente (gatilho da 0071 para linha nova; concessão D5 da 0071 para linha
+ * antiga). Logo o "Ver" que `fecharCoerencia` acende também está ao alcance.
+ * O cargo editado também é ⊆ alcance (`possoMexerEm` exige
+ * `cargoNaoMaiorQue`). A CÓPIA é outra conversa: a origem pode trazer verbos
+ * fora do alcance, e fechar a coerência DEPOIS da interseção poderia acender
+ * um "Ver" que a 0045 recusaria — por isso `copiarPermissoesDe` não fecha
+ * (achado 4.1 da auditoria externa de 24/09, rejeitado com este raciocínio).
  */
 export function MatrizDoCargo({
   escopo,
@@ -2545,6 +2590,34 @@ test('Criar cargo: copiar de um cargo existente preenche a matriz do cargo novo'
   expect(recebido.permissoes).toEqual(['lancar', 'gerir_contratos', 'faturar', 'ver_contratos', 'ver_faturamento']);
 });
 
+test('Esc com a lista aberta fecha SÓ a lista -- na folha e no diálogo Criar cargo', async ({ page }) => {
+  await prepararRede(page, 'dono');
+  const painel = await abrirCargo(page, 'Faturista');
+  const alternador = painel.getByRole('button', { name: 'Copiar permissões de outro cargo' });
+  await alternador.click();
+  const lista = painel.getByRole('list', { name: 'Cargos para copiar' });
+  await lista.getByRole('button', { name: /^Diretora/ }).focus();
+  await page.keyboard.press('Escape');
+  await expect(lista).toHaveCount(0);
+  await expect(painel, 'o Esc da lista fechou a folha inteira').toBeVisible();
+  await expect(alternador).toBeFocused();
+
+  // Com a lista FECHADA, o Esc volta a ser da folha.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // No diálogo de criação: o nome digitado sobrevive ao Esc da lista.
+  await page.getByRole('button', { name: 'Cargo novo neste grau, Grau 3' }).click();
+  const dialogo = page.getByRole('dialog', { name: 'Criar cargo' });
+  await dialogo.getByLabel('Nome do cargo').fill('Analista');
+  await dialogo.getByRole('button', { name: 'Copiar permissões de outro cargo' }).click();
+  await dialogo.getByRole('list', { name: 'Cargos para copiar' }).getByRole('button', { name: /^Diretora/ }).focus();
+  await page.keyboard.press('Escape');
+  await expect(dialogo.getByRole('list', { name: 'Cargos para copiar' })).toHaveCount(0);
+  await expect(dialogo, 'o Esc da lista fechou o diálogo de criação').toBeVisible();
+  await expect(dialogo.getByLabel('Nome do cargo')).toHaveValue('Analista');
+});
+
 test('delegado: a lista só traz cargos que ele enxerga -- nunca um maior que o dele', async ({ page }) => {
   await prepararRede(page, 'delegado');
   const painel = await abrirCargo(page, 'Faturista');
@@ -2580,7 +2653,7 @@ Crie `app/src/features/empresa/components/CopiarPermissoes.tsx`:
  * não é desenhado: oferecer o que não serve é o mesmo defeito de oferecer o
  * que o servidor recusa.
  */
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Copy } from 'lucide-react';
 import { cn } from '../../../components/ui';
 import type { Cargo } from '../../../lib/services/hierarquia';
@@ -2598,6 +2671,22 @@ export function CopiarPermissoes({
   const botaoRef = useRef<HTMLButtonElement>(null);
   if (cargos.length === 0) return null;
 
+  /**
+   * `Esc` com a lista aberta fecha SÓ a lista (achado 1.1 da auditoria externa
+   * de 24/09). `Dialog.tsx` e `PainelHierarquia.tsx` ouvem o `keydown` no
+   * `document`; o `stopPropagation` do React (17+) para o evento nativo antes
+   * de ele chegar lá — sem isto, o `Esc` fecharia o diálogo "Criar cargo" (ou
+   * a folha) inteiro, com o que já foi digitado. Mora nos BOTÕES (o de abrir e
+   * os da lista), que são os elementos focáveis — não num contêiner estático.
+   */
+  function fecharComEsc(evento: KeyboardEvent<HTMLButtonElement>) {
+    if (evento.key !== 'Escape' || !aberta) return;
+    evento.preventDefault();
+    evento.stopPropagation();
+    setAberta(false);
+    botaoRef.current?.focus();
+  }
+
   return (
     <div className="flex flex-col gap-1 @3xl:basis-full">
       <button
@@ -2606,6 +2695,7 @@ export function CopiarPermissoes({
         aria-expanded={aberta}
         aria-controls={aberta ? idLista : undefined}
         onClick={() => setAberta((a) => !a)}
+        onKeyDown={fecharComEsc}
         className={cn(
           'inline-flex min-h-11 items-center gap-1.5 self-start rounded-pill px-3 text-[12.5px] font-semibold text-accent-strong',
           'transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',
@@ -2630,6 +2720,7 @@ export function CopiarPermissoes({
                   setAberta(false);
                   botaoRef.current?.focus();
                 }}
+                onKeyDown={fecharComEsc}
                 className={cn(
                   'flex min-h-11 w-full flex-col items-start gap-0.5 rounded-[10px] px-3 py-2 text-left',
                   'transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',
@@ -2739,7 +2830,11 @@ e passe `cargosParaCopiar={cargosParaCopiar}` para `<PainelDeCargo … />` e par
 - [ ] **Step 6: Rodar e ver passar**
 
 Run: `npx playwright test --project=visual-empresa tests/visual-empresa/copiar-permissoes.spec.ts`
-Expected: `4 passed`.
+Expected: `5 passed`.
+
+- [ ] **Step 6b: Prova por mutação do Esc**
+
+Tire temporariamente `evento.stopPropagation();` de `fecharComEsc`. Rode `copiar-permissoes.spec.ts`: "Esc com a lista aberta fecha SÓ a lista" tem de ficar VERMELHO (a folha fecha junto). Cole a saída e restaure.
 
 - [ ] **Step 7: Não-regressão**
 
@@ -2777,7 +2872,7 @@ Em `app/tests/visual-empresa/contraste-tokens.spec.ts`, no teste `Painel de Carg
     await medir(page, tema, medidos, 'etiqueta de módulo no resumo (accent-strong sobre accent-soft)', '[data-etiqueta-modulo]');
     await medir(page, tema, medidos, 'contador da caixa-mãe (text-secondary sobre surface-sunken)', '[data-contador-da-caixa-mae]');
     await medir(page, tema, medidos, 'nome do módulo (text-primary)', '[data-modulo="contas"] [data-nome-do-modulo]');
-    await medir(page, tema, medidos, 'dica "ações aparecem ao ligar o Ver" (text-secondary)', '[data-modulo="contas"] [data-dica-do-modulo]');
+    await medir(page, tema, medidos, 'dica "ações aparecem ao marcar" (text-secondary)', '[data-modulo="contas"] [data-dica-do-modulo]');
     await medir(page, tema, medidos, 'caixa-mãe "Ver todos os módulos" (text-primary)', 'label:has-text("Ver todos os módulos")');
 ```
 
