@@ -2,9 +2,9 @@
 -- ============================================================================
 -- ROLLBACK DA 0071 -- ESTE ARQUIVO NAO E UMA MIGRATION.
 --
--- Ele devolve o banco ao estado da 0070: restaura as CATORZE policies de SELECT
--- com o texto VIVO ANTERIOR (copiado, nunca referenciado), republica as SETE
--- funcoes com o corpo anterior, derruba as tres views de escolha, derruba o
+-- Ele devolve o banco ao estado da 0070: restaura as VINTE E UMA policies de
+-- SELECT com o texto VIVO ANTERIOR (copiado, nunca referenciado), republica as
+-- NOVE funcoes com o corpo anterior, derruba as tres views de escolha, derruba o
 -- gatilho de coerencia e a funcao dele, tira `criado_por` de `oportunidades` e
 -- REMOVE os oito verbos dos arrays de `public.cargos`.
 --
@@ -70,7 +70,7 @@ drop view if exists public.contas_para_escolha;
 drop view if exists public.clientes_para_escolha;
 drop view if exists public.contratos_para_escolha;
 
--- === DOWN-4 -- AS CATORZE POLICIES VOLTAM AO TEXTO VIVO ANTERIOR ===========
+-- === DOWN-4 -- AS VINTE E UMA POLICIES VOLTAM AO TEXTO VIVO ANTERIOR =======
 --  Copia LITERAL do texto ANTERIOR a 0071, e nenhuma referencia a outro
 -- arquivo: a doutrina de 0064_down/0069_down -- "um down que dependa de outro
 -- arquivo nao roda quando mais precisa". A procedencia de cada uma vai no
@@ -105,6 +105,33 @@ drop policy if exists contrato_assinaturas_select on public.contrato_assinaturas
 create policy contrato_assinaturas_select on public.contrato_assinaturas
   for select to authenticated
   using (espaco_id in (select public.espacos_meus()));
+
+-- <- 0064:4850-4851 (as tres filhas de fechamento voltam PLANAS -- o comentario
+-- da 0064 promete delegacao e o texto vivo nunca a escreveu; e esse o estado
+-- que este arquivo devolve)
+drop policy if exists contrato_fechamentos_horas_select on public.contrato_fechamentos_horas;
+create policy contrato_fechamentos_horas_select on public.contrato_fechamentos_horas
+  for select to authenticated using (espaco_id in (select public.espacos_meus()));
+
+-- <- 0064:4853-4854
+drop policy if exists contrato_saldo_consumos_select on public.contrato_saldo_consumos;
+create policy contrato_saldo_consumos_select on public.contrato_saldo_consumos
+  for select to authenticated using (espaco_id in (select public.espacos_meus()));
+
+-- <- 0064:4856-4857
+drop policy if exists contrato_fechamento_eventos_select on public.contrato_fechamento_eventos;
+create policy contrato_fechamento_eventos_select on public.contrato_fechamento_eventos
+  for select to authenticated using (espaco_id in (select public.espacos_meus()));
+
+-- <- 0055:866-873
+drop policy if exists pedido_comissoes_select on public.pedido_comissoes;
+create policy pedido_comissoes_select on public.pedido_comissoes
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and ( beneficiario_id = (select auth.uid())
+          or espaco_id in (select public.espacos_escopo_tudo()) )
+  );
 
 -- <- 0052:243-245
 drop policy if exists oportunidades_select on public.oportunidades;
@@ -144,6 +171,28 @@ create policy fatura_itens_select on public.fatura_itens
       or setor_id in (select public.meus_setores())
       or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
       or public.fatura_emitida_por_mim(fatura_itens.espaco_id, fatura_itens.fatura_id)
+    )
+  );
+
+-- <- 0062:3576-3595
+drop policy if exists fatura_tributos_select on public.fatura_tributos;
+create policy fatura_tributos_select on public.fatura_tributos
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and (
+      espaco_id in (select public.espacos_escopo_tudo())
+      or public.fatura_emitida_por_mim(fatura_tributos.espaco_id,
+                                       fatura_tributos.fatura_id)
+      or exists (select 1 from public.fatura_itens i
+                  where i.espaco_id = fatura_tributos.espaco_id
+                    and i.fatura_id = fatura_tributos.fatura_id
+                    and i.setor_id in (select public.meus_setores()))
+      or ( espaco_id in (select public.espacos_sem_setor())
+           and not exists (select 1 from public.fatura_itens i
+                            where i.espaco_id = fatura_tributos.espaco_id
+                              and i.fatura_id = fatura_tributos.fatura_id
+                              and i.setor_id is not null) )
     )
   );
 
@@ -201,6 +250,21 @@ drop policy if exists clientes_select on public.clientes;
 create policy clientes_select on public.clientes
   for select to authenticated
   using (espaco_id in (select public.espacos_meus()));
+
+-- <- 0055:885-890 (a perna de escopo `tudo` da 0055 volta SOZINHA -- era ela a
+-- unica guarda do CPF/CNPJ antes desta fase)
+drop policy if exists cliente_documentos_select on public.cliente_documentos;
+create policy cliente_documentos_select on public.cliente_documentos
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_escopo_tudo())
+  );
+
+-- <- 0064:4778-4780
+drop policy if exists cliente_contatos_select on public.cliente_contatos;
+create policy cliente_contatos_select on public.cliente_contatos
+  for select to authenticated using (espaco_id in (select public.espacos_meus()));
 
 -- === DOWN-5 -- AS SETE FUNCOES VOLTAM AO CORPO ANTERIOR ====================
 --  COPIA LITERAL, com o marcador de procedencia ORIGINAL (`-- 0068 ` /
@@ -797,6 +861,167 @@ begin
                  and ( p_espaco in (select public.espacos_escopo_tudo())
                        or ch.setor_id in (select public.meus_setores()) )
                group by ch.id, ch.numero, ch.titulo, ch.cliente_id, cl.nome) s), '[]'::jsonb));
+end $$;
+
+--  public.comissoes_do_espaco(p_espaco uuid)  <- 0055_vendas_fase2.sql:522-612
+--  SEM a guarda 2b do verbo e SEM a constante `c_sem_ver_ven`: o texto de
+-- origem nao nomeia `ver_vendas` uma unica vez.
+create or replace function public.comissoes_do_espaco(p_espaco uuid)
+returns table (
+  pedido_id         uuid,
+  numero            integer,
+  cliente           text,
+  beneficiario_id   uuid,
+  base              numeric,
+  percentual        numeric,
+  valor             numeric,
+  liberado          numeric,
+  acima_da_politica boolean,
+  cancelada_em      timestamptz
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao  constant text := U&'sess\00E3o ausente';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+
+  v_uid uuid;
+begin
+  -- GUARDA 1 -- sessao ausente: fail-closed, nunca `return` vazio silencioso.
+  v_uid := (select auth.uid());
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+
+  -- GUARDA 2 -- VINCULO ATIVO NO ESPACO PEDIDO. E ELA QUE IMPEDE ESTA FUNCAO DE
+  -- SER UM LEITOR UNIVERSAL: `p_espaco` e PARAMETRO, e o parametro so serve
+  -- depois desta guarda. Sem ela, `security definer` (que ignora RLS) leria o
+  -- faturamento parcelado de QUALQUER empresa da instancia. Mesma defesa que
+  -- `membros_do_espaco` usa desde a 0022 -- precedente, nao invencao.
+  if not exists (
+    select 1 from public.espaco_membros m
+     where m.espaco_id = p_espaco and m.usuario_id = v_uid and m.ativo
+  ) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+
+  -- GUARDA 3 -- o recorte das linhas, com o MESMO predicado da policy de
+  -- `pedido_comissoes`: a minha linha sempre, as dos outros so com escopo
+  -- `tudo`. Um eixo, uma regra, dois lugares concordando.
+  --
+  -- O LIBERADO E DERIVADO AQUI, e nunca gravado (D3): a regra do rateio da
+  -- comissao pelas parcelas existe UMA UNICA VEZ, dentro desta funcao.
+  --   fatia_i = round(V * p_i / B, 2)   para i = 2..n
+  --   fatia_1 = V - soma(fatia_2..fatia_n)
+  -- O resto vai na PRIMEIRA -- mesma doutrina de `ratearParcelas` e da guarda 8
+  -- de aprovar_pedido (0054:620-625). Com B = 0, liberado = 0, sem divisao.
+  -- `coalesce` obrigatorio: a RPC NUNCA devolve nulo em `liberado`.
+  return query
+    select pc.pedido_id,
+           p.numero,
+           cl.nome,
+           pc.beneficiario_id,
+           pc.base,
+           pc.percentual,
+           pc.valor,
+           coalesce((
+             select sum(case when f.rn = 1
+                             then pc.valor - (f.total_bruto - f.bruta)
+                             else f.bruta end)
+               from (
+                 select pp.transacao_id,
+                        row_number() over (order by pp.numero) as rn,
+                        case when pc.base > 0
+                             then round(pc.valor * pp.valor / pc.base, 2)
+                             else 0::numeric end as bruta,
+                        sum(case when pc.base > 0
+                                 then round(pc.valor * pp.valor / pc.base, 2)
+                                 else 0::numeric end) over () as total_bruto
+                   from public.pedido_parcelas pp
+                  where pp.espaco_id = pc.espaco_id and pp.pedido_id = pc.pedido_id
+               ) f
+               join public.transacoes t on t.id = f.transacao_id
+              where t.efetivada
+           ), 0)::numeric as liberado,
+           pc.acima_da_politica,
+           pc.cancelada_em
+      from public.pedido_comissoes pc
+      join public.pedidos p
+        on p.espaco_id = pc.espaco_id and p.id = pc.pedido_id
+      left join public.clientes cl
+        on cl.espaco_id = p.espaco_id and cl.id = p.cliente_id
+     where pc.espaco_id = p_espaco
+       and ( pc.beneficiario_id = v_uid
+             or p_espaco in (select public.espacos_escopo_tudo()) )
+     order by p.numero;
+end $$;
+
+--  public.periodos_a_fechar(p_contrato uuid)  <- 0064_suporte.sql:2571-2631
+--  SEM a guarda do verbo e SEM `c_sem_ver_sup`, pelo mesmo motivo. Esta e uma
+-- das CINCO que NUNCA tiveram marcador de procedencia: o texto de origem
+-- comeca direto na guarda de sessao.
+create or replace function public.periodos_a_fechar(p_contrato uuid)
+returns table (periodo_inicio date, periodo_fim date, situacao text)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao   constant text := U&'sess\00E3o ausente';
+  c_sem_id       constant text := U&'informe o contrato';
+  c_sem_contrato constant text := U&'contrato n\00E3o encontrado';
+  v_uid   uuid := (select auth.uid());
+  v_ct    public.contratos%rowtype;
+  v_passo interval;
+  v_k     integer := 0;
+  v_sit   public.evento_fechamento;
+  v_ini   date;
+  v_n     integer := 0;
+  v_hoje  date;
+begin
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_contrato is null then
+    raise exception '%', c_sem_id using errcode = '22023';
+  end if;
+  select * into v_ct from public.contratos ct where ct.id = p_contrato;
+  --  Contrato de OUTRA empresa e contrato INEXISTENTE: a MESMA resposta (C37b).
+  if not found
+     or not exists (select 1 from public.espaco_membros m
+                     where m.espaco_id = v_ct.espaco_id and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_contrato using errcode = 'P0002';
+  end if;
+  v_passo := public.passo_da_periodicidade(v_ct.periodicidade);
+  --  O NULO DA FRANQUIA OU DO PASSO E DADO: sem pacote, nada a fechar.
+  if v_ct.horas_franquia_periodo is null or v_passo is null then
+    return;
+  end if;
+  --  O hoje DO ESPACO (revisao final, I1), e o FIM DO CONTRATO (I3): o laco para
+  -- no primeiro periodo que comeca depois de `data_fim` -- esse periodo nao
+  -- existe. O que CONTEM `data_fim` ainda entra. `data_fim` nula e dado: sem fim.
+  v_hoje := public.hoje_no_espaco(v_ct.espaco_id);
+  while ((v_ct.data_inicio + (v_k + 1) * v_passo)::date - 1) < v_hoje
+        and (v_ct.data_fim is null or (v_ct.data_inicio + v_k * v_passo)::date <= v_ct.data_fim)
+        and v_k <= 1200 and v_n < 120 loop
+    --  `v_ini` e nao `periodo_inicio` no where: a coluna OUT tem o MESMO nome da
+    -- coluna da tabela, e o plpgsql recusa a referencia ambigua em runtime.
+    v_ini := (v_ct.data_inicio + v_k * v_passo)::date;
+    periodo_inicio := v_ini;
+    periodo_fim    := (v_ct.data_inicio + (v_k + 1) * v_passo)::date - 1;
+    select f.situacao into v_sit from public.contrato_fechamentos_horas f
+     where f.contrato_id = p_contrato and f.periodo_inicio = v_ini;
+    if v_sit is distinct from 'fechado' then
+      situacao := coalesce(v_sit::text, 'aberto');
+      v_n := v_n + 1;
+      return next;
+    end if;
+    v_sit := null;
+    v_k := v_k + 1;
+  end loop;
 end $$;
 
 -- === DOWN-6 -- A COLUNA `criado_por` DE `oportunidades` ====================

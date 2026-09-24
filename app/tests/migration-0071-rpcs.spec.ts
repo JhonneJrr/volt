@@ -203,12 +203,12 @@ test('8.6/10.5: as TRES RPCs de Suporte e Faturamento recusam sem o verbo do mod
   await db.close();
 });
 
-test('3.5: as sete funcoes carregam o marcador `-- 0071 ` e nao viraram sobrecarga', async () => {
+test('3.5: as nove funcoes carregam o marcador `-- 0071 ` e nao viraram sobrecarga', async () => {
   const db = await bancoComMigrationsReais();
   const NOMES = [
     'saldo_efetivado_da_conta', 'posicao_de_caixa', 'titulos_por_faixa',
     'projecao_de_caixa', 'previa_de_vencimentos', 'consumo_de_horas',
-    'horas_a_faturar',
+    'horas_a_faturar', 'comissoes_do_espaco', 'periodos_a_fechar',
   ];
   const { rows } = await db.query<{ proname: string; n: number; marcada: boolean }>(
     `select p.proname,
@@ -220,8 +220,8 @@ test('3.5: as sete funcoes carregam o marcador `-- 0071 ` e nao viraram sobrecar
       order by p.proname`,
     [NOMES],
   );
-  // ANCORA POSITIVA: as sete existem.
-  expect(rows).toHaveLength(7);
+  // ANCORA POSITIVA: as nove existem.
+  expect(rows).toHaveLength(9);
   for (const r of rows) {
     // UMA por nome -- assinatura errada teria criado sobrecarga.
     expect(r.n, `${r.proname} virou sobrecarga`).toBe(1);
@@ -244,13 +244,115 @@ test('3.5: a checagem de verbo das RPCs esta em CODIGO, nao em comentario', asyn
         and p.proname = any (array['posicao_de_caixa','titulos_por_faixa',
                                    'projecao_de_caixa','saldo_efetivado_da_conta',
                                    'previa_de_vencimentos','consumo_de_horas',
-                                   'horas_a_faturar'])
+                                   'horas_a_faturar','comissoes_do_espaco',
+                                   'periodos_a_fechar'])
       order by p.proname`,
   );
-  // ANCORA POSITIVA: as sete foram encontradas.
-  expect(rows).toHaveLength(7);
+  // ANCORA POSITIVA: as nove foram encontradas.
+  expect(rows).toHaveLength(9);
   for (const r of rows) {
     expect(r.tem, `${r.proname} nao consulta espacos_onde_posso em codigo`).toBe(true);
   }
+  await db.close();
+});
+
+// ─── A ONDA DE CONSERTO (24/09) -- as duas RPCs fora do inventario ───────────
+
+test('5.6: comissoes_do_espaco recusa com 42501 quem nao tem `ver_vendas`', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme rpc comissao', ver: 'ver_vendas' });
+
+  // ANCORA POSITIVA: quem TEM o verbo recebe resposta -- a RPC responde de
+  // verdade, e nao por acidente de lista vazia.
+  const ok = await comoUsuario(db, a.comVer, async () => {
+    await db.query(`select * from public.comissoes_do_espaco($1)`, [a.espaco]);
+    return true;
+  });
+  expect(ok).toBe(true);
+  //  E o DONO tambem, sem cargo nenhum: `espacos_onde_posso` curto-circuita para
+  // dono (0032:108-109).
+  const okDono = await comoUsuario(db, a.dono, async () => {
+    await db.query(`select * from public.comissoes_do_espaco($1)`, [a.espaco]);
+    return true;
+  });
+  expect(okDono).toBe(true);
+
+  //  QUEM SEPARA A GUARDA NOVA DA VELHA E A MENSAGEM, NAO O SQLSTATE: a RPC ja
+  // levantava 42501 na guarda de VINCULO, e `code === '42501'` sozinho ficaria
+  // verde com a perna nova apagada. So a guarda do verbo escreve `ver_vendas`.
+  const erro = await comoUsuario(db, a.semVer, () =>
+    erroDe(() => db.query(`select * from public.comissoes_do_espaco($1)`, [a.espaco])),
+  );
+  expect(erro.code).toBe('42501');
+  expect(erro.message).toContain('ver_vendas');
+  await db.close();
+});
+
+test('5.6: comissoes_do_espaco recusa espaco NULO com 42501 de VINCULO, nao com fail-open', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme rpc comissao nulo', ver: 'ver_vendas' });
+
+  // ANCORA POSITIVA: com o espaco preenchido, quem tem o verbo passa.
+  const ok = await comoUsuario(db, a.comVer, async () => {
+    await db.query(`select * from public.comissoes_do_espaco($1)`, [a.espaco]);
+    return true;
+  });
+  expect(ok).toBe(true);
+
+  //  A DOUTRINA DO NULO, do lado desta RPC: a guarda de VINCULO ja barra o
+  // espaco nulo (nenhuma linha de `espaco_membros` casa com NULL), e a do verbo
+  // vem DEPOIS dela -- e dentro de `coalesce(..., false)`, para o caso de a
+  // ordem mudar um dia. O que NAO pode acontecer e a chamada PASSAR.
+  const erro = await comoUsuario(db, a.comVer, () =>
+    erroDe(() => db.query(`select * from public.comissoes_do_espaco(null)`)),
+  );
+  expect(erro.code).toBe('42501');
+  await db.close();
+});
+
+test('7.4: periodos_a_fechar recusa com 42501 quem nao tem `ver_suporte`', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme rpc periodos', ver: 'ver_suporte' });
+  const contrato = await semearContrato(db, a);
+
+  // ANCORA POSITIVA: quem TEM o verbo recebe resposta (o contrato do cenario nao
+  // tem pacote de horas, entao a lista vem vazia -- o que se prova e que ela
+  // RESPONDE, como no caso de `consumo_de_horas` acima).
+  const ok = await comoUsuario(db, a.comVer, async () => {
+    await db.query(`select * from public.periodos_a_fechar($1)`, [contrato]);
+    return true;
+  });
+  expect(ok).toBe(true);
+
+  //  O CODIGO E A MENSAGEM: esta RPC ja levantava `P0002` (contrato nao
+  // encontrado) e o 42501 e novo, mas a mensagem entra pelo mesmo motivo das
+  // irmas -- e ela que nomeia o verbo.
+  const erro = await comoUsuario(db, a.semVer, () =>
+    erroDe(() => db.query(`select * from public.periodos_a_fechar($1)`, [contrato])),
+  );
+  expect(erro.code).toBe('42501');
+  expect(erro.message).toContain('ver_suporte');
+  await db.close();
+});
+
+test('7.4: periodos_a_fechar continua recusando contrato NULO com 22023 (doutrina do nulo)', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme rpc periodos nulo', ver: 'ver_suporte' });
+  const contrato = await semearContrato(db, a);
+
+  // ANCORA POSITIVA: com o contrato preenchido, quem tem o verbo passa.
+  const ok = await comoUsuario(db, a.comVer, async () => {
+    await db.query(`select * from public.periodos_a_fechar($1)`, [contrato]);
+    return true;
+  });
+  expect(ok).toBe(true);
+
+  //  A guarda de PARAMETRO vem PRIMEIRO, antes da de contrato e da do verbo: se
+  // a do verbo viesse antes, `null` faria `v_ct.espaco_id` ser NULL, `if not
+  // NULL` nao entraria no ramo e a funcao seguiria -- o molde do fail-open.
+  const erro = await comoUsuario(db, a.comVer, () =>
+    erroDe(() => db.query(`select * from public.periodos_a_fechar(null)`)),
+  );
+  expect(erro.code).toBe('22023');
   await db.close();
 });

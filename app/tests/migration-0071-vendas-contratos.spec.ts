@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, criarUsuario } from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario, criarUsuario } from './helpers/pglite-rls';
 import {
   cargoCom,
   contarComo,
@@ -464,5 +464,172 @@ test('3.5: um cargo avulso sem verbo nenhum ve zero linhas das tres familias', a
   expect(await contarComo(db, soConsultor, CONTA_PEDIDOS)).toBe(0);
   expect(await contarComo(db, soConsultor, CONTA_CONTRATOS)).toBe(0);
   expect(await contarComo(db, soConsultor, CONTA_OPORTUNIDADES)).toBe(0);
+  await db.close();
+});
+
+// ─── A ONDA DE CONSERTO (24/09) -- o que o inventario da spec nao cobria ─────
+
+test('5.6: pedido_comissoes -- sem `ver_vendas` nao ha comissao, nem a PROPRIA', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme comissao', ver: 'ver_vendas' });
+  const op = await semearOportunidade(db, a, { autor: a.dono, titulo: 'Base' });
+  const pedido = await semearPedido(db, a, { autor: a.dono, setor: a.setor, oportunidade: op });
+  //  `pedido_comissoes` e SELADA para `authenticated` (0055) -- so o gatilho do
+  // Bloco E da 0055 escreve. Semeada como SUPERUSUARIO, como as outras seladas
+  // desta fase: o que se prova e a LEITURA.
+  //  O BENEFICIARIO E O `semVer`, de proposito: e ele que exerce a MUDANCA DE
+  // COMPORTAMENTO desta onda -- ate aqui `beneficiario_id = auth.uid()` liberava
+  // a linha SOZINHA, sem verbo nenhum.
+  await db.query(
+    `insert into public.pedido_comissoes
+       (espaco_id, pedido_id, beneficiario_id, base, percentual, valor, desconto_pct)
+     values ($1, $2, $3, 1000, 5, 50, 0)`,
+    [a.espaco, pedido, a.semVer],
+  );
+
+  const CONTA_COMISSOES = 'select count(*)::int as n from public.pedido_comissoes';
+  // ANCORA POSITIVA: a comissao existe e o dono a ve, com base, percentual e valor.
+  const doDono = await comoUsuario(db, a.dono, async () => {
+    const { rows } = await db.query<{ valor: string }>(
+      `select valor::text as valor from public.pedido_comissoes`,
+    );
+    return rows.map((r) => r.valor);
+  });
+  expect(doDono).toHaveLength(1);
+  // Quem tem `ver_vendas` com escopo `tudo` alcanca a comissao de terceiro.
+  expect(await contarComo(db, a.comVer, CONTA_COMISSOES)).toBe(1);
+  // 🔴 MUDANCA DE COMPORTAMENTO DECLARADA: o BENEFICIARIO sem `ver_vendas` para
+  // de ler a PROPRIA comissao. E a regua D1 ("sem o verbo, sem linha"), e o
+  // BLOCO E a torna inofensiva no deploy -- todo cargo legado nasce com os oito.
+  expect(await contarComo(db, a.semVer, CONTA_COMISSOES)).toBe(0);
+  await db.close();
+});
+
+test('5.6: pedido_comissoes -- com `ver_vendas`, o escopo continua recortando', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, {
+    nome: 'Acme comissao escopo', ver: 'ver_vendas', escopo: 'proprios',
+  });
+  const op1 = await semearOportunidade(db, a, { autor: a.dono, titulo: 'Base 1' });
+  const op2 = await semearOportunidade(db, a, { autor: a.dono, titulo: 'Base 2' });
+  const p1 = await semearPedido(db, a, { autor: a.dono, setor: a.setor, oportunidade: op1 });
+  const p2 = await semearPedido(db, a, { autor: a.dono, setor: a.setor, oportunidade: op2 });
+  await db.query(
+    `insert into public.pedido_comissoes
+       (espaco_id, pedido_id, beneficiario_id, base, percentual, valor, desconto_pct)
+     values ($1, $2, $3, 1000, 5, 50, 0), ($1, $4, $5, 2000, 5, 100, 0)`,
+    [a.espaco, p1, a.comVer, p2, a.dono],
+  );
+
+  const CONTA_COMISSOES = 'select count(*)::int as n from public.pedido_comissoes';
+  const IDS_POR_PEDIDO = 'select pedido_id as id from public.pedido_comissoes';
+  // ANCORA POSITIVA: as DUAS comissoes existem e o dono as ve.
+  expect(await contarComo(db, a.dono, CONTA_COMISSOES)).toBe(2);
+  //  E o `comVer`, com o verbo mas SEM escopo `tudo`, alcanca so a DELE -- a
+  // perna `beneficiario_id = auth.uid()` sobreviveu a onda, e o id prova qual.
+  expect(await idsComo(db, a.comVer, IDS_POR_PEDIDO)).toEqual([p1]);
+  await db.close();
+});
+
+test('7.4: fechamentos, consumos e eventos de horas seguem o CONTRATO, por delegacao', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme fechamento', ver: 'ver_contratos' });
+  const contrato = await semearContrato(db, a, { autor: a.dono, setor: a.setor });
+  //  `contrato_fechamentos_horas` (0064:1813-1834) -- NOT NULL medidas:
+  // espaco_id, contrato_id, periodo_inicio, periodo_fim, situacao,
+  // franquia_horas (> 0), consumido_horas, saldo_teto_percentual (0064:2770) e
+  // valor_hora_excedente. O check
+  // `fechamentos_saldo_tem_validade` exige `saldo_expira_apos` quando ha saldo:
+  // aqui o saldo e zero, entao a data fica nula.
+  const { rows: fech } = await db.query<{ id: string }>(
+    `insert into public.contrato_fechamentos_horas
+       (espaco_id, contrato_id, periodo_inicio, periodo_fim, situacao,
+        franquia_horas, consumido_horas, saldo_gerado_horas, saldo_teto_percentual,
+        excedente_horas, valor_hora_excedente, valor_excedente)
+     values ($1, $2, date '2026-01-01', date '2026-01-31', 'fechado',
+             10, 12, 0, 0, 2, 150, 300) returning id`,
+    [a.espaco, contrato],
+  );
+  //  UM SEGUNDO FECHAMENTO so para servir de ORIGEM ao consumo de saldo: a PK de
+  // `contrato_saldo_consumos` e (consumidor, origem), e os dois sao fechamentos
+  // do MESMO contrato.
+  const { rows: origem } = await db.query<{ id: string }>(
+    `insert into public.contrato_fechamentos_horas
+       (espaco_id, contrato_id, periodo_inicio, periodo_fim, situacao,
+        franquia_horas, consumido_horas, saldo_gerado_horas, saldo_expira_apos,
+        saldo_teto_percentual, saldo_validade_periodos,
+        excedente_horas, valor_hora_excedente, valor_excedente)
+     values ($1, $2, date '2025-12-01', date '2025-12-31', 'fechado',
+             10, 6, 4, date '2026-06-30', 50, 3, 0, 150, 0) returning id`,
+    [a.espaco, contrato],
+  );
+  await db.query(
+    `insert into public.contrato_saldo_consumos
+       (espaco_id, fechamento_consumidor_id, fechamento_origem_id, horas)
+     values ($1, $2, $3, 2)`,
+    [a.espaco, fech[0].id, origem[0].id],
+  );
+  await db.query(
+    `insert into public.contrato_fechamento_eventos
+       (espaco_id, fechamento_id, evento, foto)
+     values ($1, $2, 'fechado', '{}'::jsonb)`,
+    [a.espaco, fech[0].id],
+  );
+
+  const CONTA_FECH = 'select count(*)::int as n from public.contrato_fechamentos_horas';
+  const CONTA_CONSUMOS = 'select count(*)::int as n from public.contrato_saldo_consumos';
+  const CONTA_EVENTOS = 'select count(*)::int as n from public.contrato_fechamento_eventos';
+  // ANCORA POSITIVA: as tres familias existem e o dono as alcanca -- inclusive o
+  // `valor_excedente`, que e DINHEIRO POR CONTRATO e era o que vazava.
+  const dinheiroDoDono = await comoUsuario(db, a.dono, async () => {
+    const { rows } = await db.query<{ valor_excedente: string }>(
+      `select valor_excedente::text as valor_excedente
+         from public.contrato_fechamentos_horas order by periodo_inicio`,
+    );
+    return rows.map((r) => Number(r.valor_excedente));
+  });
+  expect(dinheiroDoDono).toEqual([0, 300]);
+  expect(await contarComo(db, a.dono, CONTA_CONSUMOS)).toBe(1);
+  expect(await contarComo(db, a.dono, CONTA_EVENTOS)).toBe(1);
+  // Quem tem `ver_contratos` alcanca as tres PELO PAI.
+  expect(await contarComo(db, a.comVer, CONTA_FECH)).toBe(2);
+  expect(await contarComo(db, a.comVer, CONTA_CONSUMOS)).toBe(1);
+  expect(await contarComo(db, a.comVer, CONTA_EVENTOS)).toBe(1);
+  // E as tres somem junto com o contrato para quem nao tem o verbo -- era este o
+  // buraco: as tres nasceram PLANAS, com o comentario da 0064 prometendo o
+  // contrario.
+  expect(await contarComo(db, a.semVer, CONTA_FECH)).toBe(0);
+  expect(await contarComo(db, a.semVer, CONTA_CONSUMOS)).toBe(0);
+  expect(await contarComo(db, a.semVer, CONTA_EVENTOS)).toBe(0);
+  await db.close();
+});
+
+test('7.4: o fechamento do contrato de OUTRO setor some para escopo `setor`', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, {
+    nome: 'Acme fechamento setor', ver: 'ver_contratos', escopo: 'setor',
+  });
+  const doSetorDele = await semearContrato(db, a, { autor: a.dono, setor: a.setor });
+  const doOutro = await semearContrato(db, a, {
+    autor: a.dono, setor: a.outroSetor, titulo: 'Do outro setor',
+  });
+  for (const contrato of [doSetorDele, doOutro]) {
+    await db.query(
+      `insert into public.contrato_fechamentos_horas
+         (espaco_id, contrato_id, periodo_inicio, periodo_fim, situacao,
+          franquia_horas, consumido_horas, saldo_teto_percentual, valor_hora_excedente)
+       values ($1, $2, date '2026-01-01', date '2026-01-31', 'fechado', 10, 8, 0, 150)`,
+      [a.espaco, contrato],
+    );
+  }
+
+  const CONTA_FECH = 'select count(*)::int as n from public.contrato_fechamentos_horas';
+  const IDS_POR_CONTRATO = 'select contrato_id as id from public.contrato_fechamentos_horas';
+  // ANCORA POSITIVA: os DOIS fechamentos existem e o dono os ve.
+  expect(await contarComo(db, a.dono, CONTA_FECH)).toBe(2);
+  //  E a DELEGACAO herda o ESCOPO junto com o verbo: o de escopo `setor` alcanca
+  // so o fechamento do contrato do setor dele -- e o id prova qual. Uma policy
+  // que so tivesse ganhado a perna do verbo (sem delegar) devolveria os dois.
+  expect(await idsComo(db, a.comVer, IDS_POR_CONTRATO)).toEqual([doSetorDele]);
   await db.close();
 });

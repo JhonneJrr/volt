@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais } from './helpers/pglite-rls';
+import { bancoComMigrationsReais, comoUsuario } from './helpers/pglite-rls';
 import {
   contarComo,
   espacoComTresAtores,
@@ -410,5 +410,108 @@ test('3.5: `ver_faturamento` nao abre Suporte, e `ver_suporte` nao abre Faturame
   // ANCORA POSITIVA: o verbo que ele TEM funciona -- e o outro lado tambem.
   expect(await contarComo(db, sup.comVer, CONTA_CHAMADOS)).toBe(1);
   expect(await contarComo(db, sup.comVer, CONTA_FATURAS)).toBe(0);
+  await db.close();
+});
+
+// ─── A ONDA DE CONSERTO (24/09) -- a apuracao que ficou plana ────────────────
+
+/**
+ * Uma linha de `parametros_fiscais` de Lucro Presumido, o minimo que os checks
+ * da 0062 aceitam (`parametros_fiscais_presumido_completo` exige as aliquotas de
+ * PIS e COFINS). Ela existe porque `fatura_tributos.parametro_id` e NOT NULL com
+ * FK composta para esta tabela (0062:648) -- sem ela o insert do tributo morre
+ * com 23503 antes de qualquer policy rodar.
+ *
+ * 🔴 ESCRITA COMO SUPERUSUARIO, e nao por RPC: a tabela e SELADA para
+ * `authenticated`. Semear NAO e o que se prova aqui.
+ */
+async function semearParametroFiscal(
+  db: Awaited<ReturnType<typeof bancoComMigrationsReais>>,
+  espaco: string,
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.parametros_fiscais
+       (espaco_id, vigencia_inicio, regime, iss_municipio_ibge, iss_municipio_nome,
+        iss_item_lc116, iss_aliquota, pis_aliquota, cofins_aliquota)
+     values ($1, date_trunc('month', current_date)::date, 'lucro_presumido',
+             '3550308', 'Sao Paulo', '1.06', 0.03, 0.0065, 0.03)
+     returning id`,
+    [espaco],
+  );
+  return rows[0].id;
+}
+
+test('11.2: fatura_tributos -- escopo `tudo` SEM `ver_faturamento` nao le mais a apuracao', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme tributo', ver: 'ver_faturamento' });
+  const fatura = await semearFatura(db, a, { numero: 1, emitidaPor: a.dono, setor: a.setor });
+  //  `fatura_tributos` (0062) -- NOT NULL medidas: espaco_id, fatura_id, tributo,
+  // base, aliquota e valor. Semeada como SUPERUSUARIO: o que se prova e a
+  // LEITURA, e a tabela e escrita por RPC de emissao.
+  const parametro = await semearParametroFiscal(db, a.espaco);
+  await db.query(
+    `insert into public.fatura_tributos
+       (espaco_id, fatura_id, tributo, natureza, base, aliquota, valor, recolhimento,
+        fato_gerador, fato_gerador_regra, parametro_id, regime,
+        parametro_vigencia_inicio, explicacao)
+     values ($1, $2, 'iss', 'incidente', 500, 0.05, 25, 'devido', current_date,
+             'emissao', $3, 'lucro_presumido',
+             (select vigencia_inicio from public.parametros_fiscais where id = $3),
+             'ISS sobre o servico prestado')`,
+    [a.espaco, fatura, parametro],
+  );
+
+  const CONTA_TRIBUTOS = 'select count(*)::int as n from public.fatura_tributos';
+  // ANCORA POSITIVA: a apuracao existe e o dono a le, com base, aliquota e valor.
+  const doDono = await comoUsuario(db, a.dono, async () => {
+    const { rows } = await db.query<{ valor: string }>(
+      `select valor::text as valor from public.fatura_tributos`,
+    );
+    return rows.map((r) => Number(r.valor));
+  });
+  expect(doDono).toEqual([25]);
+  // Quem tem `ver_faturamento` com escopo `tudo` continua lendo.
+  expect(await contarComo(db, a.comVer, CONTA_TRIBUTOS)).toBe(1);
+  //  E quem NAO tem o verbo nao le -- ERA ESTE O BURACO: a policy espelhava as
+  // quatro pernas de escopo de `faturas` sem a perna do verbo, e a PRIMEIRA
+  // delas (`espacos_escopo_tudo()`) liberava sozinha.
+  expect(await contarComo(db, a.semVer, CONTA_TRIBUTOS)).toBe(0);
+  await db.close();
+});
+
+test('11.2: fatura_tributos -- com o verbo, as pernas de escopo continuam recortando', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, {
+    nome: 'Acme tributo setor', ver: 'ver_faturamento', escopo: 'setor',
+  });
+  const doSetorDele = await semearFatura(db, a, {
+    numero: 1, emitidaPor: a.dono, setor: a.setor,
+  });
+  const doOutro = await semearFatura(db, a, {
+    numero: 2, emitidaPor: a.dono, setor: a.outroSetor,
+  });
+  const parametro = await semearParametroFiscal(db, a.espaco);
+  for (const fatura of [doSetorDele, doOutro]) {
+    await db.query(
+      `insert into public.fatura_tributos
+         (espaco_id, fatura_id, tributo, natureza, base, aliquota, valor, recolhimento,
+          fato_gerador, fato_gerador_regra, parametro_id, regime,
+          parametro_vigencia_inicio, explicacao)
+       values ($1, $2, 'iss', 'incidente', 500, 0.05, 25, 'devido', current_date,
+               'emissao', $3, 'lucro_presumido',
+               (select vigencia_inicio from public.parametros_fiscais where id = $3),
+               'ISS sobre o servico prestado')`,
+      [a.espaco, fatura, parametro],
+    );
+  }
+
+  const CONTA_TRIBUTOS = 'select count(*)::int as n from public.fatura_tributos';
+  const IDS_POR_FATURA = 'select fatura_id as id from public.fatura_tributos';
+  // ANCORA POSITIVA: as DUAS apuracoes existem e o dono as ve.
+  expect(await contarComo(db, a.dono, CONTA_TRIBUTOS)).toBe(2);
+  //  E a perna de setor (pelos ITENS da fatura) sobreviveu a onda: o de escopo
+  // `setor` alcanca so a apuracao da fatura com item no setor dele. Sem este
+  // caso, acrescentar o verbo e apagar uma perna de escopo ficaria verde.
+  expect(await idsComo(db, a.comVer, IDS_POR_FATURA)).toEqual([doSetorDele]);
   await db.close();
 });

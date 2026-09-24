@@ -87,11 +87,18 @@ const CONSUMIDORES_DE_CLIENTE = [
  * embed voltaria vazio e a tela ofereceria "Gerar contrato" num pedido que JA
  * tem contrato. A RPC recusa a duplicata; a tela e que mentia.
  *
- * SAO DOIS VERBOS SO, e nenhum deles e de ACAO: `ver_vendas` (quem consome) e
- * `ver_contratos` (o modulo dono, pelo mesmo motivo das duas irmas -- a view e
- * um RECORTE do que ele ja pode ver inteiro).
+ * SAO QUATRO VERBOS desde a onda de 24/09: `ver_vendas` (quem consome do lado
+ * do pedido), `ver_contratos` (o modulo dono, pelo mesmo motivo das duas irmas
+ * -- a view e um RECORTE do que ele ja pode ver inteiro) e os DOIS de Suporte,
+ * `ver_suporte` e `atender_chamados`. Os de Suporte entraram porque o dialogo
+ * "Abrir chamado" precisa achar o contrato EM VIGOR do cliente: sem eles o
+ * dialogo so oferecia "Sem contrato (tempo e material)" e a hora saia faturada
+ * por `valor_hora_avulsa` em vez de consumir o pacote -- dado errado, efeito em
+ * dinheiro, nenhum sinal na tela.
  */
-const CONSUMIDORES_DE_CONTRATO = ['ver_vendas', 'ver_contratos'] as const;
+const CONSUMIDORES_DE_CONTRATO = [
+  'ver_vendas', 'ver_contratos', 'ver_suporte', 'atender_chamados',
+] as const;
 
 /**
  * O `ver` que o GATILHO DE COERENCIA (BLOCO F da 0071) passa a exigir de cada
@@ -492,11 +499,15 @@ test('D6: `ver_vendas` le a view de clientes sem alcancar a carteira', async () 
 
 test('D6: a view de contratos NAO expoe valor, titulo nem objeto', async () => {
   const db = await bancoComMigrationsReais();
-  // ANCORA POSITIVA: a view existe e tem exatamente as cinco colunas de
+  // ANCORA POSITIVA: a view existe e tem exatamente as OITO colunas de
   // identificacao, nesta ordem -- `pedido_id` inclusive, que e a chave pela
-  // qual a lista de pedidos resolve o contrato de cada linha.
+  // qual a lista de pedidos resolve o contrato de cada linha, e as tres da onda
+  // de 24/09 (`cliente_id`, `setor_id`, `politica_sla_id`), que sao as chaves
+  // com que o dialogo "Abrir chamado" acha o contrato do cliente, herda a fila e
+  // le o prazo da politica. Nenhuma delas e valor nem texto de negocio.
   expect(await colunasDaView(db, 'contratos_para_escolha')).toEqual([
     'id', 'espaco_id', 'pedido_id', 'numero', 'status',
+    'cliente_id', 'setor_id', 'politica_sla_id',
   ]);
   await db.close();
 });
@@ -506,13 +517,15 @@ test('D6: a tabela de contratos TEM as colunas de dinheiro que a view deixou de 
   const { rows } = await db.query<{ column_name: string }>(
     `select column_name from information_schema.columns
       where table_schema = 'public' and table_name = 'contratos'
-        and column_name in ('valor_periodo','titulo','objeto','cliente_id')
+        and column_name in ('valor_periodo','titulo','objeto')
       order by column_name`,
   );
-  // ANCORA POSITIVA: as quatro colunas EXISTEM na tabela -- o teste de colunas
+  // ANCORA POSITIVA: as tres colunas EXISTEM na tabela -- o teste de colunas
   // da view acima recorta de verdade, e nao passa por elas nunca terem existido.
+  //  `cliente_id` SAIU DESTA LISTA na onda de 24/09: ele PASSOU a entrar na
+  // view, como chave de identificacao. Valor, titulo e objeto continuam fora.
   expect(rows.map((r) => r.column_name)).toEqual([
-    'cliente_id', 'objeto', 'titulo', 'valor_periodo',
+    'objeto', 'titulo', 'valor_periodo',
   ]);
   await db.close();
 });
@@ -1016,3 +1029,108 @@ for (const verbo of CONSUMIDORES_DE_CONTRATO) {
     await db.close();
   });
 }
+
+// ─── A ONDA DE CONSERTO (24/09) -- as duas tabelas sensiveis de `clientes` ───
+//
+// 🔴 AS DUAS FICARAM DE FORA DO INVENTARIO DA SPEC E ENTREGAVAM DADO PESSOAL:
+// `cliente_documentos` levava o CPF/CNPJ atras de escopo `tudo` e de mais nada,
+// e `cliente_contatos` era `espacos_meus()` PURO -- nome, e-mail, telefone e
+// cargo para qualquer membro da empresa. A regua D1 e "sem o verbo, sem linha".
+
+test('4.1: cliente_documentos -- o CPF exige `ver_comercial` ALEM do escopo `tudo`', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme documento', ver: 'ver_comercial' });
+  //  `documento` e normalizado pelo gatilho da 0055 (so alfanumerico, maiusculo).
+  await db.query(
+    `insert into public.cliente_documentos (espaco_id, cliente_id, documento, tipo)
+     values ($1, $2, '52998224725', 'cpf')`,
+    [a.espaco, a.cliente],
+  );
+
+  const DOCS_NO_ESPACO =
+    'select count(*)::int as n from public.cliente_documentos where espaco_id = $1';
+  // ANCORA POSITIVA: o documento existe e o dono o le -- INTEIRO.
+  const doDono = await comoUsuario(db, a.dono, async () => {
+    const { rows } = await db.query<{ documento: string }>(
+      `select documento from public.cliente_documentos where espaco_id = $1`,
+      [a.espaco],
+    );
+    return rows.map((r) => r.documento);
+  });
+  expect(doDono).toEqual(['52998224725']);
+  // Quem tem `ver_comercial` com escopo `tudo` continua lendo: a perna de escopo
+  // da 0055 e RESTRICAO deliberada e nao foi afrouxada.
+  expect(await contarComo(db, a.comVer, DOCS_NO_ESPACO, [a.espaco])).toBe(1);
+  // E quem NAO tem o verbo nao le -- mesmo com escopo `tudo`, que era a unica
+  // guarda ate esta onda.
+  expect(await contarComo(db, a.semVer, DOCS_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+test('4.1: cliente_documentos -- `ver_comercial` com escopo `proprios` continua SEM o documento', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, {
+    nome: 'Acme documento escopo', ver: 'ver_comercial', escopo: 'proprios',
+  });
+  await db.query(
+    `insert into public.cliente_documentos (espaco_id, cliente_id, documento, tipo)
+     values ($1, $2, '52998224725', 'cpf')`,
+    [a.espaco, a.cliente],
+  );
+
+  const DOCS_NO_ESPACO =
+    'select count(*)::int as n from public.cliente_documentos where espaco_id = $1';
+  // ANCORA POSITIVA: o documento existe e o dono o ve.
+  expect(await contarComo(db, a.dono, DOCS_NO_ESPACO, [a.espaco])).toBe(1);
+  //  E o VERBO NAO SUBSTITUI O ESCOPO: a perna `espacos_escopo_tudo()` da 0055
+  // continua ali, e um `ver_comercial` de escopo `proprios` nao alcanca o CPF.
+  // Sem este caso, trocar o `and` por um `or` entre as duas pernas ficaria verde.
+  expect(await contarComo(db, a.comVer, DOCS_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});
+
+test('8.1: cliente_contatos -- Comercial, Suporte e quem ATENDE leem; os outros, nao', async () => {
+  const db = await bancoComMigrationsReais();
+  const a = await espacoComTresAtores(db, { nome: 'Acme contato', ver: 'ver_comercial' });
+  await db.query(
+    `insert into public.cliente_contatos (espaco_id, cliente_id, nome, email, telefone, cargo)
+     values ($1, $2, 'Joana Prado', 'joana@padaria.local', '11999990000', 'Compras')`,
+    [a.espaco, a.cliente],
+  );
+
+  const CONTATOS_NO_ESPACO =
+    'select count(*)::int as n from public.cliente_contatos where espaco_id = $1';
+  // ANCORA POSITIVA: o contato existe e o dono le nome, e-mail e telefone.
+  const doDono = await comoUsuario(db, a.dono, async () => {
+    const { rows } = await db.query<{ nome: string; email: string | null }>(
+      `select nome, email from public.cliente_contatos where espaco_id = $1`,
+      [a.espaco],
+    );
+    return rows;
+  });
+  expect(doDono).toEqual([{ nome: 'Joana Prado', email: 'joana@padaria.local' }]);
+  // `ver_comercial` le (a ficha do cliente).
+  expect(await contarComo(db, a.comVer, CONTATOS_NO_ESPACO, [a.espaco])).toBe(1);
+  // E quem so tem `lancar` NAO le: era este o buraco -- `espacos_meus()` puro.
+  expect(await contarComo(db, a.semVer, CONTATOS_NO_ESPACO, [a.espaco])).toBe(0);
+
+  //  OS DOIS OUTROS CONSUMIDORES, um por vez e cada um no proprio cargo: a ficha
+  // do chamado EMBUTE o contato (`lib/services/suporte.ts`), entao cobrar so
+  // `ver_comercial` aqui esvaziaria o contato para quem precisa ligar de volta.
+  const soSuporte = await membroCom(db, a, {
+    nome: 'So suporte', verbos: cargoMinimoPara('ver_suporte'),
+  });
+  const soAtende = await membroCom(db, a, {
+    nome: 'So atende', verbos: cargoMinimoPara('atender_chamados'),
+  });
+  expect(await contarComo(db, soSuporte, CONTATOS_NO_ESPACO, [a.espaco])).toBe(1);
+  expect(await contarComo(db, soAtende, CONTATOS_NO_ESPACO, [a.espaco])).toBe(1);
+
+  //  E UM QUARTO VERBO, DE OUTRO MODULO, NAO ABRE: `ver_faturamento` nao esta na
+  // uniao. Sem este caso, uma perna escrita larga demais passaria verde.
+  const soFaturamento = await membroCom(db, a, {
+    nome: 'So faturamento contato', verbos: cargoMinimoPara('ver_faturamento'),
+  });
+  expect(await contarComo(db, soFaturamento, CONTATOS_NO_ESPACO, [a.espaco])).toBe(0);
+  await db.close();
+});

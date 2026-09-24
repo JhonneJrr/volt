@@ -365,17 +365,27 @@ test('12.4: conciliar com `ver_contas` grava o saldo REAL -- e sem o verbo o car
 // a epoca (`helpers/pglite-rls.ts`, o parametro `ate` corta a lista no numero
 // dado, INCLUSIVE) -- NENHUMA mudanca no helper e necessaria.
 
+//  AS SETE DA ONDA DE 24/09 ENTRAM NESTA LISTA (`pedido_comissoes_select`, as
+// tres filhas de fechamento de horas, `fatura_tributos_select`,
+// `cliente_documentos_select` e `cliente_contatos_select`): sem o nome aqui, o
+// `0071_down` poderia esquecer de restaurar qualquer uma delas e a comparacao
+// de catalogo continuaria verde -- ela so mede o que esta nomeado.
 const POLICIES = [
-  'pedidos_select', 'contratos_select', 'contrato_aditivos_select',
-  'contrato_cobrancas_select', 'contrato_assinaturas_select', 'oportunidades_select',
-  'faturas_select', 'fatura_itens_select', 'chamados_select',
-  'orcamentos_select', 'metas_select',
+  'pedidos_select', 'pedido_comissoes_select',
+  'contratos_select', 'contrato_aditivos_select',
+  'contrato_cobrancas_select', 'contrato_assinaturas_select',
+  'contrato_fechamentos_horas_select', 'contrato_saldo_consumos_select',
+  'contrato_fechamento_eventos_select', 'oportunidades_select',
+  'faturas_select', 'fatura_itens_select', 'fatura_tributos_select',
+  'chamados_select', 'orcamentos_select', 'metas_select',
   'contas_select', 'fornecedores_select', 'clientes_select',
+  'cliente_documentos_select', 'cliente_contatos_select',
 ];
 
 const FUNCOES = [
   'saldo_efetivado_da_conta', 'posicao_de_caixa', 'titulos_por_faixa',
   'projecao_de_caixa', 'previa_de_vencimentos', 'consumo_de_horas', 'horas_a_faturar',
+  'comissoes_do_espaco', 'periodos_a_fechar',
 ];
 
 async function fotoDoCatalogo(db: PGlite) {

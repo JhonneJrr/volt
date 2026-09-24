@@ -50,10 +50,15 @@ begin;
 
 -- === BLOCO A -- VENDAS, CONTRATOS E COMERCIAL ===============================
 
---  A COLUNA QUE FALTAVA. `oportunidades` e transversal (sem setor_id, 0052:135)
--- e `responsavel_id` e metadado de negocio que 0052:137 proibe de entrar em
--- policy. Sem `criado_por`, o escopo `proprios` ficaria sem perna nenhuma e
--- veria zero linhas SEMPRE -- recorte por acidente, nao por desenho.
+--  A COLUNA QUE FALTAVA. `oportunidades` e transversal (sem setor_id, 0052:135).
+--  O COMENTARIO DA 0052:137-138 -- que chama `responsavel_id` de "metadado de
+-- negocio, nao de permissao" e o proibe de entrar em policy -- ESTA VENCIDO
+-- desde a spec desta fase (secao 5.2), que autorizou a perna `responsavel_id =
+-- auth.uid()` de `oportunidades_select` abaixo: sem ela, o responsavel por uma
+-- oportunidade que ele nao criou perderia o proprio funil. A 0052 esta em
+-- producao e NAO e editada -- quem revoga o comentario e este aqui.
+--  Sem `criado_por`, o escopo `proprios` ficaria sem perna nenhuma e veria zero
+-- linhas SEMPRE -- recorte por acidente, nao por desenho.
 --  NULAVEL, com `default auth.uid()`: molde literal de `pedidos.criado_por`
 -- (0054:160) e `contratos.criado_por` (0057:216). `not null` quebraria
 -- `auth.admin.deleteUser`.
@@ -93,6 +98,26 @@ create policy pedidos_select on public.pedidos
 -- por `exists` (0054:982-991 e :1053-1062), e a policy da tabela referenciada E
 -- APLICADA dentro do exists (0060:619). Repetir o verbo nelas seria uma segunda
 -- escrita da mesma regra, e e assim que duas regras divergem.
+
+--  `pedido_comissoes` (5.6) -- A COMISSAO E DINHEIRO, E ELA ESTAVA FORA DO
+-- INVENTARIO DA SPEC. O texto vivo (0055:866-873) e
+-- `espacos_meus() and (beneficiario_id = auth.uid() or espacos_escopo_tudo())`:
+-- sem a perna do verbo, um cargo de escopo `tudo` e SEM `ver_vendas` continuava
+-- lendo base, percentual e valor de TODA comissao da empresa.
+--  A PERNA DO VERBO ENTRA ENTRE `espacos_meus` E O PARENTESE, como nas outras:
+-- as duas pernas de alcance ficam VERBATIM. A consequencia declarada e que o
+-- BENEFICIARIO tambem precisa de `ver_vendas` para ler a PROPRIA comissao --
+-- e o que a regua D1 manda ("sem o verbo, sem linha") e o que o BLOCO E torna
+-- inofensivo no deploy (todo cargo legado nasce com os oito verbos).
+drop policy if exists pedido_comissoes_select on public.pedido_comissoes;
+create policy pedido_comissoes_select on public.pedido_comissoes
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_onde_posso('ver_vendas'::public.permissao_cargo))
+    and ( beneficiario_id = (select auth.uid())
+          or espaco_id in (select public.espacos_escopo_tudo()) )
+  );
 
 --  CONTRATOS (6.1) -- A DIVIDA 157 FECHA AQUI. O proprio SQL da 0057 registrou
 -- a consequencia por escrito: "um funcionario de escopo `setor` VE TODOS OS
@@ -146,6 +171,59 @@ create policy contrato_assinaturas_select on public.contrato_assinaturas
     and exists (select 1 from public.contratos c
                  where c.espaco_id = contrato_assinaturas.espaco_id
                    and c.id        = contrato_assinaturas.contrato_id)
+  );
+
+--  AS TRES FILHAS DE FECHAMENTO DE HORAS TAMBEM PASSAM A DELEGAR (7.4). O
+-- comentario da 0064:4849 ja PROMETIA "quem le o CONTRATO (contratos_select)" --
+-- e as tres nasceram PLANAS (`espaco_id in (select espacos_meus())`,
+-- 0064:4850-4859). `contrato_fechamentos_horas` carrega
+-- `valor_hora_excedente` e `valor_excedente`: dinheiro POR CONTRATO a qualquer
+-- membro do espaco.
+--  A DELEGACAO HERDA O VERBO SOZINHA: quem alcanca o pai alcanca a filha, e a
+-- regra fica num lugar so. Nenhuma das tres repete `ver_contratos`.
+--  ATENCAO -- `contratos_select` NAO nomeia nenhuma das tres: sem ciclo (42P17).
+drop policy if exists contrato_fechamentos_horas_select on public.contrato_fechamentos_horas;
+create policy contrato_fechamentos_horas_select on public.contrato_fechamentos_horas
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and exists (select 1 from public.contratos c
+                 where c.espaco_id = contrato_fechamentos_horas.espaco_id
+                   and c.id        = contrato_fechamentos_horas.contrato_id)
+  );
+
+--  AS DUAS DE BAIXO NAO TEM `contrato_id`, E POR ISSO A CORRELACAO PASSA PELO
+-- FECHAMENTO. `contrato_saldo_consumos` tem PK (fechamento_consumidor_id,
+-- fechamento_origem_id) e `contrato_fechamento_eventos` tem `fechamento_id`
+-- (0064:1869-1890) -- nenhuma das duas carrega o contrato. O `exists` ENTAO
+-- ATRAVESSA `contrato_fechamentos_horas` ATE `contratos`, correlacionando por
+-- `espaco_id` + `contrato_id` no ultimo salto: e a MESMA delegacao, um andar
+-- mais longe, e nao uma regra nova.
+--  O FECHAMENTO CONSUMIDOR e o que responde pela linha de saldo: origem e
+-- consumidor sao sempre do MESMO contrato (o saldo FIFO so anda dentro dele,
+-- `consumo_de_horas`, 0064:2270-2276).
+drop policy if exists contrato_saldo_consumos_select on public.contrato_saldo_consumos;
+create policy contrato_saldo_consumos_select on public.contrato_saldo_consumos
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and exists (select 1 from public.contrato_fechamentos_horas f
+                  join public.contratos c
+                    on c.espaco_id = f.espaco_id and c.id = f.contrato_id
+                 where f.espaco_id = contrato_saldo_consumos.espaco_id
+                   and f.id        = contrato_saldo_consumos.fechamento_consumidor_id)
+  );
+
+drop policy if exists contrato_fechamento_eventos_select on public.contrato_fechamento_eventos;
+create policy contrato_fechamento_eventos_select on public.contrato_fechamento_eventos
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and exists (select 1 from public.contrato_fechamentos_horas f
+                  join public.contratos c
+                    on c.espaco_id = f.espaco_id and c.id = f.contrato_id
+                 where f.espaco_id = contrato_fechamento_eventos.espaco_id
+                   and f.id        = contrato_fechamento_eventos.fechamento_id)
   );
 
 --  OPORTUNIDADES (4.2). Sem setor: as pernas sao escopo `tudo`, o NULO
@@ -221,6 +299,36 @@ create policy fatura_itens_select on public.fatura_itens
       or setor_id in (select public.meus_setores())
       or (setor_id is null and espaco_id in (select public.espacos_sem_setor()))
       or public.fatura_emitida_por_mim(fatura_itens.espaco_id, fatura_itens.fatura_id)
+    )
+  );
+
+--  `fatura_tributos` (11.2) -- A APURACAO ESTAVA FORA DO INVENTARIO DA SPEC.
+-- O texto vivo (0062:3576-3595) ESPELHA as quatro pernas de escopo de `faturas`
+-- e NAO tem a perna do verbo -- e a primeira delas (`espacos_escopo_tudo()`)
+-- libera SOZINHA: um cargo de escopo `tudo` sem `ver_faturamento` lia a
+-- apuracao inteira (base, aliquota e valor de cada tributo).
+--  AS QUATRO PERNAS DE ESCOPO FICAM VERBATIM, inclusive a chamada a
+-- `fatura_emitida_por_mim` -- que aqui, como em `fatura_itens_select`, e o que
+-- impede o ciclo faturas <-> fatura_tributos (42P17). Molde de `0071` acima.
+drop policy if exists fatura_tributos_select on public.fatura_tributos;
+create policy fatura_tributos_select on public.fatura_tributos
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_onde_posso('ver_faturamento'::public.permissao_cargo))
+    and (
+      espaco_id in (select public.espacos_escopo_tudo())
+      or public.fatura_emitida_por_mim(fatura_tributos.espaco_id,
+                                       fatura_tributos.fatura_id)
+      or exists (select 1 from public.fatura_itens i
+                  where i.espaco_id = fatura_tributos.espaco_id
+                    and i.fatura_id = fatura_tributos.fatura_id
+                    and i.setor_id in (select public.meus_setores()))
+      or ( espaco_id in (select public.espacos_sem_setor())
+           and not exists (select 1 from public.fatura_itens i
+                            where i.espaco_id = fatura_tributos.espaco_id
+                              and i.fatura_id = fatura_tributos.fatura_id
+                              and i.setor_id is not null) )
     )
   );
 
@@ -342,6 +450,47 @@ create policy clientes_select on public.clientes
   using (
     espaco_id in (select public.espacos_meus())
     and espaco_id in (select public.espacos_onde_posso('ver_comercial'::public.permissao_cargo))
+  );
+
+--  `cliente_documentos` (4.1) -- O CPF/CNPJ. O texto vivo (0055:885-890) e
+-- `espacos_meus() and espacos_escopo_tudo()`: a perna de escopo `tudo` e
+-- RESTRICAO DELIBERADA da 0055 para dado sensivel, e FICA. O que faltava era a
+-- perna do MODULO: um cargo de escopo `tudo` e sem `ver_comercial` lia o
+-- documento de toda a carteira (medido: o CPF sai inteiro).
+--  A DIVIDA 78 NAO REABRE: a view `clientes_para_escolha` continua sem tocar
+-- esta tabela -- ela leva so a marca `tem_documento`.
+drop policy if exists cliente_documentos_select on public.cliente_documentos;
+create policy cliente_documentos_select on public.cliente_documentos
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (select public.espacos_onde_posso('ver_comercial'::public.permissao_cargo))
+    and espaco_id in (select public.espacos_escopo_tudo())
+  );
+
+--  `cliente_contatos` (4.1 / 8.1) -- NOME, E-MAIL, TELEFONE E CARGO de pessoa
+-- fisica. O texto vivo (0064:4778-4780) e `espacos_meus()` PURO: qualquer
+-- membro lia a agenda inteira da carteira.
+--  TRES VERBOS NA UNIAO, E NAO UM, porque os consumidores reais sao tres: a
+-- ficha do cliente (`ver_comercial`), a ficha do chamado -- que EMBUTE o
+-- contato (`lib/services/suporte.ts`) -- e quem ATENDE. Cobrar so
+-- `ver_comercial` aqui esvaziaria o contato do chamado para o atendente, que e
+-- exatamente quem precisa ligar de volta.
+--  SEM PERNA DE ESCOPO: `cliente_contatos` nao tem `setor_id` nem coluna de
+-- autor, como os cadastros deste bloco. A spec 9 registra "escopo em cadastros"
+-- como divida futura.
+drop policy if exists cliente_contatos_select on public.cliente_contatos;
+create policy cliente_contatos_select on public.cliente_contatos
+  for select to authenticated
+  using (
+    espaco_id in (select public.espacos_meus())
+    and espaco_id in (
+          select public.espacos_onde_posso('ver_comercial'::public.permissao_cargo)
+           union
+          select public.espacos_onde_posso('ver_suporte'::public.permissao_cargo)
+           union
+          select public.espacos_onde_posso('atender_chamados'::public.permissao_cargo)
+        )
   );
 
 --  AS TRES VIEWS DE ESCOLHA (D6). A terceira, `contratos_para_escolha`, nasce
@@ -508,13 +657,24 @@ comment on view public.clientes_para_escolha is
 --  O LADO DE `ver_contratos` usa as pernas sobre as colunas DO PROPRIO
 -- CONTRATO, iguais as de `contratos_select` no BLOCO A -- ali a view nunca e
 -- mais larga que a tabela.
+--  E TRES COLUNAS DE IDENTIFICACAO A MAIS, PELO LADO DO SUPORTE (onda de
+-- conserto, 24/09). `cliente_id`, `setor_id` e `politica_sla_id` nao sao valor
+-- nem texto de negocio: sao as CHAVES com que o dialogo "Abrir chamado" escolhe
+-- o contrato do cliente, herda a fila e le o prazo da politica. Sem elas, o
+-- dialogo continuaria lendo a TABELA `contratos` e, sem `ver_contratos`, todo
+-- chamado nasceria AVULSO -- hora faturada por `valor_hora_avulsa` em vez de
+-- consumir o pacote do contrato. `titulo`, `objeto` e `valor_periodo`
+-- continuam FORA: a divida 157 nao reabre.
 create or replace view public.contratos_para_escolha
 with (security_barrier = true) as
 select c.id,
        c.espaco_id,
        c.pedido_id,
        c.numero,
-       c.status
+       c.status,
+       c.cliente_id,
+       c.setor_id,
+       c.politica_sla_id
   from public.contratos c
  where c.espaco_id in (select public.espacos_meus())
    and (
@@ -535,10 +695,27 @@ select c.id,
              or c.setor_id in (select public.meus_setores())
              or (c.setor_id is null and c.espaco_id in (select public.espacos_sem_setor()))
              or c.criado_por = (select auth.uid()) ) )
+     or
+     --  (3) QUEM ATENDE (onda de conserto, 24/09). O dialogo "Abrir chamado"
+     -- precisa saber QUAL contrato do cliente esta em vigor -- e sem esta perna
+     -- ele so poderia oferecer "Sem contrato (tempo e material)", e a hora sairia
+     -- faturada por avulso. Os dois verbos de Suporte entram porque sao os dois
+     -- que abrem chamado: `ver_suporte` (a aba) e `atender_chamados` (a acao).
+     --  AS QUATRO PERNAS CANONICAS SAO AS DO PROPRIO CONTRATO, como em (2): aqui
+     -- nao ha pedido que responda pela linha, e alargar o recorte para "todo
+     -- contrato da empresa" reabriria a divida 157 por um terceiro caminho.
+     ( c.espaco_id in (
+           select public.espacos_onde_posso('ver_suporte'::public.permissao_cargo)
+            union
+           select public.espacos_onde_posso('atender_chamados'::public.permissao_cargo))
+       and ( c.espaco_id in (select public.espacos_escopo_tudo())
+             or c.setor_id in (select public.meus_setores())
+             or (c.setor_id is null and c.espaco_id in (select public.espacos_sem_setor()))
+             or c.criado_por = (select auth.uid()) ) )
    );
 
 comment on view public.contratos_para_escolha is
-  U&'Lista de ESCOLHA de contratos: id, pedido_id, numero e status, e mais nada. Existe porque a lista de PEDIDOS precisa saber se o pedido j\00E1 virou contrato -- sem ela, um cargo com ver_vendas e sem ver_contratos receberia o embed vazio e perderia o v\00EDnculo (Task 11b, 23/09). NENHUM valor, t\00EDtulo ou objeto: a d\00EDvida 157 n\00E3o reabre. DIFERENTE das duas irm\00E3s, ESTA TEM PERNA DE ESCOPO, porque contratos tem setor_id e criado_por e a D4 manda o escopo recortar linha: pelo lado de ver_vendas o recorte segue o PEDIDO (quem alcan\00E7a o pedido alcan\00E7a o v\00EDnculo dele -- o contrato gerado por outra pessoa tem criado_por dela), e pelo lado de ver_contratos segue o pr\00F3prio contrato. NAO e `security_invoker` de prop\00F3sito: a view roda como dono, ent\00E3o as pernas s\00E3o escritas aqui por extenso.';
+  U&'Lista de ESCOLHA de contratos: id, pedido_id, numero, status, cliente_id, setor_id e politica_sla_id, e mais nada -- as tres ultimas servem ao di\00E1logo "Abrir chamado", que precisa achar o contrato do cliente, herdar a fila e ler o prazo da pol\00EDtica (onda de conserto, 24/09), e por elas o Suporte entra na uni\00E3o de verbos com as quatro pernas can\00F4nicas do pr\00F3prio contrato. Existe porque a lista de PEDIDOS precisa saber se o pedido j\00E1 virou contrato -- sem ela, um cargo com ver_vendas e sem ver_contratos receberia o embed vazio e perderia o v\00EDnculo (Task 11b, 23/09). NENHUM valor, t\00EDtulo ou objeto: a d\00EDvida 157 n\00E3o reabre. DIFERENTE das duas irm\00E3s, ESTA TEM PERNA DE ESCOPO, porque contratos tem setor_id e criado_por e a D4 manda o escopo recortar linha: pelo lado de ver_vendas o recorte segue o PEDIDO (quem alcan\00E7a o pedido alcan\00E7a o v\00EDnculo dele -- o contrato gerado por outra pessoa tem criado_por dela), e pelo lado de ver_contratos segue o pr\00F3prio contrato. NAO e `security_invoker` de prop\00F3sito: a view roda como dono, ent\00E3o as pernas s\00E3o escritas aqui por extenso.';
 
 --  GRANT FINO SEMPRE DEPOIS DO MARTELO. O `alter default privileges` da 0016
 -- (0016:95-96) ainda concede `select` em objeto novo a `authenticated` -- o
@@ -567,7 +744,7 @@ revoke insert, update, delete on public.contas_para_escolha     from authenticat
 revoke insert, update, delete on public.clientes_para_escolha   from authenticated, anon, public;
 revoke insert, update, delete on public.contratos_para_escolha  from authenticated, anon, public;
 
--- === BLOCO D -- AS SETE RPCS `security definer` DE LEITURA ==================
+-- === BLOCO D -- AS NOVE RPCS `security definer` DE LEITURA ==================
 --  `security definer` RODA COM A RLS FORA DO CAMINHO. Sem checagem no corpo,
 -- um cargo sem `ver_contas` continuaria somando a posicao de caixa da empresa
 -- inteira por RPC, com as policies do BLOCO C intactas. Esta e a porta lateral.
@@ -582,12 +759,14 @@ revoke insert, update, delete on public.contratos_para_escolha  from authenticat
 --   previa_de_vencimentos     <- 0064_suporte.sql:1759-1794
 --   consumo_de_horas          <- 0064_suporte.sql:2214-2286
 --   horas_a_faturar           <- 0064_suporte.sql:2637-2702
---  As tres da 0064 NAO TINHAM linha de marcador: nelas ele nasce aqui, como
--- primeira linha depois do `begin`.
+--   comissoes_do_espaco       <- 0055_vendas_fase2.sql:522-612   (onda 24/09)
+--   periodos_a_fechar         <- 0064_suporte.sql:2571-2631      (onda 24/09)
+--  As tres da 0064 e as DUAS da onda NAO TINHAM linha de marcador: nelas ele
+-- nasce aqui, como primeira linha depois do `begin`.
 --
 --  A ASSINATURA TEM DE SER EXATA. `create or replace` com assinatura diferente
 -- cria SOBRECARGA -- a regra velha continua viva e chamavel, e nada reclama. A
--- assercao D1 conta as sete por `pg_proc` e cobra o marcador.
+-- assercao D1 conta as nove por `pg_proc` e cobra o marcador.
 --
 --  A ORDEM DAS GUARDAS: PARAMETRO PRIMEIRO, VERBO DEPOIS. `null in (select ...)`
 -- e NULL, e `if not NULL` NAO ENTRA NO RAMO -- e assim que uma guarda vira
@@ -1253,6 +1432,202 @@ end $$;
 revoke all on function public.horas_a_faturar(uuid) from public, anon;
 grant execute on function public.horas_a_faturar(uuid) to authenticated;
 
+--  AS DUAS QUE FALTAVAM NO INVENTARIO DA SPEC (onda de conserto, 24/09). Elas
+-- sao PORTA LATERAL pelo mesmo motivo das sete acima: `security definer` roda
+-- com a RLS fora do caminho, entao o BLOCO A acima nao as alcanca.
+--   comissoes_do_espaco  <- 0055_vendas_fase2.sql:522-612
+--   periodos_a_fechar    <- 0064_suporte.sql:2571-2631
+--  Nenhuma das duas tinha linha de marcador: nelas ele nasce aqui, como
+-- primeira linha depois do `begin`. O corpo e COPIA LITERAL do vivo; a unica
+-- mudanca e a guarda do verbo, DEPOIS da guarda de vinculo/contrato.
+
+--  `comissoes_do_espaco` (5.6) devolve `p.numero`, o NOME DO CLIENTE e
+-- `base`/`percentual`/`valor` -- dinheiro de comissao. A guarda de hoje e so
+-- sessao + vinculo + (a minha linha ou escopo `tudo`), e ela E O ESPELHO da
+-- policy de `pedido_comissoes` que o BLOCO A acabou de pos atras de
+-- `ver_vendas`: sem esta perna, a RPC continuaria entregando por fora o que a
+-- policy passou a recusar.
+create or replace function public.comissoes_do_espaco(p_espaco uuid)
+returns table (
+  pedido_id         uuid,
+  numero            integer,
+  cliente           text,
+  beneficiario_id   uuid,
+  base              numeric,
+  percentual        numeric,
+  valor             numeric,
+  liberado          numeric,
+  acima_da_politica boolean,
+  cancelada_em      timestamptz
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao  constant text := U&'sess\00E3o ausente';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_sem_ver_ven constant text := U&'voc\00EA n\00E3o tem acesso a Vendas nesta empresa (ver_vendas)';
+
+  v_uid uuid;
+begin
+  -- 0071 -- apuracoes de comissao do espaco (5.6), atras de ver_vendas
+  -- GUARDA 1 -- sessao ausente: fail-closed, nunca `return` vazio silencioso.
+  v_uid := (select auth.uid());
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+
+  -- GUARDA 2 -- VINCULO ATIVO NO ESPACO PEDIDO. E ELA QUE IMPEDE ESTA FUNCAO DE
+  -- SER UM LEITOR UNIVERSAL: `p_espaco` e PARAMETRO, e o parametro so serve
+  -- depois desta guarda. Sem ela, `security definer` (que ignora RLS) leria o
+  -- faturamento parcelado de QUALQUER empresa da instancia. Mesma defesa que
+  -- `membros_do_espaco` usa desde a 0022 -- precedente, nao invencao.
+  if not exists (
+    select 1 from public.espaco_membros m
+     where m.espaco_id = p_espaco and m.usuario_id = v_uid and m.ativo
+  ) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+
+  --  GUARDA 2b -- O VERBO, DEPOIS DA DE VINCULO. `coalesce` porque `p_espaco`
+  -- nulo faria `in (select ...)` valer NULL e `if not NULL` NAO ENTRAR NO RAMO
+  -- -- o molde do fail-open medido em 09/09. A mensagem cita o verbo: e o unico
+  -- jeito de um teste distinguir ESTE 42501 do da guarda de vinculo.
+  if not coalesce(p_espaco in (select public.espacos_onde_posso('ver_vendas'::public.permissao_cargo)), false) then
+    raise exception '%', c_sem_ver_ven using errcode = '42501';
+  end if;
+
+  -- GUARDA 3 -- o recorte das linhas, com o MESMO predicado da policy de
+  -- `pedido_comissoes`: a minha linha sempre, as dos outros so com escopo
+  -- `tudo`. Um eixo, uma regra, dois lugares concordando.
+  --
+  -- O LIBERADO E DERIVADO AQUI, e nunca gravado (D3): a regra do rateio da
+  -- comissao pelas parcelas existe UMA UNICA VEZ, dentro desta funcao.
+  --   fatia_i = round(V * p_i / B, 2)   para i = 2..n
+  --   fatia_1 = V - soma(fatia_2..fatia_n)
+  -- O resto vai na PRIMEIRA -- mesma doutrina de `ratearParcelas` e da guarda 8
+  -- de aprovar_pedido (0054:620-625). Com B = 0, liberado = 0, sem divisao.
+  -- `coalesce` obrigatorio: a RPC NUNCA devolve nulo em `liberado`.
+  return query
+    select pc.pedido_id,
+           p.numero,
+           cl.nome,
+           pc.beneficiario_id,
+           pc.base,
+           pc.percentual,
+           pc.valor,
+           coalesce((
+             select sum(case when f.rn = 1
+                             then pc.valor - (f.total_bruto - f.bruta)
+                             else f.bruta end)
+               from (
+                 select pp.transacao_id,
+                        row_number() over (order by pp.numero) as rn,
+                        case when pc.base > 0
+                             then round(pc.valor * pp.valor / pc.base, 2)
+                             else 0::numeric end as bruta,
+                        sum(case when pc.base > 0
+                                 then round(pc.valor * pp.valor / pc.base, 2)
+                                 else 0::numeric end) over () as total_bruto
+                   from public.pedido_parcelas pp
+                  where pp.espaco_id = pc.espaco_id and pp.pedido_id = pc.pedido_id
+               ) f
+               join public.transacoes t on t.id = f.transacao_id
+              where t.efetivada
+           ), 0)::numeric as liberado,
+           pc.acima_da_politica,
+           pc.cancelada_em
+      from public.pedido_comissoes pc
+      join public.pedidos p
+        on p.espaco_id = pc.espaco_id and p.id = pc.pedido_id
+      left join public.clientes cl
+        on cl.espaco_id = p.espaco_id and cl.id = p.cliente_id
+     where pc.espaco_id = p_espaco
+       and ( pc.beneficiario_id = v_uid
+             or p_espaco in (select public.espacos_escopo_tudo()) )
+     order by p.numero;
+end $$;
+
+revoke all on function public.comissoes_do_espaco(uuid) from public, anon;
+grant execute on function public.comissoes_do_espaco(uuid) to authenticated;
+
+--  `periodos_a_fechar` (7.4) e do MESMO microprocesso de `consumo_de_horas`,
+-- que o bloco acima poe atras de `ver_suporte` -- e a guarda dela hoje e so
+-- sessao + contrato + vinculo ativo. Deixa-la de fora seria fechar a porta e
+-- esquecer a janela ao lado: as duas leem o mesmo fechamento de horas.
+create or replace function public.periodos_a_fechar(p_contrato uuid)
+returns table (periodo_inicio date, periodo_fim date, situacao text)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_sem_sessao   constant text := U&'sess\00E3o ausente';
+  c_sem_id       constant text := U&'informe o contrato';
+  c_sem_contrato constant text := U&'contrato n\00E3o encontrado';
+  c_sem_ver_sup  constant text := U&'voc\00EA n\00E3o tem acesso ao Suporte nesta empresa (ver_suporte)';
+  v_uid   uuid := (select auth.uid());
+  v_ct    public.contratos%rowtype;
+  v_passo interval;
+  v_k     integer := 0;
+  v_sit   public.evento_fechamento;
+  v_ini   date;
+  v_n     integer := 0;
+  v_hoje  date;
+begin
+  -- 0071 -- periodos de fechamento ainda abertos (7.4), atras de ver_suporte
+  if v_uid is null then
+    raise exception '%', c_sem_sessao using errcode = '28000';
+  end if;
+  if p_contrato is null then
+    raise exception '%', c_sem_id using errcode = '22023';
+  end if;
+  select * into v_ct from public.contratos ct where ct.id = p_contrato;
+  --  Contrato de OUTRA empresa e contrato INEXISTENTE: a MESMA resposta (C37b).
+  if not found
+     or not exists (select 1 from public.espaco_membros m
+                     where m.espaco_id = v_ct.espaco_id and m.usuario_id = v_uid and m.ativo) then
+    raise exception '%', c_sem_contrato using errcode = 'P0002';
+  end if;
+  --  A GUARDA DO VERBO, DEPOIS DA DE CONTRATO. `coalesce` pelo mesmo motivo de
+  -- sempre: `null in (select ...)` e NULL e `if not NULL` nao levanta.
+  if not coalesce(v_ct.espaco_id in (select public.espacos_onde_posso('ver_suporte'::public.permissao_cargo)), false) then
+    raise exception '%', c_sem_ver_sup using errcode = '42501';
+  end if;
+  v_passo := public.passo_da_periodicidade(v_ct.periodicidade);
+  --  O NULO DA FRANQUIA OU DO PASSO E DADO: sem pacote, nada a fechar.
+  if v_ct.horas_franquia_periodo is null or v_passo is null then
+    return;
+  end if;
+  --  O hoje DO ESPACO (revisao final, I1), e o FIM DO CONTRATO (I3): o laco para
+  -- no primeiro periodo que comeca depois de `data_fim` -- esse periodo nao
+  -- existe. O que CONTEM `data_fim` ainda entra. `data_fim` nula e dado: sem fim.
+  v_hoje := public.hoje_no_espaco(v_ct.espaco_id);
+  while ((v_ct.data_inicio + (v_k + 1) * v_passo)::date - 1) < v_hoje
+        and (v_ct.data_fim is null or (v_ct.data_inicio + v_k * v_passo)::date <= v_ct.data_fim)
+        and v_k <= 1200 and v_n < 120 loop
+    --  `v_ini` e nao `periodo_inicio` no where: a coluna OUT tem o MESMO nome da
+    -- coluna da tabela, e o plpgsql recusa a referencia ambigua em runtime.
+    v_ini := (v_ct.data_inicio + v_k * v_passo)::date;
+    periodo_inicio := v_ini;
+    periodo_fim    := (v_ct.data_inicio + (v_k + 1) * v_passo)::date - 1;
+    select f.situacao into v_sit from public.contrato_fechamentos_horas f
+     where f.contrato_id = p_contrato and f.periodo_inicio = v_ini;
+    if v_sit is distinct from 'fechado' then
+      situacao := coalesce(v_sit::text, 'aberto');
+      v_n := v_n + 1;
+      return next;
+    end if;
+    v_sit := null;
+    v_k := v_k + 1;
+  end loop;
+end $$;
+
+revoke all on function public.periodos_a_fechar(uuid) from public, anon;
+grant execute on function public.periodos_a_fechar(uuid) to authenticated;
+
 -- === BLOCO E -- A CONCESSAO EM MASSA (D5) ==================================
 -- ESTE BLOCO VEM ANTES DO GATILHO, E ISSO NAO E ESTILO. O gatilho do BLOCO F
 -- e `before insert or update of permissoes` em `public.cargos`, e isto aqui e um
@@ -1451,29 +1826,37 @@ begin
     raise exception '0071 G1: esperava 27 valores em permissao_cargo, achei %', v_n;
   end if;
 
-  -- A1. As SEIS policies do BLOCO A existem, CADA UMA NA SUA TABELA.
+  -- A1. As DEZ policies do BLOCO A existem, CADA UMA NA SUA TABELA.
   --  O par (tabela, policy) e nao so o nome: nome de policy e unico por TABELA,
   -- nao por schema. Contando so por nome, uma policy homonima numa tabela
   -- qualquer entraria na conta e poderia mascarar a AUSENCIA de uma destas.
+  --  AS QUATRO DA ONDA DE 24/09 ENTRAM AQUI: `pedido_comissoes` (dinheiro de
+  -- comissao) e as tres filhas de fechamento de horas, que a secao 5.2 da spec nao
+  -- inventariava e que ficaram planas atras de um verbo que a fase promete.
   select count(*) into v_n from pg_policies p
    where p.schemaname = 'public'
      and (p.tablename, p.policyname) in (
-           ('pedidos',               'pedidos_select'),
-           ('contratos',             'contratos_select'),
-           ('oportunidades',         'oportunidades_select'),
-           ('contrato_aditivos',     'contrato_aditivos_select'),
-           ('contrato_cobrancas',    'contrato_cobrancas_select'),
-           ('contrato_assinaturas',  'contrato_assinaturas_select'));
-  if v_n <> 6 then
-    raise exception '0071 A1: esperava 6 policies no BLOCO A, achei %', v_n;
+           ('pedidos',                    'pedidos_select'),
+           ('pedido_comissoes',           'pedido_comissoes_select'),
+           ('contratos',                  'contratos_select'),
+           ('oportunidades',              'oportunidades_select'),
+           ('contrato_aditivos',          'contrato_aditivos_select'),
+           ('contrato_cobrancas',         'contrato_cobrancas_select'),
+           ('contrato_assinaturas',       'contrato_assinaturas_select'),
+           ('contrato_fechamentos_horas', 'contrato_fechamentos_horas_select'),
+           ('contrato_saldo_consumos',    'contrato_saldo_consumos_select'),
+           ('contrato_fechamento_eventos','contrato_fechamento_eventos_select'));
+  if v_n <> 10 then
+    raise exception '0071 A1: esperava 10 policies no BLOCO A, achei %', v_n;
   end if;
 
-  -- A2. As tres que cobram verbo cobram O verbo certo, E EM `AND` DE TOPO.
+  -- A2. As QUATRO que cobram verbo cobram O verbo certo, E EM `AND` DE TOPO.
   for v_falta in
     select x.policyname from (values
-      ('pedidos',       'pedidos_select',       'ver_vendas'),
-      ('contratos',     'contratos_select',     'ver_contratos'),
-      ('oportunidades', 'oportunidades_select', 'ver_comercial')
+      ('pedidos',          'pedidos_select',          'ver_vendas'),
+      ('pedido_comissoes', 'pedido_comissoes_select', 'ver_vendas'),
+      ('contratos',        'contratos_select',        'ver_contratos'),
+      ('oportunidades',    'oportunidades_select',    'ver_comercial')
     ) as x(tablename, policyname, verbo)
     where not exists (
       select 1 from pg_policies p
@@ -1506,6 +1889,27 @@ begin
     raise exception '0071 A3: esperava 3 filhas de contrato delegando ao pai POR contrato_id, achei %', v_n;
   end if;
 
+  -- A3b. AS TRES FILHAS DE FECHAMENTO DE HORAS TAMBEM DELEGAM A `contratos`,
+  -- por `contrato_id` (onda de 24/09). Mesma regex de A3, e pelos mesmos dois
+  -- motivos: o prefixo de schema que `pg_get_expr` omite, e a CORRELACAO -- um
+  -- `exists (select 1 from public.contratos)` solto tambem nomearia a tabela e
+  -- devolveria TRUE assim que o usuario alcancasse UM contrato qualquer.
+  --  NAS DUAS QUE NAO TEM `contrato_id` a correlacao passa por
+  -- `contrato_fechamentos_horas`, e o `contrato_id` do padrao e o do ULTIMO
+  -- salto (f.contrato_id = c.id) -- o mesmo par que A3 mede, um andar acima.
+  select count(*) into v_n from pg_policies p
+   where p.schemaname = 'public'
+     and (p.tablename, p.policyname) in (
+           ('contrato_fechamentos_horas',  'contrato_fechamentos_horas_select'),
+           ('contrato_saldo_consumos',     'contrato_saldo_consumos_select'),
+           ('contrato_fechamento_eventos', 'contrato_fechamento_eventos_select'))
+     and p.qual ~* '\m(public\.)?contratos\M'
+     and p.qual ~* '\mcontrato_id\M'
+     and p.qual !~* '\mespacos_onde_posso\M';
+  if v_n <> 3 then
+    raise exception '0071 A3b: esperava 3 filhas de fechamento delegando a contratos POR contrato_id e SEM verbo proprio, achei %', v_n;
+  end if;
+
   -- A4. A coluna `criado_por` existe e o backfill COPIOU `responsavel_id`.
   --  `is distinct from`, e nao `is null`: aferir so a ausencia deixaria passar
   -- um `criado_por` preenchido com OUTRA pessoa. E o caso concreto nao e
@@ -1520,16 +1924,19 @@ begin
     raise exception '0071 A4: % oportunidades com responsavel ficaram com criado_por diferente dele -- o backfill nao copiou', v_n;
   end if;
 
-  -- B1. As CINCO policies do BLOCO B existem, CADA UMA NA SUA TABELA, e cobram
+  -- B1. As SEIS policies do BLOCO B existem, CADA UMA NA SUA TABELA, e cobram
   -- O verbo certo EM `AND` DE TOPO. O par (tabela, policy) pelo mesmo motivo de
   -- A1: nome de policy e unico por TABELA, nao por schema.
+  --  `fatura_tributos` entrou na onda de 24/09: a apuracao espelhava as pernas
+  -- de escopo de `faturas` SEM a do verbo, e a primeira delas liberava sozinha.
   for v_falta in
     select x.policyname from (values
-      ('faturas',      'faturas_select',      'ver_faturamento'),
-      ('fatura_itens', 'fatura_itens_select', 'ver_faturamento'),
-      ('chamados',     'chamados_select',     'ver_suporte'),
-      ('orcamentos',   'orcamentos_select',   'ver_orcamento'),
-      ('metas',        'metas_select',        'ver_orcamento')
+      ('faturas',         'faturas_select',         'ver_faturamento'),
+      ('fatura_itens',    'fatura_itens_select',    'ver_faturamento'),
+      ('fatura_tributos', 'fatura_tributos_select', 'ver_faturamento'),
+      ('chamados',        'chamados_select',        'ver_suporte'),
+      ('orcamentos',      'orcamentos_select',      'ver_orcamento'),
+      ('metas',           'metas_select',           'ver_orcamento')
     ) as x(tablename, policyname, verbo)
     where not exists (
       select 1 from pg_policies p
@@ -1589,11 +1996,17 @@ begin
   -- `like '%ver_contas%'` um predicado que apenas MENCIONE o texto -- um
   -- comentario, um `or true` ao lado, uma coluna homonima -- passaria verde sem
   -- governar nada.
+  --  AS DUAS DA ONDA DE 24/09 ENTRAM AQUI: `cliente_documentos` (o CPF/CNPJ) e
+  -- `cliente_contatos` (nome, e-mail, telefone e cargo). Em `cliente_contatos` o
+  -- padrao afere `ver_comercial`, que e o PRIMEIRO ramo da uniao de tres verbos:
+  -- o que se mede e a POSICAO da perna, e ela e a mesma para os tres.
   for v_falta in
     select x.policyname from (values
-      ('contas',       'contas_select',       'ver_contas'),
-      ('fornecedores', 'fornecedores_select', 'ver_contas'),
-      ('clientes',     'clientes_select',     'ver_comercial')
+      ('contas',             'contas_select',             'ver_contas'),
+      ('fornecedores',       'fornecedores_select',       'ver_contas'),
+      ('clientes',           'clientes_select',           'ver_comercial'),
+      ('cliente_documentos', 'cliente_documentos_select', 'ver_comercial'),
+      ('cliente_contatos',   'cliente_contatos_select',   'ver_comercial')
     ) as x(tablename, policyname, verbo)
     where not exists (
       select 1 from pg_policies p
@@ -1688,7 +2101,7 @@ begin
            group by c.relname) x
    where (x.relname = 'contas_para_escolha'    and x.lista = 'id,espaco_id,nome,tipo,arquivada')
       or (x.relname = 'clientes_para_escolha'  and x.lista = 'id,espaco_id,nome,tem_documento')
-      or (x.relname = 'contratos_para_escolha' and x.lista = 'id,espaco_id,pedido_id,numero,status');
+      or (x.relname = 'contratos_para_escolha' and x.lista = 'id,espaco_id,pedido_id,numero,status,cliente_id,setor_id,politica_sla_id');
   if v_n <> 3 then
     raise exception '0071 C4: a lista de colunas das views de escolha mudou -- esperava as 3 exatas, casei %', v_n;
   end if;
@@ -1712,7 +2125,7 @@ begin
     raise exception '0071 C5: conciliacoes_select parou de delegar a contas POR conta_id, ou ganhou perna de verbo propria';
   end if;
 
-  -- D1. As SETE funcoes tem o marcador `-- 0071 ` NA PRIMEIRA LINHA DO CORPO --
+  -- D1. As NOVE funcoes tem o marcador `-- 0071 ` NA PRIMEIRA LINHA DO CORPO --
   -- posicao, e nao presenca.
   --  PRESENCA EM QUALQUER LUGAR NAO BASTA: um `-- 0071 ` largado no meio de um
   -- comentario de trinta linhas satisfaria `prosrc like '%-- 0071 %'` sem dizer
@@ -1731,11 +2144,11 @@ begin
      where n.nspname = 'public'
        and p.proname in ('saldo_efetivado_da_conta','posicao_de_caixa','titulos_por_faixa',
                          'projecao_de_caixa','previa_de_vencimentos','consumo_de_horas',
-                         'horas_a_faturar')) c
+                         'horas_a_faturar','comissoes_do_espaco','periodos_a_fechar')) c
    where c.linhas[1] like '-- 0071 %'
       or c.linhas[array_position(c.linhas, 'begin') + 1] like '-- 0071 %';
-  if v_n <> 7 then
-    raise exception '0071 D1: esperava 7 funcoes com o marcador -- 0071 na PRIMEIRA linha do corpo, achei %', v_n;
+  if v_n <> 9 then
+    raise exception '0071 D1: esperava 9 funcoes com o marcador -- 0071 na PRIMEIRA linha do corpo, achei %', v_n;
   end if;
 
   -- D1b. E UMA ASSINATURA SO POR NOME. A D1 conta linhas de `pg_proc` com o
@@ -1748,10 +2161,10 @@ begin
      where n.nspname = 'public'
        and p.proname in ('saldo_efetivado_da_conta','posicao_de_caixa','titulos_por_faixa',
                          'projecao_de_caixa','previa_de_vencimentos','consumo_de_horas',
-                         'horas_a_faturar')
+                         'horas_a_faturar','comissoes_do_espaco','periodos_a_fechar')
      group by p.proname having count(*) <> 1) x;
   if v_n <> 0 then
-    raise exception '0071 D1b: % das 7 RPCs tem mais de uma assinatura viva (sobrecarga)', v_n;
+    raise exception '0071 D1b: % das 9 RPCs tem mais de uma assinatura viva (sobrecarga)', v_n;
   end if;
 
   -- D2. A checagem do verbo esta em CODIGO, nao em comentario. O recorte e
@@ -1761,16 +2174,16 @@ begin
    where n.nspname = 'public'
      and p.proname in ('saldo_efetivado_da_conta','posicao_de_caixa','titulos_por_faixa',
                        'projecao_de_caixa','previa_de_vencimentos','consumo_de_horas',
-                       'horas_a_faturar')
+                       'horas_a_faturar','comissoes_do_espaco','periodos_a_fechar')
      and exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
                   where linha ~ 'espacos_onde_posso' and linha !~ '^\s*--');
-  if v_n <> 7 then
-    raise exception '0071 D2: so % das 7 RPCs consultam espacos_onde_posso em codigo', v_n;
+  if v_n <> 9 then
+    raise exception '0071 D2: so % das 9 RPCs consultam espacos_onde_posso em codigo', v_n;
   end if;
 
-  -- D3. AS SEIS QUE LEVANTAM levantam DENTRO de `coalesce(..., false)`. Sem o
+  -- D3. AS OITO QUE LEVANTAM levantam DENTRO de `coalesce(..., false)`. Sem o
   -- `coalesce`, argumento nulo faz `in (select ...)` valer NULL, `if not NULL`
-  -- nao entra no ramo e a guarda vira FAIL-OPEN (medido em 09/09). A setima,
+  -- nao entra no ramo e a guarda vira FAIL-OPEN (medido em 09/09). A nona,
   -- `saldo_efetivado_da_conta`, e perna de FILTRO e nao entra nesta conta.
   --  ANINHAMENTO REAL, E NAO DUAS PALAVRAS NA MESMA LINHA: o `[^)]*` entre
   -- `coalesce(` e `espacos_onde_posso(` exige que NENHUM parentese tenha fechado
@@ -1790,12 +2203,13 @@ begin
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
      and p.proname in ('posicao_de_caixa','titulos_por_faixa','projecao_de_caixa',
-                       'previa_de_vencimentos','consumo_de_horas','horas_a_faturar')
+                       'previa_de_vencimentos','consumo_de_horas','horas_a_faturar',
+                       'comissoes_do_espaco','periodos_a_fechar')
      and exists (select 1 from regexp_split_to_table(p.prosrc, E'\n') as linha
                   where split_part(linha, '--', 1)
                         ~ 'coalesce\s*\([^)]*espacos_onde_posso\s*\(.*\)\s*,\s*false\s*\)');
-  if v_n <> 6 then
-    raise exception '0071 D3: so % das 6 RPCs que levantam checam o verbo dentro de coalesce(..., false)', v_n;
+  if v_n <> 8 then
+    raise exception '0071 D3: so % das 8 RPCs que levantam checam o verbo dentro de coalesce(..., false)', v_n;
   end if;
 
   -- E1. TODO cargo com os oito `ver` (D5) -- ninguem perde acesso no deploy.
