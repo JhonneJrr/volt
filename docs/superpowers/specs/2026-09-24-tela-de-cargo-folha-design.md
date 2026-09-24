@@ -362,6 +362,21 @@ por mutação fica, por tocar espelho de permissão.
 
 ---
 
+## 8b. Adendo do plano — o que o código real mudou nesta spec
+
+Descoberto ao escrever `docs/superpowers/plans/2026-09-24-tela-de-cargo-folha.md`,
+lendo o código. Cada item vale sobre o texto acima.
+
+| # | Muda | Por quê (medido) |
+|---|---|---|
+| D-P1 | §5.3: "Copiar de outro cargo" abre uma **lista na própria barra**, não um diálogo | `features/gastos/components/Dialog.tsx:76-80` fecha no `Esc` sem ceder a diálogo mais interno; aninhado em "Criar cargo", um `Esc` fecharia os dois |
+| D-P2 | §5.3/§6.2: a caixa-mãe alcança só os **8** módulos `ver_*`; o contador é "de 8" | Em Fiscal, Consultor e Equipe o verbo de entrada já é ação; "Ver todos" concederia gerir pessoas — o contrário do menor privilégio prometido |
+| D-P3 | §6.2: para delegado, o aviso "ficaram de fora" não aparece com os dados de hoje | A lista de origem (`cargosVisiveis`) usa `cargoNaoMaiorQue`, a mesma régua do alcance; a interseção fica como defesa em profundidade, provada em unit |
+| D-P4 | §6.3: módulo é `role="group"` + `aria-labelledby`, não `<fieldset>`/`<legend>` | `<legend>` tem renderização especial que briga com grid; o nome acessível é o mesmo |
+| D-P5 | §4.4: a descida anima só quando a folha fecha pelos próprios controles | Quando o pai fecha (apagar o cargo), a folha some na hora — é o pai que desmonta |
+
+---
+
 ## 9. Critério de sucesso e onde o dono testa
 
 - **O dono marca as permissões de um cargo sem reler a grade** — o resumo diz o
