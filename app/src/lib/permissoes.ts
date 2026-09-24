@@ -541,3 +541,15 @@ export function desmarcarModulo(
  * do oxlint — achado da revisão da Task 12, fase Hierarquia (22/09).
  */
 export const VERBOS_DE_PARTIDA: readonly Permissao[] = ['lancar', 'anexar_nota', 'editar_proprio'];
+
+/**
+ * O verbo de entrada de um modulo e LEITURA PURA? So os `ver_*` (a 0070).
+ * Os outros tres verbos de entrada -- `parametrizar_fiscal`, `usar_consultor`,
+ * `gerir_pessoas` -- ja sao ACAO: ligar o modulo e ganhar um poder, nao so
+ * olhar. O resumo do cargo ("ve" x "pode") e a caixa-mae da tela de cargo
+ * leem esta funcao, nunca uma lista escrita a mao (spec
+ * 2026-09-24-tela-de-cargo-folha, §5.2 e §5.3).
+ */
+export function ehVerboDeLeitura(verbo: Permissao): boolean {
+  return verbo.startsWith('ver_');
+}

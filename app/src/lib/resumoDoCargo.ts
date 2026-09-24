@@ -1,0 +1,67 @@
+/**
+ * O RESUMO DO CARGO em linguagem de gente -- a frase que responde ao pedido do
+ * dono de "nao precisar reler a grade" (spec 2026-09-24-tela-de-cargo-folha,
+ * §5.2). Funcao PURA: nenhum rotulo escrito a mao -- tudo sai de `MODULOS`,
+ * `ROTULO_PERMISSAO` e `ROTULO_ESCOPO`.
+ *
+ * A regra de "ve" x "pode" e mecanica, sem excecao escrita aqui:
+ *  - "ve" = Lancamentos (sempre) + todo modulo cujo verbo de entrada e de
+ *    leitura pura (`ehVerboDeLeitura`) e esta marcado;
+ *  - "pode" = toda acao marcada + todo verbo de entrada que ja e acao, na
+ *    ordem de `MODULOS`, com a inicial em minuscula.
+ */
+import { MODULOS, ROTULO_ESCOPO, ROTULO_PERMISSAO, ehVerboDeLeitura } from './permissoes';
+import type { Escopo, Permissao } from './permissoes';
+
+export type ResumoDoCargo = {
+  /** Rotulos de modulo que o cargo VE, na ordem de `MODULOS`; sempre comeca com "Lançamentos". */
+  ve: string[];
+  /** Rotulos de verbo que o cargo PODE, com a inicial em minuscula, na ordem de `MODULOS`. */
+  pode: string[];
+  /** `ROTULO_ESCOPO[escopo]`, literal. */
+  escopo: string;
+  /** Lancamentos + modulos com o verbo de entrada marcado (de 1 a 12). */
+  modulosComAcesso: number;
+  /** Verbos marcados que sao ACAO de modulo (`modulo.acoes`) -- nunca verbo de entrada. */
+  acoes: number;
+};
+
+function minusculaInicial(texto: string): string {
+  return texto.charAt(0).toLocaleLowerCase('pt-BR') + texto.slice(1);
+}
+
+/** "a", "a e b", "a, b e c" -- a enumeracao do portugues. */
+export function juntarComE(itens: readonly string[]): string {
+  if (itens.length <= 1) return itens.join('');
+  return `${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}`;
+}
+
+export function resumoDoCargo(escopo: Escopo, permissoes: Iterable<Permissao>): ResumoDoCargo {
+  const marcadas = new Set(permissoes);
+  const ve: string[] = [];
+  const pode: string[] = [];
+  let modulosComAcesso = 0;
+  let acoes = 0;
+  for (const modulo of MODULOS) {
+    if (modulo.ver === null) {
+      ve.push(modulo.rotulo);
+      modulosComAcesso += 1;
+    } else if (marcadas.has(modulo.ver)) {
+      modulosComAcesso += 1;
+      if (ehVerboDeLeitura(modulo.ver)) ve.push(modulo.rotulo);
+      else pode.push(minusculaInicial(ROTULO_PERMISSAO[modulo.ver]));
+    }
+    for (const acao of modulo.acoes) {
+      if (!marcadas.has(acao)) continue;
+      acoes += 1;
+      pode.push(minusculaInicial(ROTULO_PERMISSAO[acao]));
+    }
+  }
+  return { ve, pode, escopo: ROTULO_ESCOPO[escopo], modulosComAcesso, acoes };
+}
+
+/** A frase inteira, como a tela a desenha (a `FaixaDeResumo` reproduz este texto letra a letra). */
+export function fraseDoResumo(r: ResumoDoCargo): string {
+  const pode = r.pode.length > 0 ? `Pode ${juntarComE(r.pode)}.` : 'Não tem nenhuma ação marcada.';
+  return `Este cargo vê ${juntarComE(r.ve)}. ${pode} ${r.escopo}.`;
+}
