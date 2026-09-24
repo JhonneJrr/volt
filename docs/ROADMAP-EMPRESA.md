@@ -3492,18 +3492,42 @@ em §2.1 da spec.
 - **A fumaça** (Task 13, este fecho): `ver-por-modulo-fumaca.spec.ts` — quatro
   casos provando a prova de aceitação do dono, literal.
 
-### Portão desta tarefa (T13, rodado individualmente — o portão completo em série é do controlador)
+### Portão completo do controlador, fechado em HEAD `f937ffb` — o que ele pegou que treze revisões por tarefa não pegaram
+
+Da T13 sozinha (`ver-por-modulo-fumaca.spec.ts` 4 passed; `hierarquia.spec.ts`
+27 passed; `gasto-por-setor-grafico.spec.ts` 2 passed; `matriz-de-cargo.spec.ts`
+7 passed; `cargo-novo-nasce-base.spec.ts` 2 passed; `vendas.spec.ts` 3 passed;
+`tsc`/`lint` limpos) até o portão em série, com a onda de conserto da revisão
+de branch tripla no meio, o placar final é:
 
 | Suíte | Resultado |
 |---|---|
-| `ver-por-modulo-fumaca.spec.ts` (novo) | **4 passed** |
-| `tests/visual/hierarquia.spec.ts` (`--project=visual`) | **27 passed** (3 consertos: contagem de checkboxes e de "DRE" derivadas de `PERMISSOES`/`MODULOS`; seletor "Comercial" escopado a `#painel-setores`) |
-| `gasto-por-setor-grafico.spec.ts` | **2 passed** (rota morta `/empresa/painel` → `paths.empresaPainel`, mais o mock de vínculo que a Task 10 passou a exigir) |
-| `matriz-de-cargo.spec.ts` | **7 passed** |
-| `cargo-novo-nasce-base.spec.ts` | **2 passed** |
-| `vendas.spec.ts` (`visual-empresa`) | **3 passed** |
-| `npx tsc -b` | limpo |
-| `npm run lint` | limpo (avisos pré-existentes, nenhum novo — a mudança de casa de `VERBOS_DE_PARTIDA` eliminou o aviso `only-export-components` que `DialogoCriarCargo.tsx` carregava) |
+| `lint` | limpo (só avisos pré-existentes, zero `jsx-a11y`) |
+| `build` | limpo |
+| `unit` | **1647 passed** |
+| `visual-empresa` | **649 passed / 0 failed** |
+| `visual` | **219 passed / 2 skipped**, com o único `mare.spec.ts:305` da rodada cheia **verde isolado** (14 passed / 2 skipped) — a mesma armadilha de CPU disputada que o `CLAUDE.md` do repo já documenta nominalmente para esse arquivo, não dívida nova desta fase |
+
+Dois achados são do PORTÃO em si, não da revisão de branch (a lista completa
+da revisão de branch — sete objetos planos, a mentira de navegação da paleta,
+o achado honesto de erro — está na seção "Onda de conserto do fecho" abaixo):
+
+- 🔴 **Um bug de aplicação real, achado por mutação** (`f937ffb`): `aindaResolvendoNav`
+  confiava no vínculo **antes** de `espacoId` convergir do espaço pessoal para
+  o da empresa — como `useMeuVinculo` é chaveado por `espacoId`, o resolve
+  rápido sob a chave velha montava `<NavEmpresa>` um render cedo, a troca de
+  chave voltava a pendente e desmontava, e o teste de layout amostrava o vão.
+  Corrigido exigindo também `espacoId === empresaDoUsuario.id`. Provado por
+  mutação: com o conserto, **20/20** em rodadas isoladas repetidas; tirando a
+  cláusula, **9/15** vermelhos com o mesmo `TypeError`. Achado só pelo portão
+  rodando a suíte visual cheia — nenhuma das treze revisões por tarefa nem os
+  três revisores de branch (que leram código, não rodaram browser) o viram.
+- **Uma asserção frágil, corrigida sem tocar comportamento** (`5f94d9f`):
+  `painel-hub.spec.ts:656` fazia `not.toContainText('1.2')` lendo o **cartão
+  inteiro** do microprocesso, que também tem "R$ 1.200,00" na tabela acessível
+  — o "1.2" da moeda colidia com o "1.2" do rótulo. Escopada ao seletor
+  `rotulo-microprocesso` e provada por mutação (trocar `2.4` por `1.2` no
+  código deixa o teste vermelho de novo). Ver dívida 298.
 
 ### Dívidas 266 a 273 — as da spec/plano, medidas ao fechar
 
@@ -3592,12 +3616,13 @@ promete, e dois deles foram **medidos entregando dado pessoal**.
 tomada** (A1, confirmada pelo dono em 23/09). Ela fica registrada com o
 argumento dele, e não silenciada.
 
-### Dívidas 296 e 297 — abertas pelo conserto residual da re-revisão (24/09)
+### Dívidas 296 a 298 — abertas pelo conserto residual da re-revisão e pelo portão (24/09)
 
 | # | Dívida |
 |---|---|
 | 296 | **`Contratos ⇒ ver_suporte` para as duas seções de horas da ficha** — a coerência liga `gerir_contratos ⇒ ver_contratos`, nunca `⇒ ver_suporte`, e a onda de conserto pôs `periodos_a_fechar` (A7) atrás de `ver_suporte`: um cargo com `gerir_contratos` e SEM `ver_suporte` é legal, e a RPC responde `42501`. A metade PRÉ-EXISTENTE era `consumo_de_horas` (A6, já atrás de `ver_suporte` ANTES desta onda) — a onda ampliou a família de uma consulta para duas, não a criou. `SecaoFechamentosDeHoras.tsx` e `SecaoPacoteDeHoras.tsx` agora tratam o `42501` como erro honesto (mensagem citando a permissão "Ver chamados"), nunca mais como "nada pendente"/"sem pacote" — mas a COBERTURA continua incompleta: nenhuma policy ou gatilho liga os dois verbos, e um cargo desenhado assim continua sem conseguir fechar período nem ver consumo, só agora sabendo por quê. Decisão de produto pendente: estender a coerência (`gerir_contratos ⇒ ver_suporte` também) ou aceitar que os dois verbos precisam ser dados manualmente ao cargo |
 | 297 | **Atendente com escopo `setor` diferente do setor do contrato abre chamado ad-hoc em silêncio** — `DialogoAbrirChamado.tsx` lê `contratos_para_escolha` (A8), que espelha as pernas de escopo do CONTRATO; um atendente com escopo `setor` cujo setor não é o do contrato do cliente recebe lista de contratos VAZIA — mesma família de dinheiro da B1 (`todo chamado nasce avulso, hora faturada por valor_hora_avulsa em vez de consumir o pacote`), só que recortada por combinação de escopo em vez de verbo ausente. Ressalva da re-revisão; não corrigida nesta passada |
+| 298 | **Classe de asserção visual frágil: negativa lendo o cartão inteiro onde o cartão pinta dinheiro** — `painel-hub.spec.ts:656` fazia `not.toContainText('1.2')` no cartão do microprocesso inteiro; o valor monetário ("R$ 1.200,00") continha a mesma substring do rótulo ("2.4"→"1.2"), e o teste teria passado por acidente em vez de por prova. Achado pelo portão (`f937ffb`), escopado ao seletor do rótulo em `5f94d9f`. Não é bug de produto — é lição de teste: toda asserção negativa de texto num cartão que também exibe dinheiro precisa escopar o seletor, nunca ler o cartão inteiro |
 
 **Correção da dívida 276, com medição do revisor:** a regex de `c_pos` **já
 tolera** `public.` nas duas pontas (`(public\.)?` em cada lado), então o risco de

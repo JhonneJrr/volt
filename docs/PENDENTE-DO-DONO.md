@@ -454,6 +454,10 @@ aquele cargo não deve ver. A migration `0071` deu os **oito** `ver_<módulo>` a
 até você fazer isso, **o controle novo não recorta nada para quem já estava
 dentro**.
 
+🔴 **Só depois do item 82 (push)** — a tela Hierarquia com a matriz por módulo
+só existe no código publicado; antes disso não há onde apertar. Ordem
+completa: item 80 (aplicar `0070`/`0071`) → item 82 (push) → este item.
+
 **Por que só você:** é a matriz de alçadas da SUA empresa (`3.1`). Nenhum
 agente sabe quem deve ver contratos com valores e quem não deve.
 

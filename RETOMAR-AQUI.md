@@ -1,28 +1,44 @@
 # RETOMAR AQUI
 
-**O estado de hoje, 22-23/09:** a fase **Hierarquia (verbos `ver_<modulo>`)
-está FECHADA e IMPLEMENTADA no worktree `hierarquia`** — `0070`/`0071` NÃO
-aplicadas em produção, código NÃO publicado. 🔴 **Sem aplicar migration, sem
-push**, os dois atos do dono, com pré-voo — itens A e B do
-`PENDENTE-DO-DONO.md`.
+**O estado de hoje, 24/09:** a fase **Hierarquia (verbos `ver_<modulo>`) está
+FECHADA — banco escrito, código implementado, portão completo verde e revisão
+de branch tripla consertada** no worktree `hierarquia`, HEAD `f937ffb` (43
+commits sobre `e954eb3`). `0070`/`0071` NÃO aplicadas em produção, código NÃO
+publicado.
 
-Ponteiro: worktree `.claude/worktrees/hierarquia` (branch `worktree-hierarquia`,
-base `origin/master` em `e954eb3`), ledger completo em
+Ponteiro: worktree `.claude/worktrees/hierarquia` (branch `worktree-hierarquia`),
+ledger completo em
 `.superpowers/sdd/2026-09-22-hierarquia-ver-por-modulo/progress.md`, spec em
 `docs/superpowers/specs/2026-09-22-hierarquia-ver-por-modulo-design.md`, plano
-em `docs/superpowers/plans/2026-09-22-hierarquia-ver-por-modulo.md`. HEAD final
-da implementação: o commit desta tarefa (T13), sobre `f368d35` (T12 — a matriz
-de cargo). Detalhe completo, com as dívidas e o portão desta tarefa:
-`docs/ROADMAP-EMPRESA.md`, seção "Da fase Hierarquia".
+em `docs/superpowers/plans/2026-09-22-hierarquia-ver-por-modulo.md`. Detalhe
+completo, com as dívidas e os dois portões: `docs/ROADMAP-EMPRESA.md`, seção
+"Da fase Hierarquia".
 
-**A ordem que falta, na sequência certa:** (1) o dono roda o pré-voo e aplica
-`0070` depois `0071` em produção, pelo pooler, instrução por instrução; (2) só
-depois, `git push` publica o worktree; (3) só depois de publicado, o dono
-aperta os verbos dos cargos das empresas já existentes na tela Hierarquia
-(item 79 do `PENDENTE-DO-DONO.md` — até lá, a concessão em massa da `0071`
-deixa todo cargo vendo tudo, e o controle novo não recorta nada para quem já
-estava dentro). O Consultor pausado (dívidas 262-265) pode retomar sua fase 3
-(cobertura) a qualquer momento depois disso — ela dependia desta fase.
+**O portão, fechado em `f937ffb`:** `lint` limpo (zero `jsx-a11y`), `build`
+limpo, `unit` **1647 passed**, `visual-empresa` **649 passed / 0 failed**,
+`visual` **219 passed / 2 skipped** (o único `mare.spec.ts:305` da rodada
+cheia é a armadilha de CPU disputada já documentada no `CLAUDE.md` para esse
+arquivo — verde isolado, 14 passed / 2 skipped). O portão pegou uma corrida de
+montagem real na nav (`aindaResolvendoNav` sem esperar `espacoId` convergir),
+consertada e provada por mutação; a revisão de branch tripla (Codex, Claude
+Opus, agy Gemini) achou sete objetos planos de permissão (dois com dado
+pessoal vazando) e uma mentira de navegação na paleta de comandos, todos
+consertados numa onda única.
+
+**A ordem que falta, na sequência certa — três atos, todos do dono:**
+1. **Aplicar `0070` depois `0071` em produção**, pelo pooler, instrução por
+   instrução, com o pré-voo obrigatório (imprimir o `qual` das onze policies
+   que o BLOCO G afere por posição, e aplicar como `postgres` **sem** JWT de
+   usuário) — item 80 do `PENDENTE-DO-DONO.md`.
+2. **`git push`**, só depois do item 1 — item 82 do `PENDENTE-DO-DONO.md`.
+3. **Apertar os verbos dos cargos das empresas já existentes** na tela
+   Hierarquia, só depois do item 2 — item 79 do `PENDENTE-DO-DONO.md`. Até lá,
+   a concessão em massa da `0071` deixa todo cargo vendo tudo, e o controle
+   novo não recorta nada para quem já estava dentro.
+
+O Consultor pausado (dívidas 262-265) pode retomar sua fase 3 (cobertura) a
+qualquer momento depois do item 2 — ela dependia desta fase estar pronta, não
+aplicada.
 
 **A fase anterior, Contas (a MAIOR até hoje):** FECHADA, `0066`-`0069` em
 produção (a `0069` aplicada em 21/09), `origin/master` em `fcdb130`. Sobra só
