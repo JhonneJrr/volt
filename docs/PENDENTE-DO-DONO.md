@@ -48,14 +48,33 @@ reaberta, e a fase volta ao desenho (§4.5 da spec).
 
 **Detalhe:** `docs/superpowers/specs/2026-09-07-fiscal-design.md`, §15 passo 8.
 
-### 80. Aplicar a `0070` e a `0071` em produção
+### 80. Aplicar a `0070` e a `0071` em produção — ✅ FEITO em 24/09/2026
+
+**Feito com autorização explícita do dono na conversa ("tudo: aplicar e depois
+publicar").** `0070`: 8 instruções, 8/8, enum de 19 para 27 valores. `0071`: 105
+instruções, ensaio a seco conferido por categoria contra o arquivo (105 = 105),
+aplicada instrução por instrução com `lock_timeout` de 10 s. **A primeira
+tentativa ABORTOU na asserção F2** e o Postgres desfez tudo: o `revoke` da função
+do gatilho não incluía `authenticated`, que recebe `execute` por grant explícito
+do martelo de privilégios padrão da `0016` — estado que o PGlite não reproduz, e
+por isso a suíte local ficava verde. Corrigido no arquivo e reaplicado: 105/105.
+Foto antes e depois idêntica nos dados (28 espaços, 12 cargos, 478 transações, 33
+contas, 10 clientes, 13 oportunidades, 5 pedidos, 6 contratos, 17 faturas, 15
+chamados, 128 policies) e o que tinha de mudar mudou: 10 funções com o marcador
+`-- 0071 `, as 3 views com `security_barrier`, o gatilho pendurado sem `execute`
+para `anon`/`authenticated`, a coluna `criado_por` com as 13 oportunidades
+preenchidas e **zero** backfill torto, e os 12 cargos com `ver_contas` e
+`usar_consultor` (D5: ninguém perdeu acesso).
+
+<details><summary>o roteiro original, para a próxima migration</summary>
+
 
 **O que fazer:** aplicar as duas, **nesta ordem**, pelo pooler, **instrução por
 instrução**, com ensaio a seco listando as instruções contra o arquivo, e foto do
 banco antes e depois (contagem de cargos por verbo, policies por tabela, funções
 com o marcador `0071`).
 
-**Por que só você:** é a sua base de produção. A `0071` reescreve **catorze**
+**Por que era só você:** é a sua base de produção. A `0071` reescreve **catorze**
 policies de SELECT — um erro aqui esconde dado de quem deveria ver, ou o
 contrário.
 
@@ -81,8 +100,15 @@ um JWT (de qualquer usuário), **todas** as oportunidades antigas herdariam
 esse usuário como autor no backfill, e a asserção A4 abortaria a migration
 inteira (fail-closed — mas melhor não descobrir isso em produção, na hora).
 Conexão direta pelo pooler como `postgres`, sem token.
+</details>
 
-### 82. Push de `worktree-hierarquia` para `origin/master`
+
+### 82. Push de `worktree-hierarquia` para `origin/master` — ✅ FEITO em 24/09/2026
+
+**Feito com a mesma autorização, e só depois do item 80.**
+
+<details><summary>o porquê da ordem, para a próxima vez</summary>
+
 
 **O que fazer:** dar `git push`, **só depois** do item 80 (a `0070`/`0071`
 aplicadas) — o front passa a ler as views de escolha e a esperar os oito
@@ -99,6 +125,8 @@ Lançamentos marcado (`{lancar, anexar_nota, editar_proprio}`, escopo
 `proprios`) — vale conferir na tela. O Consultor pausado (dívidas 262 a 265
 do `ROADMAP-EMPRESA.md`) pode retomar a fase 3 dele (cobertura) a qualquer
 momento depois disso — ela dependia desta fase estar pronta, não aplicada.
+</details>
+
 
 ### 83. Validar à mão o "fino" desta fase
 

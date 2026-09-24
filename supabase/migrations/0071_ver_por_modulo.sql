@@ -1781,7 +1781,17 @@ $fn$;
 -- `anon`. Chamada direta de uma funcao `returns trigger` fora de gatilho morre
 -- com 0A000, entao nao e buraco; e superficie nao qualificada, e a assercao F2
 -- abaixo recusa que ela volte.
-revoke all on function public.tg_cargos_coerencia_de_modulo() from public, anon;
+--  `authenticated` ENTRA NO REVOKE, e isso foi MEDIDO NA APLICACAO de 24/09.
+-- Com `from public, anon` apenas, a F2 abaixo ABORTOU a migration inteira em
+-- producao: `has_function_privilege('authenticated', ...)` continuava true.
+-- O motivo e o martelo de privilegios padrao da 0016 (`alter default privileges
+-- ... grant execute on functions to authenticated`): a funcao nasce com um grant
+-- EXPLICITO para `authenticated`, que o revoke de PUBLIC nao alcanca. O PGlite
+-- nao reproduz esse estado, entao a suite local ficava verde -- foi o bloco G,
+-- rodando contra o banco real, que pegou. A 0069:174 tem a mesma omissao no
+-- `tg_transacoes_trava_com_baixa` e por isso aquela funcao esta chamavel hoje:
+-- divida registrada, migration aplicada e imutavel.
+revoke all on function public.tg_cargos_coerencia_de_modulo() from public, anon, authenticated;
 
 comment on function public.tg_cargos_coerencia_de_modulo() is
   U&'Recusa (22023) um cargo que tenha uma a\00E7\00E3o de um m\00F3dulo sem o verbo de leitura daquele m\00F3dulo. Espelho da regra que `fecharCoerencia` (app/src/lib/permissoes.ts) aplica na tela. S\00E3o SETE m\00F3dulos: os seis com `ver_<modulo>` mais Equipe, onde `gerir_cargos` exige `gerir_pessoas` (decis\00E3o do dono, 23/09). A \00FAnica a\00E7\00E3o de fora \00E9 `gerir_categorias`, porque categorias s\00E3o base.';

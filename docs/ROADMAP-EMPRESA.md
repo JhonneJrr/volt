@@ -3849,3 +3849,45 @@ declarado** — `TS2339` em `t.geracao`, e o conserto pertence ao tipo de retorn
 de `previa_de_fatura` em `app/src/types/database.ts`, não ao arquivo do sintoma.
 Âncora positiva: um erro de tipo deliberado produziu `TS2322`, provando que a
 sonda consegue ficar vermelha. Árvore restaurada e limpa depois da medição.
+
+### Aplicação em produção — 24/09/2026, autorização explícita do dono
+
+**`0070` e `0071` estão EM PRODUÇÃO.** Aplicadas pelo pooler, instrução por
+instrução, com ensaio a seco e foto do banco antes e depois. O que a aplicação
+mediu, e que a suíte local não tinha como medir:
+
+- **Pré-voo (só leitura):** produção é **PostgreSQL 17.6**. O `qual` das onze
+  policies que o BLOCO G afere por POSIÇÃO foi impresso e conferido; o deparser
+  do 17.6 emite `espacos_meus() AS espacos_meus))` e **não** qualifica com
+  `public.`, exatamente a forma que a regex `c_pos` espera e tolera. O risco
+  residual que a re-revisão levantou — a perna de verbo em UNIÃO de três ramos de
+  `cliente_contatos_select` — foi medido numa **tabela temporária** da sessão
+  (sem tocar objeto de produção): `c_pos` casa nas duas formas, simples e união.
+  A dívida 276 fecha com medição, não com fé.
+- 🔴 **A primeira tentativa da `0071` ABORTOU na asserção F2, e a transação
+  desfez tudo.** O `revoke all on function public.tg_cargos_coerencia_de_modulo()
+  from public, anon` não tirava o `execute` de `authenticated`, que o recebe por
+  **grant explícito** do martelo de privilégios padrão da `0016`. O PGlite não
+  reproduz esse estado — a suíte local estava verde. Foi o bloco de asserções,
+  rodando contra o banco real, que pegou. Corrigido para `from public, anon,
+  authenticated` e reaplicado: 105/105.
+  **A `0069:174` tem a mesma omissão em `tg_transacoes_trava_com_baixa`**, e
+  aquela migration é imutável: a função está chamável hoje em produção. Dívida
+  **299** — chamada direta de função `returns trigger` devolve erro, então é
+  higiene, não buraco; consertar em migration futura.
+- **Ensaio a seco da `0071`:** 105 instruções, conferidas por categoria contra o
+  arquivo (1 begin + 1 commit + 21 drop policy + 21 create policy + 10 funções +
+  3 views + 1 do + 1 alter table + 5 comment on + 11 update + 12 grant + 16
+  revoke + 1 drop trigger + 1 create trigger = 105). O separador respeita
+  dollar-quoting: o bloco G inteiro chegou como UMA instrução.
+- **Foto depois:** dados idênticos aos de antes (28 espaços, 12 cargos, 478
+  transações, 33 contas, 10 clientes, 13 oportunidades, 5 pedidos, 6 contratos,
+  17 faturas, 15 chamados, 128 policies). Mudou o que tinha de mudar: 10 funções
+  com o marcador `-- 0071 `, as três views com `security_barrier=true`, o gatilho
+  pendurado e sem `execute` para `anon`/`authenticated`, `oportunidades.criado_por`
+  com as 13 linhas preenchidas e **zero** backfill torto, e os **12 cargos** com
+  `ver_contas` e `usar_consultor` — D5 cumprida, ninguém perdeu acesso.
+
+Depois da aplicação, as specs que leem a migration foram re-rodadas com o arquivo
+já corrigido: `migration-0071-cadastros-views` 53, `migration-0071-rpcs` 11,
+`permissoes` 26, `rls-invariante` 10, `migration-0071-coerencia` 8 — todas verdes.
