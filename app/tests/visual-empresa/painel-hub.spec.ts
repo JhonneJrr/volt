@@ -670,9 +670,13 @@ test('o cartao "por setor" declara 2.4, nunca mais 1.2', async ({ page }) => {
 
   await page.goto('/__preview/empresa');
   const cartao = page.getByTestId('gasto-por-setor');
+  // A asserção mira o ROTULO do microprocesso, nao o cartao inteiro: um
+  // valor em dinheiro na faixa R$ 1.2xx (a tabela sr-only do proprio bloco)
+  // contem a substring "1.2" e derrubava esta asserção por acidente.
+  const rotulo = cartao.getByTestId('rotulo-microprocesso');
   // Ancora positiva primeiro: o codigo certo esta la.
-  await expect(cartao).toContainText('2.4');
-  await expect(cartao).not.toContainText('1.2');
+  await expect(rotulo).toContainText('2.4');
+  await expect(rotulo).not.toContainText('1.2');
 });
 
 test('o bloco do Consultor oferece DOIS destinos diferentes: o chat e a leitura', async ({ page }) => {
