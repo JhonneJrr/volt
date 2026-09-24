@@ -519,6 +519,10 @@
 
   /* Easing de microinterações (duração fica em var() cru, ver seção 3) */
   --ease-glass: cubic-bezier(0.16, 1, 0.3, 1);
+  /* A saída da folha do cargo (spec 2026-09-24-tela-de-cargo-folha §4.4):
+     aceleração enfática do M3 (md.sys.motion.easing.emphasized.accelerate) —
+     a folha sai mais rápido do que entrou. Gera o utilitário `ease-saida`. */
+  --ease-saida: cubic-bezier(0.3, 0, 0.8, 0.15);
 
   /* Cores semânticas — cada uma aponta pro token bruto correspondente */
   --color-canvas: var(--bg-base);
@@ -560,6 +564,8 @@
   --duration-fast: 120ms; /* toques, hover de ícone */
   --duration-base: 180ms; /* padrão — botões, inputs, cards */
   --duration-slow: 240ms; /* modais, transições de tela, toggle de tema */
+  --duration-folha: 400ms; /* a folha do cargo sobe — M3: 350–400ms para folha inferior */
+  --duration-folha-saida: 200ms; /* e desce — espelhado em DURACAO_SAIDA_MS de PainelHierarquia.tsx */
 }
 
 /* --------------------------------------------------------------------------

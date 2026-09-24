@@ -45,8 +45,9 @@ const CARGO_ASSISTENTE = {
 
 test.beforeEach(async ({ page }) => {
   // `prefers-reduced-motion` -- `PainelHierarquia.tsx` desliga a transição de
-  // entrada (`motion-reduce:transition-none`) com isto ligado, então o
-  // painel já nasce na posição final (sem `translate-x-full` residual). Sem
+  // entrada (`motion-reduce:transition-none`) com isto ligado, então a
+  // folha do cargo já nasce na posição final (sem `translate-y-full`
+  // residual — spec 2026-09-24-tela-de-cargo-folha §4.4). Sem
   // isto, medir a caixa logo depois de abrir (via `page.evaluate`, que NÃO
   // espera a animação como os métodos de `Locator` esperam) mede o painel a
   // meio caminho de fora da tela -- é exatamente o que `medirAlvosTocaveis`

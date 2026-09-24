@@ -178,6 +178,9 @@ test('fechar o painel (botao Fechar) tambem devolve o foco para quem abriu', asy
   await botaoCargo.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
 
+  // Desde a folha do cargo (24/09), fechar pelo botão DESCE em 200ms antes de
+  // sair do DOM -- `toHaveCount(0)` espera por isso (reautotenta), e o foco só
+  // volta depois da saída. Ver `folha-do-cargo.spec.ts`.
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(botaoCargo, 'o foco não voltou para a placa que abriu o painel').toBeFocused();
 });
