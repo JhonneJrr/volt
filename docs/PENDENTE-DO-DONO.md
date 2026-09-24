@@ -114,7 +114,7 @@ automatizada não cobre; só um smoke de aceitação (o que a T13 já prova).
 **Custo de não fazer:** um detalhe visual ou um recorte errado na view
 passaria sem ninguém notar até um funcionário reclamar.
 
-**Detalhe (onda de conserto, 24/09) — DUAS NOTAS DE DOMÍNIO para conferir nesta
+**Detalhe (onda de conserto, 24/09) — TRÊS NOTAS DE DOMÍNIO para conferir nesta
 mesma passada, e a segunda CORRIGE o que se acreditava antes:**
 
 1. **Quem FATURA precisa de `ver_contratos`** — a lista de cobranças faturáveis
@@ -132,6 +132,16 @@ mesma passada, e a segunda CORRIGE o que se acreditava antes:**
    contrato (e não só "Sem contrato (tempo e material)"). O rótulo da opção é
    `Contrato #<número>` — sem o título, que é texto de negócio e não entra na
    view.
+3. **Quem fecha período precisa de `ver_contratos` e também de `Ver chamados`**
+   (`ver_suporte`) — a coerência liga `gerir_contratos ⇒ ver_contratos`, nunca
+   `⇒ ver_suporte`, e um cargo com `gerir_contratos` sem `ver_suporte` é legal.
+   As RPCs `periodos_a_fechar` e `consumo_de_horas` (a segunda já estava atrás
+   de `ver_suporte` antes desta onda) respondem `42501` para esse cargo. **O que
+   conferir à mão:** com um cargo de Contratos com `gerir_contratos` e SEM
+   `ver_suporte`, abrir a ficha de um contrato com pacote de horas e checar que
+   as duas seções ("Fechamentos" e "Pacote de horas") mostram a mensagem
+   pedindo a permissão "Ver chamados" — nunca "Nenhum período pendente de
+   fechamento" nem a barra de consumo simplesmente ausente sem aviso.
 
 ### 84. Decidir sobre `* text=auto` no `.gitattributes`
 

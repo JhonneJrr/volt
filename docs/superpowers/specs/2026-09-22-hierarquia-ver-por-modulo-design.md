@@ -374,7 +374,11 @@ fechamento de horas** (`7.4`/`7.5`): `contrato_fechamentos_horas`,
 `valor_excedente` são dinheiro por contrato). A barra de consumo da ficha do
 chamado não depende disso — ela vem da RPC `consumo_de_horas`, que é `security
 definer` e está atrás de `ver_suporte`. **Quem fecha período precisa de
-`ver_contratos`; quem só atende, não.**
+`ver_contratos` e também de `ver_suporte`; quem só atende, não.** A guarda de
+coerência liga `gerir_contratos ⇒ ver_contratos`, nunca `⇒ ver_suporte` — um
+cargo com `gerir_contratos` e sem `ver_suporte` é legal, e as duas seções da
+ficha (`SecaoFechamentosDeHoras`, `SecaoPacoteDeHoras`) precisam tratar o
+`42501` como erro, nunca como "nada pendente"/"sem pacote".
 
 ## 7. Casos de aceitação
 

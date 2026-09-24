@@ -3592,6 +3592,13 @@ promete, e dois deles foram **medidos entregando dado pessoal**.
 tomada** (A1, confirmada pelo dono em 23/09). Ela fica registrada com o
 argumento dele, e não silenciada.
 
+### Dívidas 296 e 297 — abertas pelo conserto residual da re-revisão (24/09)
+
+| # | Dívida |
+|---|---|
+| 296 | **`Contratos ⇒ ver_suporte` para as duas seções de horas da ficha** — a coerência liga `gerir_contratos ⇒ ver_contratos`, nunca `⇒ ver_suporte`, e a onda de conserto pôs `periodos_a_fechar` (A7) atrás de `ver_suporte`: um cargo com `gerir_contratos` e SEM `ver_suporte` é legal, e a RPC responde `42501`. A metade PRÉ-EXISTENTE era `consumo_de_horas` (A6, já atrás de `ver_suporte` ANTES desta onda) — a onda ampliou a família de uma consulta para duas, não a criou. `SecaoFechamentosDeHoras.tsx` e `SecaoPacoteDeHoras.tsx` agora tratam o `42501` como erro honesto (mensagem citando a permissão "Ver chamados"), nunca mais como "nada pendente"/"sem pacote" — mas a COBERTURA continua incompleta: nenhuma policy ou gatilho liga os dois verbos, e um cargo desenhado assim continua sem conseguir fechar período nem ver consumo, só agora sabendo por quê. Decisão de produto pendente: estender a coerência (`gerir_contratos ⇒ ver_suporte` também) ou aceitar que os dois verbos precisam ser dados manualmente ao cargo |
+| 297 | **Atendente com escopo `setor` diferente do setor do contrato abre chamado ad-hoc em silêncio** — `DialogoAbrirChamado.tsx` lê `contratos_para_escolha` (A8), que espelha as pernas de escopo do CONTRATO; um atendente com escopo `setor` cujo setor não é o do contrato do cliente recebe lista de contratos VAZIA — mesma família de dinheiro da B1 (`todo chamado nasce avulso, hora faturada por valor_hora_avulsa em vez de consumir o pacote`), só que recortada por combinação de escopo em vez de verbo ausente. Ressalva da re-revisão; não corrigida nesta passada |
+
 **Correção da dívida 276, com medição do revisor:** a regex de `c_pos` **já
 tolera** `public.` nas duas pontas (`(public\.)?` em cada lado), então o risco de
 o `pg_get_expr` da produção (17.6) emitir o prefixo é **menor** do que o texto da
