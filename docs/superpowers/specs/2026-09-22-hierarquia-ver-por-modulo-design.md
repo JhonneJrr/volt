@@ -351,6 +351,31 @@ em `services/faturamento.ts`), e sem o verbo a lista de emissão volta vazia.
 `ver_faturamento` sozinho vê só as faturas **já emitidas**. Vai para o texto de
 ajuda da matriz de cargo (T12) e para `PENDENTE-DO-DONO` (T13).
 
+**Nota de domínio do SUPORTE (24/09, onda de conserto) — e ela CORRIGE o que a
+versão anterior deste parágrafo dizia.** O que os três revisores de branch
+mediram foi isto: `DialogoAbrirChamado` lia a **tabela** `contratos`, então um
+atendente sem `ver_contratos` recebia lista vazia, o `<select>` de "Contrato em
+vigor" só oferecia "Sem contrato (tempo e material)" e **todo chamado nascia
+avulso — a hora faturada por `valor_hora_avulsa` em vez de consumir o pacote do
+contrato.** Dado errado, efeito em dinheiro, nenhum sinal na tela.
+
+O conserto **não** foi pedir `ver_contratos` a quem atende: foi ampliar a view
+`contratos_para_escolha` (mais `cliente_id`, `setor_id` e `politica_sla_id`, e a
+união ganhou `ver_suporte` / `atender_chamados` com as quatro pernas canônicas
+sobre as colunas do contrato) e apontar o diálogo para ela. **`ver_suporte` ou
+`atender_chamados` bastam para o chamado nascer amarrado ao contrato** —
+`abrir_chamado` é `security definer` e valida o contrato com a RLS fora do
+caminho, então nada mais é necessário ali.
+
+O que CONTINUA exigindo `ver_contratos` de quem atende é a **leitura do
+fechamento de horas** (`7.4`/`7.5`): `contrato_fechamentos_horas`,
+`contrato_saldo_consumos` e `contrato_fechamento_eventos` passaram a **delegar a
+`contratos`** nesta onda (eram planas, e `valor_hora_excedente` /
+`valor_excedente` são dinheiro por contrato). A barra de consumo da ficha do
+chamado não depende disso — ela vem da RPC `consumo_de_horas`, que é `security
+definer` e está atrás de `ver_suporte`. **Quem fecha período precisa de
+`ver_contratos`; quem só atende, não.**
+
 ## 7. Casos de aceitação
 
 1. **Cargo só com Consultor** (escopo próprios; `lancar`, `anexar_nota`, `editar_proprio`,

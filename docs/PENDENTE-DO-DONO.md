@@ -114,6 +114,25 @@ automatizada não cobre; só um smoke de aceitação (o que a T13 já prova).
 **Custo de não fazer:** um detalhe visual ou um recorte errado na view
 passaria sem ninguém notar até um funcionário reclamar.
 
+**Detalhe (onda de conserto, 24/09) — DUAS NOTAS DE DOMÍNIO para conferir nesta
+mesma passada, e a segunda CORRIGE o que se acreditava antes:**
+
+1. **Quem FATURA precisa de `ver_contratos`** — a lista de cobranças faturáveis
+   delega a `contratos`, e sem o verbo ela vem vazia. O aviso está na matriz, na
+   linha de Faturamento.
+2. **Quem ATENDE chamado NÃO precisa de `ver_contratos`** — e essa é a novidade.
+   O diálogo "Abrir chamado" lia a tabela `contratos`: sem o verbo a lista de
+   contratos em vigor vinha vazia e **todo chamado nascia avulso, com a hora
+   faturada por `valor_hora_avulsa` em vez de consumir o pacote do contrato** —
+   dinheiro errado, sem sinal nenhum na tela. Consertado: a view
+   `contratos_para_escolha` passou a ser liberada por `ver_suporte` /
+   `atender_chamados` e o diálogo passou a lê-la. **O que conferir à mão:** com
+   um cargo de Suporte SEM `ver_contratos`, abrir um chamado para um cliente que
+   tem contrato vigente e checar que o `<select>` "Contrato em vigor" oferece o
+   contrato (e não só "Sem contrato (tempo e material)"). O rótulo da opção é
+   `Contrato #<número>` — sem o título, que é texto de negócio e não entra na
+   view.
+
 ### 84. Decidir sobre `* text=auto` no `.gitattributes`
 
 **O que fazer:** decidir se o repo adota `* text=auto` (renormaliza todo

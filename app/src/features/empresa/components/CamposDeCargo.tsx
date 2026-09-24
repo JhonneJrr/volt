@@ -119,6 +119,19 @@ function LinhaEscopo({
 const AVISO_FATURAR_CONTRATOS =
   'Para faturar cobranças de contrato, o cargo também precisa de Ver contratos.';
 
+/*
+ * 🔴 A LINHA DE SUPORTE NÃO GANHOU AVISO, e a ausência é MEDIDA (onda de
+ * conserto, 24/09). A onda pedia um aviso dizendo "quem atende chamado precisa
+ * de Ver contratos" — e ele ficaria FALSO no mesmo commit em que nasceria:
+ * `contratos_para_escolha` passou a ser liberada por `ver_suporte` /
+ * `atender_chamados` e `DialogoAbrirChamado` passou a lê-la, então abrir chamado
+ * amarrado ao contrato (e a hora consumindo o pacote) funciona sem
+ * `ver_contratos`. O único lugar que lê as três tabelas de fechamento de horas é
+ * `SecaoFechamentosDeHoras`, e ela só é renderizada por `FichaDoContrato` — que
+ * já está atrás de `ver_contratos`. Aviso que não corresponde a nada na tela é
+ * pior que aviso nenhum; o registro honesto está na spec e em PENDENTE-DO-DONO.
+ */
+
 function CaixaDeVerbo({
   rotulo,
   marcado,
