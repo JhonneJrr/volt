@@ -143,9 +143,13 @@ test('falhou: alerta com a mensagem da function e "tentar de novo"', async ({ pa
 test('sem o verbo usar_consultor, o botao nao aparece — e a tela continua util', async ({ page }) => {
   // Mock de vínculo SEM o verbo: membro comum, cargo sem `usar_consultor`. O
   // painel de FATOS continua inteiro: a leitura e o extra, os fatos sao a tela.
+  //  Fase Hierarquia (22/09): `/empresa/analises` passou a exigir `ver_dre_analises`
+  //  pela rota (`RotaPorModulo`) -- sem o verbo aqui, a guarda redireciona pro
+  //  Painel antes mesmo do teste medir o gate de `usar_consultor`. Acrescentado
+  //  SEM tocar `usar_consultor` (ausente de propósito) nem o papel (`membro`).
   await interceptarRest(page, 'setores', [{ id: 'setor-comercial', nome: 'Comercial' }]);
   await interceptarRest(page, 'cargos', [
-    { id: 'cargo-analista', nome: 'Analista', escopo: 'tudo', permissoes: ['lancar'] },
+    { id: 'cargo-analista', nome: 'Analista', escopo: 'tudo', permissoes: ['lancar', 'ver_dre_analises'] },
   ]);
   await interceptarRest(page, 'espaco_membros', [
     {
@@ -231,9 +235,14 @@ test('membro COM o verbo usar_consultor no cargo ve o botao — variante positiv
   // teste exercitava a plumbing de `useMeuVinculo` (cargo?.permissoes) levando
   // o verbo ATE o botao. Se essa ligacao regredir amanha, esta e a asserção
   // que denuncia.
+  //  Fase Hierarquia (22/09): `/empresa/analises` passou a exigir `ver_dre_analises`
+  //  pela rota (`RotaPorModulo`) -- sem o verbo aqui, a guarda redireciona pro
+  //  Painel antes mesmo do teste medir a plumbing de `usar_consultor`.
+  //  Acrescentado SEM tirar `usar_consultor` nem o papel (`membro`), que sao o
+  //  que este teste prova.
   await interceptarRest(page, 'setores', [{ id: 'setor-comercial', nome: 'Comercial' }]);
   await interceptarRest(page, 'cargos', [
-    { id: 'cargo-gerente', nome: 'Gerente', escopo: 'tudo', permissoes: ['lancar', 'usar_consultor'] },
+    { id: 'cargo-gerente', nome: 'Gerente', escopo: 'tudo', permissoes: ['lancar', 'usar_consultor', 'ver_dre_analises'] },
   ]);
   await interceptarRest(page, 'espaco_membros', [
     {

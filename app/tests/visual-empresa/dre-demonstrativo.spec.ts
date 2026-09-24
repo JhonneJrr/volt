@@ -14,8 +14,10 @@
 import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const EMPRESA_ID = 'empresa-dre-demonstrativo';
+const USUARIO_MOCK = 'usuario-dre-demonstrativo';
 
 // Datado, não o relógio real -- ver o comentário de topo em
 // `dre-por-setor.spec.ts` (mesmo mal, mesmo remédio).
@@ -38,7 +40,13 @@ test.beforeEach(async ({ page }) => {
     { id: 't2', tipo: 'entrada', valor: 58020, categoria_id: 'cat-servicos', setor_id: null, conta_id: 'c1', data: '2026-08-12', efetivada: true, criado_em: new Date().toISOString() },
     { id: 't3', tipo: 'saida', valor: 135840, categoria_id: 'cat-operacional', setor_id: null, conta_id: 'c1', data: '2026-08-18', efetivada: true, criado_em: new Date().toISOString() },
   ]);
-  await injetarSessaoFake(page, 'usuario-dre-demonstrativo');
+  //  Fase Hierarquia (Task 9): `/empresa/dre` passou a exigir `ver_dre_analises`
+  //  pela rota (`RotaPorModulo`). Sem este mock, `espaco_membros`/`cargos` caem
+  //  no catch-all acima (`[]`), o vinculo resolve fail-closed e a tela inteira
+  //  redireciona pro Painel -- nada a ver com o que estes testes afirmam. Dono
+  //  ve tudo (`podeVerModulo` curto-circuita em `dono`).
+  await mockarVinculoDoDono(page, USUARIO_MOCK);
+  await injetarSessaoFake(page, USUARIO_MOCK);
   await page.setViewportSize({ width: 1280, height: 900 });
 });
 
