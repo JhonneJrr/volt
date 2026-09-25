@@ -56,9 +56,22 @@ test('Fiscal, Consultor e Equipe entram em "pode", nunca em "ve" -- neles ver ja
     'falar com o Consultor',
     'gerir pessoas e cargos',
   ]);
-  // Os tres modulos CONTAM como acesso (a aba aparece), mas nao como acao.
+  // Os tres modulos CONTAM como acesso (a aba aparece) E como acao: o verbo de
+  // entrada deles ja e acao (achado da revisao final -- A1).
   expect(r.modulosComAcesso).toBe(4);
-  expect(r.acoes).toBe(0);
+  expect(r.acoes).toBe(3);
+});
+
+test('A1 -- so `gerir_pessoas` marcado: acoes === 1 e pode com 1 item (o contador nao contradiz a frase)', () => {
+  const r = resumoDoCargo('proprios', ['gerir_pessoas']);
+  expect(r.pode).toEqual(['gerir pessoas e cargos']);
+  expect(r.acoes).toBe(1);
+});
+
+test('A1 -- so `parametrizar_fiscal` marcado: acoes === 1 e pode com 1 item', () => {
+  const r = resumoDoCargo('proprios', ['parametrizar_fiscal']);
+  expect(r.pode).toEqual(['definir os parâmetros fiscais da empresa']);
+  expect(r.acoes).toBe(1);
 });
 
 test('`gerir_categorias` sem `gerir_pessoas`: e acao, e o modulo Equipe NAO conta como acesso', () => {
@@ -82,5 +95,8 @@ test('cargo com TODOS os verbos: cada verbo aparece uma vez so, e os contadores 
   expect(r.pode).toHaveLength(PERMISSOES.length - leitura.length);
   expect(new Set(r.pode).size).toBe(r.pode.length);
   expect(r.modulosComAcesso).toBe(MODULOS.length);
-  expect(r.acoes).toBe(MODULOS.reduce((soma, m) => soma + m.acoes.length, 0));
+  // acoes = numero de itens de `pode` (A1): toda acao da frase conta, inclusive
+  // o verbo de entrada que ja e acao (`gerir_pessoas`, `parametrizar_fiscal`,
+  // `usar_consultor`).
+  expect(r.acoes).toBe(r.pode.length);
 });

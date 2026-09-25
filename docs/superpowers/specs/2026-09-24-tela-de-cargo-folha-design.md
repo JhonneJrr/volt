@@ -192,8 +192,9 @@ antigo violando a própria regra.)
   Consultor e Equipe, quando ligados, aparecem em "pode", como ação — não como
   etiqueta.
 - Abaixo, dois contadores: **"N módulos com acesso · M ações"** — N conta
-  Lançamentos mais os módulos ligados (de 1 a 12); M conta os verbos marcados
-  que **não** são de entrada de módulo.
+  Lançamentos mais os módulos ligados (de 1 a 12); M conta o número de itens de
+  **"pode"** — toda ação marcada, inclusive o verbo de entrada que já é ação
+  (`parametrizar_fiscal`, `usar_consultor`, `gerir_pessoas`).
 - A terceira etiqueta da A ("ajustes manuais sobre o modelo") **não entra** — ela
   depende de cargo-modelo, que é a proposta descartada.
 - A frase sai de uma **função pura** nova, `lib/resumoDoCargo.ts`, a partir de
@@ -386,6 +387,7 @@ lendo o código. Cada item vale sobre o texto acima.
 | D-P3 | §6.2: para delegado, o aviso "ficaram de fora" não aparece com os dados de hoje | A lista de origem (`cargosVisiveis`) usa `cargoNaoMaiorQue`, a mesma régua do alcance; a interseção fica como defesa em profundidade, provada em unit |
 | D-P4 | §6.3: módulo é `role="group"` + `aria-labelledby`, não `<fieldset>`/`<legend>` | `<legend>` tem renderização especial que briga com grid; o nome acessível é o mesmo |
 | D-P5 | §4.4: a descida anima só quando a folha fecha pelos próprios controles | Quando o pai fecha (apagar o cargo), a folha some na hora — é o pai que desmonta |
+| A1 | §5.2: "M ações" conta o número de itens de "pode" (toda ação marcada, inclusive o verbo de entrada que já é ação) | Achado da revisão final: o contador antigo só somava `modulo.acoes` e contradizia a própria frase — com só `gerir_pessoas` marcado, a tela dizia "Pode gerir pessoas e cargos." ao lado de "0 ações" |
 
 ---
 

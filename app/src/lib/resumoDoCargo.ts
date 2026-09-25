@@ -22,7 +22,14 @@ export type ResumoDoCargo = {
   escopo: string;
   /** Lancamentos + modulos com o verbo de entrada marcado (de 1 a 12). */
   modulosComAcesso: number;
-  /** Verbos marcados que sao ACAO de modulo (`modulo.acoes`) -- nunca verbo de entrada. */
+  /**
+   * O numero de itens de `pode` -- toda acao que a frase lista, inclusive o
+   * verbo de entrada que ja e acao (`gerir_pessoas`, `parametrizar_fiscal`,
+   * `usar_consultor`). Achado da revisao final (A1): o contador antigo so
+   * somava `modulo.acoes` e por isso contradizia a propria frase -- com so
+   * `gerir_pessoas` marcado, a tela dizia "Pode gerir pessoas e cargos." ao
+   * lado de "0 ações".
+   */
   acoes: number;
 };
 
@@ -41,7 +48,6 @@ export function resumoDoCargo(escopo: Escopo, permissoes: Iterable<Permissao>): 
   const ve: string[] = [];
   const pode: string[] = [];
   let modulosComAcesso = 0;
-  let acoes = 0;
   for (const modulo of MODULOS) {
     if (modulo.ver === null) {
       ve.push(modulo.rotulo);
@@ -53,11 +59,10 @@ export function resumoDoCargo(escopo: Escopo, permissoes: Iterable<Permissao>): 
     }
     for (const acao of modulo.acoes) {
       if (!marcadas.has(acao)) continue;
-      acoes += 1;
       pode.push(minusculaInicial(ROTULO_PERMISSAO[acao]));
     }
   }
-  return { ve, pode, escopo: ROTULO_ESCOPO[escopo], modulosComAcesso, acoes };
+  return { ve, pode, escopo: ROTULO_ESCOPO[escopo], modulosComAcesso, acoes: pode.length };
 }
 
 /** A frase inteira, como a tela a desenha (a `FaixaDeResumo` reproduz este texto letra a letra). */
