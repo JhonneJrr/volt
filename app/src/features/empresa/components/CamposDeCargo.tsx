@@ -10,10 +10,12 @@
  * policies (0045 permissões, 0047 escopo). Um lado consertado e o outro não vira
  * uma tela que OFERECE o que o servidor recusa, que foi um Critical da Fase 6.
  *
- * A extração é VERBATIM: nenhuma classe, nenhum `aria-label` e nenhuma régua
- * mudou de valor ao mudar de arquivo. `EditorDeCargo` continua desenhando
- * exatamente o que o canvas `PainelCargo.dc.html` aprovou; ele só deixou de ser
- * o dono exclusivo das peças.
+ * A extração original (Task 4) foi VERBATIM; desde então este arquivo já
+ * recebeu conserto de acessibilidade e texto (ondas de revisão do branch —
+ * `name` compartilhado nos rádios de escopo, `aria-describedby` no contador
+ * da caixa-mãe, o aviso da cópia). O que vive aqui hoje é a MATRIZ B (abaixo)
+ * como ela se comporta na tela, não mais uma cópia byte-a-byte do que saiu de
+ * `EditorDeCargo`.
  *
  * ── A MATRIZ B (spec 2026-09-24-tela-de-cargo-folha §5.4) ──────────────────
  * A `<table>` saiu. Cada módulo é UMA linha (`role="group"`, nome = o módulo)

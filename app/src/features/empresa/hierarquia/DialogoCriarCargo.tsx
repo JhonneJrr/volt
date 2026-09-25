@@ -51,10 +51,10 @@
  *
  * ── A FORMA VEM DO CANVAS APROVADO (`CriarCargo.dc.html`, 29/08) ───────────
  * Frame de 512px, pill dizendo a origem, stepper de 44px, "O que ela vê" com
- * a opção ativa destacada, "O que ela pode fazer" em DUAS COLUNAS (desde
- * 24/09, a matriz B de `MatrizDoCargo`: uma linha por módulo) e o botão
- * nomeando o contexto ("Criar cargo no grau 3"). Três divergências
- * deliberadas, registradas:
+ * a opção ativa destacada, "O que ela pode fazer" na matriz B de
+ * `MatrizDoCargo` (uma linha por módulo, desde 24/09 -- o quadro original
+ * desenhava duas colunas) e o botão nomeando o contexto ("Criar cargo no
+ * grau 3"). Três divergências deliberadas, registradas:
  *
  *  1. **O eyebrow "NOVO CARGO" do cabeçalho saiu.** Ele repetia o título
  *     "Criar cargo" logo abaixo; a pill da origem, que é a informação de

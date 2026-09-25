@@ -69,8 +69,9 @@ export interface EditorDeCargoProps {
 
 /**
  * O editor de UM cargo — nome, grau, o que ele vê (escopo, escolha única) e o
- * que ele pode fazer (permissões, em dois grupos). `aoSalvar` recebe os quatro
- * campos sempre preenchidos (nunca omitidos): diferente da criação inline de
+ * que ele pode fazer (a matriz B de permissões, uma linha por módulo).
+ * `aoSalvar` recebe os quatro campos sempre preenchidos (nunca omitidos):
+ * diferente da criação inline de
  * `DialogoCriarFuncionario` (que deixa o banco aplicar o default), aqui o admin
  * está editando um cargo que já existe — omitir um campo em `atualizarCargo`
  * significaria "não mexe nele", que não é a intenção de quem preencheu o
@@ -100,10 +101,10 @@ export interface EditorDeCargoProps {
  *
  * ── AS PEÇAS 2, 3 e 4 MORAM EM `CamposDeCargo.tsx` ─────────────────────────
  * O diálogo de "criar cargo em uma etapa" (redesign B, `CriarCargo.dc.html`)
- * desenha os MESMOS três blocos. Eles saíram daqui VERBATIM para lá — nenhuma
- * classe nem `aria-label` mudou — porque a `desabilitado` deles é o mirror das
- * policies de outorga (0045/0047), e duas cópias de uma regra dessas divergem
- * em silêncio.
+ * desenha os MESMOS blocos — hoje a matriz B, uma linha por módulo (ver o
+ * bloco abaixo) — porque a `desabilitado` deles é o mirror das policies de
+ * outorga (0045/0047), e duas cópias de uma regra dessas divergem em
+ * silêncio.
  *
  * ── A MATRIZ B (24/09, spec 2026-09-24-tela-de-cargo-folha) ────────────────
  * As peças 3 e 4 viraram UMA: `MatrizDoCargo`, uma linha por módulo, com o
