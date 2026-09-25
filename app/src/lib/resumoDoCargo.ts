@@ -70,3 +70,21 @@ export function fraseDoResumo(r: ResumoDoCargo): string {
   const pode = r.pode.length > 0 ? `Pode ${juntarComE(r.pode)}.` : 'Não tem nenhuma ação marcada.';
   return `Este cargo vê ${juntarComE(r.ve)}. ${pode} ${r.escopo}.`;
 }
+
+/**
+ * A frase de "Copiar permissões de outro cargo" quando o alcance de quem
+ * copia corta verbos da origem (`ResultadoDaCopia.deFora`, `permissoes.ts`).
+ * Achado B7 da onda final: a versão anterior tinha "fora" repetido e o
+ * plural errado ("Ficaram de fora 1 item fora do seu alcance").
+ *
+ * Pura, para o teste não depender de abrir a tela -- D-P3 (`cargosVisiveis`
+ * usa a MESMA `cargoNaoMaiorQue` do alcance) faz `deFora` inalcançável pela
+ * UI com os dados de hoje; esta função é a defesa em profundidade, testada
+ * diretamente.
+ */
+export function fraseDeForaDoAlcance(deFora: readonly Permissao[]): string {
+  const rotulos = juntarComE(deFora.map((p) => ROTULO_PERMISSAO[p]));
+  return deFora.length === 1
+    ? `Ficou de fora 1 item que não está no seu alcance: ${rotulos}.`
+    : `Ficaram de fora ${deFora.length} itens que não estão no seu alcance: ${rotulos}.`;
+}

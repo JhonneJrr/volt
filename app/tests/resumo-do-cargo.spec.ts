@@ -5,7 +5,7 @@
  */
 import { expect, test } from 'playwright/test';
 import { MODULOS, PERMISSOES, ROTULO_ESCOPO, ehVerboDeLeitura } from '../src/lib/permissoes';
-import { fraseDoResumo, juntarComE, resumoDoCargo } from '../src/lib/resumoDoCargo';
+import { fraseDeForaDoAlcance, fraseDoResumo, juntarComE, resumoDoCargo } from '../src/lib/resumoDoCargo';
 
 test('juntarComE: vazio, um, dois e tres itens', () => {
   expect(juntarComE([])).toBe('');
@@ -99,4 +99,13 @@ test('cargo com TODOS os verbos: cada verbo aparece uma vez so, e os contadores 
   // o verbo de entrada que ja e acao (`gerir_pessoas`, `parametrizar_fiscal`,
   // `usar_consultor`).
   expect(r.acoes).toBe(r.pode.length);
+});
+
+test('B7 -- fraseDeForaDoAlcance: singular sem "fora" repetido, plural certo', () => {
+  expect(fraseDeForaDoAlcance(['ver_contratos'])).toBe(
+    'Ficou de fora 1 item que não está no seu alcance: Ver contratos.',
+  );
+  expect(fraseDeForaDoAlcance(['ver_contratos', 'faturar'])).toBe(
+    'Ficaram de fora 2 itens que não estão no seu alcance: Ver contratos e Emitir faturas.',
+  );
 });

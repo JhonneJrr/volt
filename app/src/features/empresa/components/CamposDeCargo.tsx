@@ -48,7 +48,7 @@ import {
 } from '../../../lib/permissoes';
 import type { Escopo, Modulo, ModuloComVer, ModuloId, Permissao } from '../../../lib/permissoes';
 import type { Cargo } from '../../../lib/services/hierarquia';
-import { juntarComE } from '../../../lib/resumoDoCargo';
+import { fraseDeForaDoAlcance } from '../../../lib/resumoDoCargo';
 import { CopiarPermissoes } from './CopiarPermissoes';
 import { FaixaDeResumo } from './FaixaDeResumo';
 
@@ -581,10 +581,7 @@ export function MatrizDoCargo({
     aoDefinirPermissoes(r.permissoes);
     const partes = [`Permissões de "${origem.nome}" copiadas — ainda não gravadas.`];
     if (r.deFora.length > 0) {
-      const quantos = r.deFora.length === 1 ? '1 item' : `${r.deFora.length} itens`;
-      partes.push(
-        `Ficaram de fora ${quantos} fora do seu alcance: ${juntarComE(r.deFora.map((p) => ROTULO_PERMISSAO[p]))}.`,
-      );
+      partes.push(fraseDeForaDoAlcance(r.deFora));
     }
     if (r.escopoMantido) {
       partes.push(`O escopo "${ROTULO_ESCOPO[origem.escopo]}" está fora do seu alcance; o atual foi mantido.`);
