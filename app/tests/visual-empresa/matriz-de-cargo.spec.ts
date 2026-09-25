@@ -89,6 +89,15 @@ test('ligar o "Ver" faz as ações nascerem NA LINHA; desligar recolhe', async (
   await alternar(painel, 'Ver faturas');
   await expect(faturamento).toHaveAttribute('data-ligado', 'false');
   await expect(faturamento.getByRole('checkbox', { name: 'Emitir faturas' })).toHaveCount(0);
+
+  // Achado da revisão da Task 4 (rodada 1): `toHaveCount(0)` só prova que a
+  // ação SUMIU DO DESENHO -- não que ela foi desmarcada por baixo. Ligar o
+  // "Ver" de novo tem de trazer as duas ações de volta DESMARCADAS (nenhuma
+  // das duas foi marcada nesta prova, então a reaparição desmarcada é o piso
+  // que qualquer implementação tem de cumprir).
+  await alternar(painel, 'Ver faturas');
+  await expect(faturamento.getByRole('checkbox', { name: 'Emitir faturas' })).not.toBeChecked();
+  await expect(faturamento.getByRole('checkbox', { name: 'Anular faturas e emitir notas de crédito' })).not.toBeChecked();
 });
 
 test('mão única: tirar ações mantém o "Ver" (módulo só de leitura); tirar o "Ver" leva as ações', async ({ page }) => {
@@ -113,6 +122,14 @@ test('mão única: tirar ações mantém o "Ver" (módulo só de leitura); tirar
   await expect(ver).not.toBeChecked();
   await expect(emitir).toHaveCount(0);
   await expect(faturamento.getByText('As ações deste módulo foram desmarcadas junto.')).toBeVisible();
+
+  // Achado da revisão da Task 4 (rodada 1): `toHaveCount(0)` só prova que
+  // `emitir` sumiu do desenho -- não que desligar o "Ver" de fato a
+  // desmarcou por baixo (`desmarcarModulo`). Ligar o "Ver" de novo tem de
+  // trazer `emitir` DESMARCADA -- ela estava marcada bem antes deste
+  // `alternar(painel, 'Ver faturas')`.
+  await alternar(painel, 'Ver faturas');
+  await expect(emitir, 'ligar o Ver de novo não pode trazer a ação de volta marcada').not.toBeChecked();
 });
 
 test('Lançamentos é o chão: sem caixa "Ver", carrega o escopo e as cinco ações', async ({ page }) => {
@@ -149,6 +166,15 @@ test('a exceção do Equipe: categorias à vista com o "Ver" desligado; "cargos"
   await alternar(painel, 'Gerir pessoas e cargos');
   await expect(cargos).toHaveCount(0);
   await expect(categorias).toBeChecked();
+
+  // Achado da revisão da Task 4 (rodada 1): `toHaveCount(0)` só prova que
+  // `cargos` sumiu do desenho -- não que desligar o "Ver" de fato a
+  // desmarcou por baixo. Ligar o "Ver" de novo tem de trazer `cargos`
+  // DESMARCADA (ela estava marcada antes deste toggle) e MANTER `categorias`
+  // marcada -- a exceção nunca sai, ligado ou desligado.
+  await alternar(painel, 'Gerir pessoas e cargos');
+  await expect(cargos, 'ligar o Ver de novo não pode trazer gerir_cargos de volta marcado').not.toBeChecked();
+  await expect(categorias, 'a exceção nunca sai, ligado ou desligado').toBeChecked();
 });
 
 test('módulo sem ação, ligado, diz que não há mais nada a marcar', async ({ page }) => {

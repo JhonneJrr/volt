@@ -79,7 +79,10 @@ export interface EditorDeCargoProps {
  *
  *  1. **Nome em largura inteira** — era um campo de `max-w-xs` dividindo a
  *     linha com o Grau e com "Duplicar", os três brigando por espaço num
- *     painel de 384px.
+ *     painel de 384px. ⚠️ Desde a matriz B (24/09), Nome e Grau vivem numa
+ *     grade de DUAS colunas que só se forma com largura de contêiner
+ *     (`@2xl`, a folha de 1120px); abaixo disso eles voltam a empilhar, cada
+ *     um em largura inteira — ver o bloco 1/2 no JSX abaixo.
  *  2. **Grau na MESMA grade, como stepper de 44px** — o número era um
  *     `<input type="number">` de 128px com os spinners minúsculos do
  *     navegador. Continua sendo um input de verdade (ver `min` abaixo), agora
@@ -184,7 +187,8 @@ export function EditorDeCargo({
   return (
     <div className="@container flex flex-col gap-[18px]">
       <div className="grid grid-cols-1 gap-[18px] @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-end">
-        {/* 1. Nome — largura inteira. */}
+        {/* 1. Nome — largura inteira abaixo de @2xl; ao lado do Grau a partir
+            dali (grade de duas colunas logo abaixo). */}
         <Input
           id={idNome}
           label="Nome do cargo"

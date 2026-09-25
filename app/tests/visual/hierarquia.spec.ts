@@ -142,7 +142,7 @@ test('o editor lista TODOS os verbos de PERMISSOES, um checkbox por verbo, e nen
   await expect(caixas).toHaveCount(PERMISSOES.length);
   // Âncora POSITIVA da contagem: sem ela, `toHaveCount(PERMISSOES.length)`
   // passaria com quaisquer checkboxes. Os verbos de fase nova chegam à tela
-  // sozinhos -- `CampoDePermissoes` monta as linhas a partir de `MODULOS` --,
+  // sozinhos -- `MatrizDoCargo` monta as linhas a partir de `MODULOS` --,
   // e estes rótulos são a prova de que chegaram: `faturar` (0059, fase
   // Faturamento) e `gerir_clientes` (0061, fase Fiscal).
   await expect(page.getByLabel('Emitir faturas')).toBeVisible();
@@ -180,6 +180,11 @@ test('a tela so promete aprovacao e conciliacao onde o verbo e real, nunca DRE',
   // reprovaria por causa de uma tela que esta task nem toca.
   const conteudo = page.getByRole('main');
   const matriz = page.getByRole('group', { name: 'O que ela pode fazer' });
+  // O RESUMO do cargo (Task 5 acrescenta `[data-resumo-do-cargo]`) é o ÚNICO
+  // outro lugar da página onde repetir o rótulo de um verbo real é legítimo
+  // -- hoje o seletor não bate com nada (contagem 0), então as três guardas
+  // abaixo valem como se `resumo` nem existisse ainda.
+  const resumo = page.locator('[data-resumo-do-cargo]');
 
   // A REGRESSÃO REAL, e por que a asserção mudou (não afrouxou): a fase
   // Vendas (04/09) deu ao verbo `aprovar_desconto` um RLS/RPC de verdade
@@ -200,29 +205,45 @@ test('a tela so promete aprovacao e conciliacao onde o verbo e real, nunca DRE',
   await expect(matriz.getByText(/aprovar/i)).toHaveCount(2);
   await expect(page.getByLabel('Aprovar pedido com desconto')).toBeVisible();
   await expect(page.getByLabel('Criar e aprovar contratos')).toBeVisible();
+  // 🔴 GUARDA DE PÁGINA INTEIRA (achado Importante da revisão da Task 4,
+  // rodada 1): as duas asserções acima só olham DENTRO da matriz -- um
+  // "Aprovar pagamento" solto em outro canto de `main` passaria por elas
+  // sem ser notado. Esta conta a página INTEIRA e exige que ela bata com
+  // matriz + resumo: uma ocorrência a mais fora dos dois reprova.
+  await expect(conteudo.getByText(/aprovar/i)).toHaveCount(
+    (await matriz.getByText(/aprovar/i).count()) + (await resumo.getByText(/aprovar/i).count()),
+  );
   // "DRE" DEIXOU de ser vaporware na fase Hierarquia (22/09, achado da T13):
   // `ver_dre_analises` ganhou ponto de aplicação real na 0071 (as policies de
-  // `transacoes` e a concessão do BLOCO E) -- a matriz por módulo (Task 12)
-  // passou a mostrar o módulo "DRE e Análises" como uma linha LEGÍTIMA (o
-  // rowheader do módulo + o rótulo "Ver DRE e análises" da caixa "Ver"), não
-  // uma promessa falsa de CÁLCULO. `toHaveCount(0)` reprovaria a feature; a
-  // contagem passa a ser exatamente as duas ocorrências estruturais da
-  // matriz -- uma terceira (um "Aprovar a DRE" solto, por exemplo) continua
-  // reprovando, como sempre reprovou.
+  // `transacoes` e a concessão do BLOCO E) -- a matriz por módulo
+  // (`MatrizDoCargo`) passou a mostrar o módulo "DRE e Análises" como uma
+  // linha LEGÍTIMA (o nome do módulo, `[data-nome-do-modulo]`, mais o rótulo
+  // "Ver DRE e análises" da caixa "Ver"), não uma promessa falsa de CÁLCULO.
+  // `toHaveCount(0)` reprovaria a feature; a contagem dentro da matriz passa
+  // a ser exatamente as duas ocorrências estruturais dela, e a guarda de
+  // página inteira logo abaixo é quem continua reprovando uma terceira (um
+  // "Aprovar a DRE" solto fora da matriz, por exemplo) -- como sempre
+  // reprovou, só que agora contra a página toda, não só contra `main` cego.
   await expect(matriz.getByText(/DRE/)).toHaveCount(2);
   await expect(matriz.getByRole('group', { name: 'DRE e Análises', exact: true })).toBeVisible();
   await expect(page.getByLabel('Ver DRE e análises')).toBeVisible();
+  await expect(conteudo.getByText(/DRE/)).toHaveCount(
+    (await matriz.getByText(/DRE/).count()) + (await resumo.getByText(/DRE/).count()),
+  );
   // "Conciliação" DEIXOU de ser vaporware na fase Contas (0066/0067):
   // `conciliar_banco` agora tem mecanismo real (BLOCO 9 da 0067), e o rótulo
   // "Importar extrato e conciliar com o banco" é a promessa que o banco
   // cumpre — não o "Conciliar banco" genérico do mockup `aba-hierarquia.html`
   // que este teste sempre reprovou. A intenção original (nenhuma promessa de
-  // conciliação SEM mecanismo) continua provada: a contagem cai para 1, presa
-  // ao ÚNICO texto "concilia" que pode existir, o rótulo exato do verbo real.
-  // Qualquer segunda ocorrência — um "Conciliar banco" solto, por exemplo —
-  // reprova de novo, exatamente como reprovaria antes.
+  // conciliação SEM mecanismo) continua provada: a contagem dentro da matriz
+  // cai para 1, presa ao ÚNICO texto "concilia" que pode existir ali, o
+  // rótulo exato do verbo real -- e a guarda de página inteira garante que
+  // nenhuma segunda ocorrência exista fora da matriz e do resumo.
   await expect(matriz.getByText(/concilia/i)).toHaveCount(1);
   await expect(page.getByLabel('Importar extrato e conciliar com o banco')).toBeVisible();
+  await expect(conteudo.getByText(/concilia/i)).toHaveCount(
+    (await matriz.getByText(/concilia/i).count()) + (await resumo.getByText(/concilia/i).count()),
+  );
 
   // A intenção original, na página INTEIRA: nenhuma das promessas falsas do
   // mockup `aba-hierarquia.html` aparece -- nem no resumo, nem fora da matriz.
