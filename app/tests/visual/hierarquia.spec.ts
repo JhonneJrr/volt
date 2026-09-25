@@ -21,6 +21,8 @@
  */
 import { expect, test } from 'playwright/test';
 import { MODULOS, PERMISSOES, ROTULO_PERMISSAO } from '../../src/lib/permissoes';
+import type { Escopo } from '../../src/lib/permissoes';
+import { fraseDoResumo, resumoDoCargo } from '../../src/lib/resumoDoCargo';
 import { interceptarRest } from './helpers/mock-rest';
 import { medirAlvosTocaveis } from './helpers/piso';
 
@@ -426,6 +428,32 @@ test('GERENTE (nao-dono): ve so o proprio setor, e um seletor de cargo SEM o car
   await expect(page.getByText('Comercial', { exact: true })).toBeVisible();
   await expect(page.getByText('Financeiro')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /novo setor/i })).toHaveCount(0);
+});
+
+test('B9 -- visão Abas: o PRÓPRIO cargo do gerente (só-leitura) mostra o resumo', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await interceptarRest(page, 'cargos', [CARGO_ANALISTA, CARGO_GERENTE]);
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: USUARIO_MOCK, papel: 'membro', cargo_id: CARGO_GERENTE.id, setor_id: SETOR_COMERCIAL.id, ativo: true },
+  ]);
+  await interceptarRest(page, 'rpc/membros_do_espaco', [
+    { usuario_id: USUARIO_MOCK, nome: 'Gerente Teste', avatar_url: null, papel: 'membro' },
+  ]);
+
+  await page.goto('/__preview/empresa-hierarquia');
+  await page.getByRole('tab', { name: 'Cargos' }).click();
+  await page.getByRole('button', { name: 'Gerente de Setor' }).click();
+
+  // Ancora: o nome do cargo visível, na versão SÓ-LEITURA (sem Salvar) -- o
+  // gerente sem `gerir_cargos` nunca mexe no próprio cargo.
+  await expect(page.getByRole('heading', { name: 'Gerente de Setor' })).toBeVisible();
+  await expect(page.getByLabel('Nome do cargo')).toHaveCount(0);
+
+  const resumo = page.locator('[data-resumo-do-cargo]');
+  await expect(resumo).toBeVisible();
+  await expect(resumo.locator('[data-frase-do-resumo]')).toHaveText(
+    fraseDoResumo(resumoDoCargo(CARGO_GERENTE.escopo as Escopo, CARGO_GERENTE.permissoes)),
+  );
 });
 
 // ── Delegação de cargo (Task 7, fix do achado Critical da revisão) ─────────

@@ -31,6 +31,7 @@ import { CriacaoInline } from '../components/CriacaoInline';
 import { DialogoCriarFuncionario } from '../components/DialogoCriarFuncionario';
 import { EditorDeCargo } from '../components/EditorDeCargo';
 import { EstadoCarregando, EstadoErro, EstadoVazio } from '../components/EstadosDaTela';
+import { FaixaDeResumo } from '../components/FaixaDeResumo';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import {
   autoridadeDeCriacao,
@@ -1057,6 +1058,12 @@ function DetalheCargoSomenteLeitura({ cargo }: { cargo: Cargo }) {
   return (
     <div className="flex flex-col gap-4">
       <h2 className="text-base font-semibold text-text-primary">{cargo.nome}</h2>
+
+      {/* B9 (onda final): a spec §5.2 dá o resumo à só-leitura ("é
+          exatamente o que quem não pode editar precisa") -- esta cópia da
+          leitura do cargo (visão Abas) não o tinha, ao contrário de
+          `DetalheCargoSomenteLeitura` em `PainelDeCargo.tsx`. */}
+      <FaixaDeResumo escopo={cargo.escopo} permissoes={cargo.permissoes} />
 
       <div>
         <p className="mb-1 text-xs font-semibold tracking-wide text-text-muted uppercase">O que ela vê</p>
