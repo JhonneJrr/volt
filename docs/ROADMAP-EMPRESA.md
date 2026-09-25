@@ -3807,8 +3807,10 @@ dono. Spec: `docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md`
 (com o adendo 8b de divergências D-P1..D-P5 e o achado A1 da revisão final,
 já incorporados ao texto — nada a duplicar aqui) · Plano: `docs/superpowers/plans/2026-09-24-tela-de-cargo-folha.md`
 (8 tarefas) · Ledger: `.superpowers/sdd/2026-09-24-tela-de-cargo-folha/progress.md`.
-Base da fase (merge-base com `origin/master`): `dc5e4f0`. HEAD ao fechar a T8:
-`d075bd5` — 28 commits.
+Base da fase (merge-base com `origin/master`): `dc5e4f0`. HEAD antes da T8:
+`8d3dcb6` — 28 commits. O fecho da T8 é o HEAD do worktree (commit
+documental que não pode citar o próprio hash — ver a mesma perífrase em
+`RETOMAR-AQUI.md`).
 
 **A régua da fase:** o formulário de permissões do cargo (antes uma tela
 cheia, disputando espaço com o resto da Hierarquia) vira uma folha que sobe
@@ -3822,14 +3824,14 @@ não diálogo aninhado (D-P1).
 
 | Tarefa | O que fez | Commits de fecho |
 |---|---|---|
-| T1 | `resumoDoCargo` — a frase "O que ela vê / pode fazer", função pura | `c32d379..c1ecf05` |
-| T2 | A caixa-mãe ("Ver todos", só os 8 módulos `ver_*` — D-P2) e a cópia de permissões, funções puras | `c1ecf05..c9c73d8` |
-| T3 | A folha que sobe — moldura, geometria, movimento (§4 da spec) | `c9c73d8..518f17c` |
-| T4 | A matriz B na folha (1 rodada de conserto) | `518f17c..6957782` |
-| T5 | Resumo + caixa-mãe entram na tela | `5bb1dd8..fecba98` (1 rodada) |
-| T6 | Copiar permissões — lista na própria barra (D-P1) | `a995d46..d6ddde8` |
-| T7 | Piso de UI (foco, `role="group"` — D-P4 — e o resto do §6.3) | `3c6c579..4270015` |
-| Onda final | Revisão tripla do branch (Claude Opus, Codex, Gemini), 11 commits, itens A1-A5 e B1-B10 | `4270015..d075bd5` |
+| T1 | `resumoDoCargo` — a frase "O que ela vê / pode fazer", função pura | `ef9b522..d19f49e` |
+| T2 | A caixa-mãe ("Ver todos", só os 8 módulos `ver_*` — D-P2) e a cópia de permissões, funções puras | `d19f49e..53325b0` |
+| T3 | A folha que sobe — moldura, geometria, movimento (§4 da spec) | `53325b0..ca2671c` |
+| T4 | A matriz B na folha (1 rodada de conserto) | `ca2671c..c294181` |
+| T5 | Resumo + caixa-mãe entram na tela | `dd47acf..0bdf3b5` (1 rodada) |
+| T6 | Copiar permissões — lista na própria barra (D-P1) | `7451749..1c1e331` |
+| T7 | Piso de UI (foco, `role="group"` — D-P4 — e o resto do §6.3) | `4c95b59..481f7c7` |
+| Onda final | Revisão tripla do branch (Claude Opus, Codex, Gemini), 11 commits, itens A1-A5 e B1-B10 | `481f7c7..8d3dcb6` |
 
 ### As cinco divergências do plano (D-P1 a D-P5) e o achado A1 da revisão final
 
@@ -3868,7 +3870,7 @@ declarou) — o conserto dos dois foi feito por mecanismo (a garantia que o
 código deveria ter, independente de reproduzir o vermelho), não por um
 teste vermelho observado.
 
-### Portão do controlador (25/09, HEAD `d075bd5`, em série e sozinho)
+### Portão do controlador (25/09, HEAD `8d3dcb6`, em série e sozinho)
 
 | Suíte | Resultado |
 |---|---|
@@ -3907,7 +3909,7 @@ de permissões — ficou como estava.
 | 307 | **`min-h-11` do item da lista de cópia é estruturalmente redundante** — o item sempre tem duas linhas (`fraseDoResumo` nunca é vazia); a prova de falso verde da T7 foi feita no alternador. Se o resumo sair do item, ele encolhe sem teste pegar |
 | 308 | **A frase "Pode … / Não tem nenhuma ação marcada." vive em dois lugares** (`FaixaDeResumo.tsx` e `fraseDoResumo`) — o teste compara as duas, mas a duplicação em si segue |
 | 309 | **Fragilidade de tempo em `contraste-tokens` (aging, tema claro)** — sob carga, mediu texto `rgb(255,255,255)` sobre `rgb(241,238,251)` (1,14:1): a cor é lida antes de o tema assentar. Pré-existente, verde isolada (10/10 e 44/44). Não é desta fase |
-| 310 | **Quatro arquivos viraram de CRLF para LF na T4** (`EditorDeCargo.tsx`, `DialogoCriarCargo.tsx`, `CamposDeCargo.tsx`, `criar-cargo-uma-etapa.spec.ts`) — `blame` aponta `e8047d2` em toda linha; mesma família do item 84 do `PENDENTE-DO-DONO.md` (`* text=auto`, decisão do dono) |
+| 310 | **Quatro arquivos viraram de CRLF para LF na T4** (`EditorDeCargo.tsx`, `DialogoCriarCargo.tsx`, `CamposDeCargo.tsx`, `criar-cargo-uma-etapa.spec.ts`) — `blame` aponta `3a18115` em toda linha; mesma família do item 84 do `PENDENTE-DO-DONO.md` (`* text=auto`, decisão do dono) |
 | 311 | **Achados fora do plano, vistos pela revisão final e não julgados:** "Duplicar" duplica o cargo SALVO, não o que está na tela (inclusive uma cópia pendente); na visão Abas (rola a `window`) o rodapé fixo pode cobrir a linha focada; recuo de área segura (notch) na faixa de 48px no iPhone não tratado; fechar a folha (`Esc`/véu) descarta sem confirmar — decisão deliberada da spec §5.5, não bug |
 
 ---
