@@ -1,11 +1,13 @@
 # RETOMAR AQUI
 
-## 🔴 O QUE ESTA EM CURSO — tela de cargo, a folha que sobe (AGUARDANDO O DONO)
+## 🔴 O QUE ESTA EM CURSO — tela de cargo, a folha que sobe (AVALIACAO DO DONO)
 
-**Implementada, revisada (revisao tripla — Claude Opus, Codex, Gemini) e com
-portao verde** no HEAD do worktree (commit de fecho da T8, documental) —
-**aguardando o dono autorizar o push**. Depois do push, a avaliacao no ar
-(item 85 do `docs/PENDENTE-DO-DONO.md`).
+**Implementada, revisada (revisao tripla — Claude Opus, Codex, Gemini), com
+portao verde e PUBLICADA em 25/09:** `origin/master` em `e2cc1f5` (30 commits
+sobre `dc5e4f0`, fast-forward), auto-deploy da Vercel disparado. Nenhuma
+migration. Falta so o dono **avaliar no ar** (item 85 do
+`docs/PENDENTE-DO-DONO.md`): se a folha fica, se escala para setor e pessoa, e
+se Lancamentos acompanha.
 
 Spec: `docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md` (com o
 adendo 8b de divergencias D-P1..D-P5 e o achado A1 da revisao final, ja
