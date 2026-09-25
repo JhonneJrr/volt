@@ -1,26 +1,23 @@
 # RETOMAR AQUI
 
-## 🔴 O QUE ESTA EM CURSO — tela de cargo, a folha que sobe (EXECUTANDO)
+## 🔴 O QUE ESTA EM CURSO — tela de cargo, a folha que sobe (AGUARDANDO O DONO)
 
-Spec aprovada pelo dono ("pode meter marcha"):
-`docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md` (com o adendo
-8b de divergencias D-P1..D-P5). Plano de 8 tarefas, auditado pelo Gemini antes
-da primeira linha: `docs/superpowers/plans/2026-09-24-tela-de-cargo-folha.md`.
-Execucao por `superpowers:subagent-driven-development`, NESTE worktree
-(`worktree-hierarquia`), **sem push ainda**.
+**Implementada, revisada (revisao tripla — Claude Opus, Codex, Gemini) e com
+portao verde** no HEAD do worktree (commit de fecho da T8, documental) —
+**aguardando o dono autorizar o push**. Depois do push, a avaliacao no ar
+(item 85 do `docs/PENDENTE-DO-DONO.md`).
 
-**Onde parou (sessao interrompida para reiniciar o PC):**
-- Tarefas 1-5 FECHADAS e revisadas (funcoes puras, folha que sobe, matriz B,
-  resumo + caixa-mae). Tarefa 6 (copiar permissoes) IMPLEMENTADA em `d6ddde8`,
-  com relatorio e testes verdes — falta SO a revisao (Opus). Proximo passo:
-  revisar a T6, depois despachar a T7.
-- **O mapa de retomada e o LEDGER:**
-  `.superpowers/sdd/2026-09-24-tela-de-cargo-folha/progress.md` (git-ignored,
-  fica no disco) — a secao "SESSAO INTERROMPIDA" no fim diz os 4 passos.
-  Confie no ledger e no `git log`, nao na memoria da conversa.
-- Falta: verificar e revisar a T6, T7 (piso de UI, brief pronto), T8 (fecho
-  documental), revisao final em Opus, portao em serie, push/deploy, e o dono
-  avaliar a folha no ar.
+Spec: `docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md` (com o
+adendo 8b de divergencias D-P1..D-P5 e o achado A1 da revisao final, ja
+incorporados). Plano de 8 tarefas, auditado pelo Gemini antes da primeira
+linha: `docs/superpowers/plans/2026-09-24-tela-de-cargo-folha.md`. Execucao
+por `superpowers:subagent-driven-development`, NESTE worktree
+(`worktree-hierarquia`).
+
+**O detalhe da campanha** — o que entrou tarefa a tarefa, as cinco
+divergencias do plano, o placar do portao e as dividas 300 a 311 — esta em
+`docs/ROADMAP-EMPRESA.md`, secao "Da campanha da tela de cargo". Ledger
+completo: `.superpowers/sdd/2026-09-24-tela-de-cargo-folha/progress.md`.
 
 Mockups e pesquisa em `docs/superpowers/mockups/2026-09-24-tela-de-cargo/`.
 

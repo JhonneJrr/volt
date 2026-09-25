@@ -187,6 +187,25 @@ uma ferramenta LF-only gera milhares de linhas de diff por engano.
 
 **Detalhe:** dívida 274 do `ROADMAP-EMPRESA.md`.
 
+### 85. Avaliar no ar a folha do cargo
+
+**O que fazer:** abrir a Hierarquia, clicar num cargo, sentir a subida e a
+descida da folha, marcar um cargo pela matriz nova, usar o resumo, a
+caixa-mãe e a cópia de permissões de outro cargo. Decidir: (a) se a folha
+fica como está; (b) se escala para setor e pessoa (e, nesse caso, se
+`DrawerDetalhes` entra); (c) se Lançamentos acompanha o mesmo desenho.
+
+**Por que só você:** é decisão de produto, sentindo a interação — não dá
+para julgar pela leitura do código, e nenhum teste automatizado prova que a
+folha "funciona bem", só que ela não quebra.
+
+**Custo de não fazer:** a campanha fica em teste indefinidamente — publicada
+no ar sem veredito, e a próxima decisão (escalar ou não) fica parada atrás
+dela.
+
+**Detalhe:** `docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md`,
+§9 (critério de sucesso); dívidas 300 e 301 do `ROADMAP-EMPRESA.md`.
+
 ---
 
 ## 🔴 Roteiros manuais — com condição de parada

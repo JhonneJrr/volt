@@ -95,7 +95,9 @@ export interface EditorDeCargoProps {
  *     bordadas idênticas, e a marcada só se distinguia de perto.
  *  4. **"O que ela pode fazer" em DOIS GRUPOS**, sem textos de ajuda
  *     espalhados no meio (só sobrou o de `anexar_nota`, que é correção de
- *     promessa falsa, não ajuda).
+ *     promessa falsa, não ajuda). ⚠️ Desde a matriz B (24/09, ver abaixo), os
+ *     dois grupos viraram `MatrizDoCargo` — uma linha por módulo, com o "Ver"
+ *     de um lado e as ações do outro; a ação nasce ao ligar o "Ver".
  *  5. **Salvar/Duplicar num rodapé FIXO**, com "Apagar" pequeno ao lado da
  *     consequência escrita (via `rodapeExtra`).
  *

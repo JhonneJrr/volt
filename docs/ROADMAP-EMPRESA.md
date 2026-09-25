@@ -3799,6 +3799,117 @@ os três projetos juntos — para veredito confiável, rode projeto por projeto)
       CSV seguem registradas em `LEITURA-COMPLETUDE-2408.md`, fora de
       qualquer fase planejada.
 
+## Da campanha da tela de cargo — a folha que sobe e a matriz B (24/09)
+
+⚠️ **IMPLEMENTADA no worktree `hierarquia`, revisada (revisão tripla) e com o
+portão verde, mas AINDA NÃO publicada** — o `git push` depende da palavra do
+dono. Spec: `docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md`
+(com o adendo 8b de divergências D-P1..D-P5 e o achado A1 da revisão final,
+já incorporados ao texto — nada a duplicar aqui) · Plano: `docs/superpowers/plans/2026-09-24-tela-de-cargo-folha.md`
+(8 tarefas) · Ledger: `.superpowers/sdd/2026-09-24-tela-de-cargo-folha/progress.md`.
+Base da fase (merge-base com `origin/master`): `dc5e4f0`. HEAD ao fechar a T8:
+`d075bd5` — 28 commits.
+
+**A régua da fase:** o formulário de permissões do cargo (antes uma tela
+cheia, disputando espaço com o resto da Hierarquia) vira uma folha que sobe
+por cima, com um resumo em linguagem de gente no topo (o que o cargo VÊ e o
+que ele PODE fazer, sem reler a grade) e a matriz B por baixo — uma linha por
+módulo, o "Ver" de um lado e as ações do outro, a ação nascendo ao ligar o
+"Ver". "Copiar permissões de outro cargo" entra como lista na própria barra,
+não diálogo aninhado (D-P1).
+
+### O que entrou
+
+| Tarefa | O que fez | Commits de fecho |
+|---|---|---|
+| T1 | `resumoDoCargo` — a frase "O que ela vê / pode fazer", função pura | `c32d379..c1ecf05` |
+| T2 | A caixa-mãe ("Ver todos", só os 8 módulos `ver_*` — D-P2) e a cópia de permissões, funções puras | `c1ecf05..c9c73d8` |
+| T3 | A folha que sobe — moldura, geometria, movimento (§4 da spec) | `c9c73d8..518f17c` |
+| T4 | A matriz B na folha (1 rodada de conserto) | `518f17c..6957782` |
+| T5 | Resumo + caixa-mãe entram na tela | `5bb1dd8..fecba98` (1 rodada) |
+| T6 | Copiar permissões — lista na própria barra (D-P1) | `a995d46..d6ddde8` |
+| T7 | Piso de UI (foco, `role="group"` — D-P4 — e o resto do §6.3) | `3c6c579..4270015` |
+| Onda final | Revisão tripla do branch (Claude Opus, Codex, Gemini), 11 commits, itens A1-A5 e B1-B10 | `4270015..d075bd5` |
+
+### As cinco divergências do plano (D-P1 a D-P5) e o achado A1 da revisão final
+
+| # | Muda | Por quê (medido) |
+|---|---|---|
+| D-P1 | §5.3: "Copiar de outro cargo" abre uma **lista na própria barra**, não um diálogo | Um diálogo aninhado em "Criar cargo" faria o `Esc` fechar os dois de uma vez |
+| D-P2 | §5.3/§6.2: a caixa-mãe alcança só os **8** módulos `ver_*`; o contador é "de 8" | Em Fiscal, Consultor e Equipe o verbo de entrada já é ação; "Ver todos" concederia gerir pessoas — o contrário do menor privilégio prometido |
+| D-P3 | §6.2: para delegado, o aviso "ficaram de fora" não aparece com os dados de hoje | A lista de origem (`cargosVisiveis`) já usa a régua de alcance; a interseção fica como defesa em profundidade, provada em unit |
+| D-P4 | §6.3: módulo é `role="group"` + `aria-labelledby`, não `<fieldset>`/`<legend>` | `<legend>` tem renderização especial que briga com grid; o nome acessível é o mesmo |
+| D-P5 | §4.4: a descida anima só quando a folha fecha pelos próprios controles | Quando o pai fecha (apagar o cargo), a folha some na hora — é o pai que desmonta |
+| A1 | §5.2: "M ações" conta o número de itens de "pode" (toda ação marcada, inclusive o verbo de entrada que já é ação) | Achado da revisão final: o contador antigo só somava `modulo.acoes` e contradizia a própria frase — com só `gerir_pessoas` marcado, a tela dizia "Pode gerir pessoas e cargos." ao lado de "0 ações" |
+
+Todas as cinco (mais A1) já estão incorporadas ao texto da spec (§5.2 e o
+adendo 8b) — este quadro só resume, não duplica a decisão.
+
+### Revisão final do branch — três assentos, achados disjuntos
+
+- **Claude (Opus):** 4 importantes + 9 menores — só ele viu o flake de 44px
+  ser CAUSADO pela folha (medição no meio da subida, `44 − 2⁻¹⁴`) e o teclado
+  sem alcance na só-leitura da folha.
+- **Codex:** 2 importantes + 1 menor — só ele viu o contador "0 ações"
+  contradizer a frase "Pode gerir pessoas e cargos" (o defeito que virou A1
+  acima, da própria spec §5.2).
+- **Gemini (assento 1):** 1 importante + 1 menor — só ele viu que nenhum
+  teste clicava no véu que fecha a folha.
+- **Comum aos três:** o aviso "Salve para aplicar" sobrevivendo ao salvar.
+- **Nenhum achou risco de permissão** — a tela não oferece nada que o banco
+  recusaria.
+- A onda final consertou **15 itens**; a re-revisão deu **14/15 ADDRESSED** —
+  o 15º (B8, docblock incompleto) foi fechado nesta T8 (ver o conserto do
+  comentário de `EditorDeCargo.tsx`, abaixo da tabela de dívidas).
+
+Registro à parte, por honestidade de processo: **A4 e B1 da onda final NÃO
+reproduziram falha nesta máquina antes do conserto** (o implementador
+declarou) — o conserto dos dois foi feito por mecanismo (a garantia que o
+código deveria ter, independente de reproduzir o vermelho), não por um
+teste vermelho observado.
+
+### Portão do controlador (25/09, HEAD `d075bd5`, em série e sozinho)
+
+| Suíte | Resultado |
+|---|---|
+| `lint` | limpo (49 avisos pré-existentes fora da fase; **zero `jsx-a11y`**) |
+| `build` | limpo (77 entradas no precache) |
+| `unit` | **1674 passed** (19,3 min) — piso anterior 1647 |
+| `visual-empresa` | rodada cheia **671 passed / 10 failed em 1,7 h** (a de 24/09 levou 17,8 min: máquina sob carga/térmica). Re-rodada ISOLADA dos 6 arquivos: 85 passed / 1 failed; a que sobrou (`contraste-tokens` aging, tema claro) deu **10/10** sozinha (`--repeat-each=5`) e o arquivo inteiro **44/44** (`--repeat-each=2`). Nenhuma regressão da fase — ver dívida 309 |
+| `visual` | **220 passed / 2 skipped / 1 failed** (9,7 min, `--workers=1`) — a falha é `mare.spec.ts:279`, a contenção de CPU disputada que o `CLAUDE.md` do repo já documenta por nome; **14/14** isolada com `--workers=1` |
+
+### O conserto residual do B8 (T8) — comentário de `EditorDeCargo.tsx`
+
+O item 4 do docblock de `EditorDeCargo.tsx` (linhas ~96-99) ainda descrevia
+"O que ela pode fazer" em **DOIS GRUPOS**, o desenho anterior à matriz B —
+a mesma dívida que o item 1 do mesmo docblock já tinha corrigido com um
+⚠️ apontando a matriz. Reescrito para apontar `MatrizDoCargo` (uma linha por
+módulo, ação nascendo ao ligar o "Ver"), no mesmo formato do item 1. **Só
+comentário, nenhuma linha de código** — `npm run lint` e `npm run build`
+limpos depois.
+
+A linha ~203 do mesmo arquivo, que o achado B8 também citava, **foi conferida
+e NÃO estava desatualizada**: ela descreve a grade de duas colunas de
+Nome/Grau (item 1 do docblock, correto e já ajustado em 24/09), não a matriz
+de permissões — ficou como estava.
+
+### Dívidas 300 a 311 — achados da revisão final e do fecho, registrados nesta T8
+
+| # | Dívida |
+|---|---|
+| 300 | **Escalar a folha para setor e pessoa, e decidir `DrawerDetalhes`** — só depois da avaliação do dono no ar (item 85 do `PENDENTE-DO-DONO.md`) |
+| 301 | **A folha de 1120px no desktop desvia do padrão de mercado** — o padrão (Primer) é folha inferior só em tela estreita, com painel lateral largo no desktop; caminho de volta registrado, não tomado nesta fase |
+| 302 | **Reserva de rolagem somada e estática** — `scroll-mb-32` das linhas (`CamposDeCargo.tsx`) + `scroll-padding-bottom:11rem` + `scroll-padding-top:5.5rem` no miolo (`PainelHierarquia.tsx`): calibrada pelo pior caso do rodapé e do cabeçalho; um rodapé que crescer (erro longo) volta a cobrir, e em tela baixa a reserva passa da área útil |
+| 303 | **`DURACAO_SAIDA_MS` espelha `--duration-folha-saida` à mão** — só o tempo-limite de segurança; se o token mudar, o número não deriva sozinho |
+| 304 | **A animação `acao-revelar` nunca é exercitada** (todo teste roda com `reducedMotion`) e o piso de 44px do diálogo "Criar cargo" só é medido no estado recolhido |
+| 305 | **`<p role="status" data-aviso-da-copia>` vazio ainda ganha o `gap` de 4px** da barra |
+| 306 | **"Sem cargos para copiar, sem botão" sem teste** — `CopiarPermissoes` retorna `null` nesse caso, mas nenhum teste prova |
+| 307 | **`min-h-11` do item da lista de cópia é estruturalmente redundante** — o item sempre tem duas linhas (`fraseDoResumo` nunca é vazia); a prova de falso verde da T7 foi feita no alternador. Se o resumo sair do item, ele encolhe sem teste pegar |
+| 308 | **A frase "Pode … / Não tem nenhuma ação marcada." vive em dois lugares** (`FaixaDeResumo.tsx` e `fraseDoResumo`) — o teste compara as duas, mas a duplicação em si segue |
+| 309 | **Fragilidade de tempo em `contraste-tokens` (aging, tema claro)** — sob carga, mediu texto `rgb(255,255,255)` sobre `rgb(241,238,251)` (1,14:1): a cor é lida antes de o tema assentar. Pré-existente, verde isolada (10/10 e 44/44). Não é desta fase |
+| 310 | **Quatro arquivos viraram de CRLF para LF na T4** (`EditorDeCargo.tsx`, `DialogoCriarCargo.tsx`, `CamposDeCargo.tsx`, `criar-cargo-uma-etapa.spec.ts`) — `blame` aponta `e8047d2` em toda linha; mesma família do item 84 do `PENDENTE-DO-DONO.md` (`* text=auto`, decisão do dono) |
+| 311 | **Achados fora do plano, vistos pela revisão final e não julgados:** "Duplicar" duplica o cargo SALVO, não o que está na tela (inclusive uma cópia pendente); na visão Abas (rola a `window`) o rodapé fixo pode cobrir a linha focada; recuo de área segura (notch) na faixa de 48px no iPhone não tratado; fechar a folha (`Esc`/véu) descarta sem confirmar — decisão deliberada da spec §5.5, não bug |
+
 ---
 
 # PARTE 7 — PENDENTE DO DONO
