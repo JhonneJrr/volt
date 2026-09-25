@@ -20,7 +20,7 @@
  *    Aqui a âncora ("Hierarquia" visível) vem antes.
  */
 import { expect, test } from 'playwright/test';
-import { PERMISSOES } from '../../src/lib/permissoes';
+import { MODULOS, PERMISSOES, ROTULO_PERMISSAO } from '../../src/lib/permissoes';
 import { interceptarRest } from './helpers/mock-rest';
 import { medirAlvosTocaveis } from './helpers/piso';
 
@@ -115,17 +115,30 @@ async function abrirCargosEclicarAnalista(page: import('playwright/test').Page) 
   await page.getByRole('button', { name: 'Analista' }).click();
 }
 
+/** A matriz B (24/09) só monta as ações de um módulo depois do "Ver" ligado.
+ *  Liga os onze, clicando no TEXTO de cada rótulo (o `<input>` é `sr-only`). */
+async function ligarTodosOsModulos(page: import('playwright/test').Page) {
+  for (const modulo of MODULOS) {
+    if (modulo.ver === null) continue;
+    await page
+      .getByRole('group', { name: modulo.rotulo, exact: true })
+      .getByText(ROTULO_PERMISSAO[modulo.ver], { exact: true })
+      .click();
+  }
+}
+
 test('o editor lista TODOS os verbos de PERMISSOES, um checkbox por verbo, e nenhum a mais', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await abrirCargosEclicarAnalista(page);
+  await ligarTodosOsModulos(page);
 
-  // Fase Hierarquia (22/09): a matriz por módulo (`CampoDePermissoes`, Task
-  // 12) desenha UM checkbox por verbo de `PERMISSOES` -- a "Ver" de cada
-  // módulo (`MODULOS`) mais as ações dele -- e nenhum verbo fica de fora
-  // (`permissoes.spec.ts` cobra isso do lado do enum). A contagem crava só o
-  // TAMANHO de `PERMISSOES` (27 hoje), nunca um número solto: verbo novo
+  // Fase Hierarquia (22/09): a matriz por módulo (`MatrizDoCargo`) desenha UM
+  // checkbox por verbo de `PERMISSOES` -- a "Ver" de cada módulo (`MODULOS`)
+  // mais as ações dele -- e nenhum verbo fica de fora (`permissoes.spec.ts`
+  // cobra isso do lado do enum). Com os onze módulos ligados, a contagem crava
+  // só o TAMANHO de `PERMISSOES` (27 hoje), nunca um número solto: verbo novo
   // acrescentado à lista faz este teste continuar verde sozinho.
-  const caixas = page.getByRole('checkbox');
+  const caixas = page.getByRole('group', { name: 'O que ela pode fazer' }).getByRole('checkbox');
   await expect(caixas).toHaveCount(PERMISSOES.length);
   // Âncora POSITIVA da contagem: sem ela, `toHaveCount(PERMISSOES.length)`
   // passaria com quaisquer checkboxes. Os verbos de fase nova chegam à tela
@@ -159,12 +172,14 @@ test('a tela so promete aprovacao e conciliacao onde o verbo e real, nunca DRE',
   // que a Divergência 2 regredisse. `abrirCargosEclicarAnalista` garante que
   // o editor está montado ANTES das três asserções.
   await abrirCargosEclicarAnalista(page);
+  await ligarTodosOsModulos(page);
 
   // Escopado a `main` (o CONTEÚDO desta aba): a navegação lateral de
   // `AppShellEmpresa` tem um item placeholder literalmente chamado "DRE"
   // (`paths.empresaDre`, fora de escopo desta task) — sem o escopo, o teste
   // reprovaria por causa de uma tela que esta task nem toca.
   const conteudo = page.getByRole('main');
+  const matriz = page.getByRole('group', { name: 'O que ela pode fazer' });
 
   // A REGRESSÃO REAL, e por que a asserção mudou (não afrouxou): a fase
   // Vendas (04/09) deu ao verbo `aprovar_desconto` um RLS/RPC de verdade
@@ -182,7 +197,7 @@ test('a tela so promete aprovacao e conciliacao onde o verbo e real, nunca DRE',
   // as duas que o banco cumpre, e as duas estão NOMEADAS logo abaixo — é isso
   // que impede a contagem de virar um número solto que qualquer texto novo
   // satisfaz. Quem acrescentar um verbo cujo rótulo diga "aprovar" vem aqui.
-  await expect(conteudo.getByText(/aprovar/i)).toHaveCount(2);
+  await expect(matriz.getByText(/aprovar/i)).toHaveCount(2);
   await expect(page.getByLabel('Aprovar pedido com desconto')).toBeVisible();
   await expect(page.getByLabel('Criar e aprovar contratos')).toBeVisible();
   // "DRE" DEIXOU de ser vaporware na fase Hierarquia (22/09, achado da T13):
@@ -194,8 +209,8 @@ test('a tela so promete aprovacao e conciliacao onde o verbo e real, nunca DRE',
   // contagem passa a ser exatamente as duas ocorrências estruturais da
   // matriz -- uma terceira (um "Aprovar a DRE" solto, por exemplo) continua
   // reprovando, como sempre reprovou.
-  await expect(conteudo.getByText(/DRE/)).toHaveCount(2);
-  await expect(page.getByRole('rowheader', { name: 'DRE e Análises' })).toBeVisible();
+  await expect(matriz.getByText(/DRE/)).toHaveCount(2);
+  await expect(matriz.getByRole('group', { name: 'DRE e Análises', exact: true })).toBeVisible();
   await expect(page.getByLabel('Ver DRE e análises')).toBeVisible();
   // "Conciliação" DEIXOU de ser vaporware na fase Contas (0066/0067):
   // `conciliar_banco` agora tem mecanismo real (BLOCO 9 da 0067), e o rótulo
@@ -206,16 +221,20 @@ test('a tela so promete aprovacao e conciliacao onde o verbo e real, nunca DRE',
   // ao ÚNICO texto "concilia" que pode existir, o rótulo exato do verbo real.
   // Qualquer segunda ocorrência — um "Conciliar banco" solto, por exemplo —
   // reprova de novo, exatamente como reprovaria antes.
-  await expect(conteudo.getByText(/concilia/i)).toHaveCount(1);
+  await expect(matriz.getByText(/concilia/i)).toHaveCount(1);
   await expect(page.getByLabel('Importar extrato e conciliar com o banco')).toBeVisible();
+
+  // A intenção original, na página INTEIRA: nenhuma das promessas falsas do
+  // mockup `aba-hierarquia.html` aparece -- nem no resumo, nem fora da matriz.
+  await expect(conteudo.getByText(/aprovar pagamento|conciliar banco|ver a DRE/i)).toHaveCount(0);
 });
 
-test('"ve" e "pode" sao secoes separadas na tela', async ({ page }) => {
+test('"ve" e "pode" continuam nomeados na tela', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await abrirCargosEclicarAnalista(page);
 
-  await expect(page.getByRole('group', { name: /o que ela v/i })).toBeVisible();
-  await expect(page.getByRole('group', { name: /o que ela pode fazer/i })).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: 'O que ela vê' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'O que ela pode fazer' })).toBeVisible();
 });
 
 test('anexar_nota diz, na propria tela, que ainda nao impede nada (seção 5 do brief)', async ({ page }) => {

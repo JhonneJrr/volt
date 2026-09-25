@@ -830,6 +830,25 @@
   animation: drawer-detalhes-entrar var(--duration-slow) var(--ease-glass) both;
 }
 
+/* A ação que nasce na linha do módulo ao ligar o "Ver" (tela de cargo, spec
+   2026-09-24-tela-de-cargo-folha §5.4). Só anima quando a pessoa ACABOU de
+   ligar — abrir o painel não anima nada. Desligada no bloco de movimento
+   reduzido do fim desta seção. */
+[data-acao-revelada] {
+  animation: acao-revelar var(--duration-base) var(--ease-glass) both;
+}
+
+@keyframes acao-revelar {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* A luz de standby da assinatura do estúdio, no header. O app se chama Volt —
    a ênfase da marca vem de um LED pulsando, vocabulário elétrico, e NÃO do
    texto piscando: oscilar a opacidade da frase quebraria o contraste AA no meio
@@ -909,7 +928,8 @@
   .no-categoria[data-bolha]::after,
   [data-leme],
   [data-leme-letreiro],
-  [data-drawer-detalhes] {
+  [data-drawer-detalhes],
+  [data-acao-revelada] {
     animation: none;
   }
 

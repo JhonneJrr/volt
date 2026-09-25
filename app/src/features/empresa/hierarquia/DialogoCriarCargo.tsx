@@ -51,7 +51,8 @@
  *
  * ── A FORMA VEM DO CANVAS APROVADO (`CriarCargo.dc.html`, 29/08) ───────────
  * Frame de 512px, pill dizendo a origem, stepper de 44px, "O que ela vê" com
- * a opção ativa destacada, "O que ela pode fazer" em DUAS COLUNAS e o botão
+ * a opção ativa destacada, "O que ela pode fazer" em DUAS COLUNAS (desde
+ * 24/09, a matriz B de `MatrizDoCargo`: uma linha por módulo) e o botão
  * nomeando o contexto ("Criar cargo no grau 3"). Três divergências
  * deliberadas, registradas:
  *
@@ -73,7 +74,7 @@ import { mensagemDoBanco } from '../../../lib/onboarding';
 import { PERMISSOES, VERBOS_DE_PARTIDA } from '../../../lib/permissoes';
 import type { Escopo, Permissao } from '../../../lib/permissoes';
 import { Dialog } from '../../gastos/components/Dialog';
-import { CampoDeEscopo, CampoDePermissoes, StepperDeGrau } from '../components/CamposDeCargo';
+import { MatrizDoCargo, StepperDeGrau } from '../components/CamposDeCargo';
 import type { CriacaoNaHierarquia, OrigemDoCargoNovo } from './autoridadeDeCriacao';
 import { menorGrauAoAlcance } from './GatilhoDeGrauNovo';
 
@@ -291,24 +292,19 @@ function FormularioDeCargoNovo({
         )}
       </div>
 
-      <CampoDeEscopo
+      {/* A matriz B (spec 2026-09-24-tela-de-cargo-folha §5.6): a MESMA do
+          editor. A 512px o contêiner é estreito, então as ações empilham
+          embaixo do "Ver" de cada módulo. */}
+      <MatrizDoCargo
         escopo={escopo}
         escoposPermitidos={escoposPermitidos}
-        aoEscolher={(valor) => {
+        aoEscolherEscopo={(valor) => {
           limparErro();
           setEscopo(valor);
         }}
-      />
-
-      {/* 🔴 A `className` mudou de sentido (matriz, Task 12): antes ela punha
-          os DOIS GRUPOS lado a lado (`grid grid-cols-1 gap-x-4 sm:grid-cols-2`);
-          agora ela é a largura mínima da TABELA dentro do `overflow-x-auto` —
-          mantê-la como grade criaria uma grade dentro de uma tabela. */}
-      <CampoDePermissoes
         permissoes={permissoes}
         permissoesPermitidas={permissoesPermitidas}
-        className="min-w-[min(520px,100%)]"
-        aoDefinir={(proximo) => {
+        aoDefinirPermissoes={(proximo) => {
           limparErro();
           setPermissoes(proximo);
         }}

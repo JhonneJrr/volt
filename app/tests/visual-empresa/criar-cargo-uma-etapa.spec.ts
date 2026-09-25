@@ -26,7 +26,7 @@
  * diante e NUNCA 1, 2 ou 3.
  */
 import { expect, test, type Page } from 'playwright/test';
-import { MODULOS } from '../../src/lib/permissoes';
+import { ACOES_SEM_VER, MODULOS } from '../../src/lib/permissoes';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
@@ -174,19 +174,21 @@ test('o dialogo abre com nome, grau, escopo e a matriz de permissoes por modulo'
   await expect(dialogo.getByLabel('Nome do cargo')).toBeVisible();
   await expect(dialogo.getByLabel('Grau', { exact: true })).toHaveValue('3');
 
-  // "O que ela vê" e "O que ela pode fazer", separados — a mesma régua que
-  // `hierarquia.spec.ts` cobra no painel de edição.
-  await expect(dialogo.getByRole('group', { name: /o que ela v/i })).toBeVisible();
-  await expect(dialogo.getByRole('group', { name: /o que ela pode fazer/i })).toBeVisible();
-  // Os DOZE módulos da matriz, nomeados um a um -- "Gestão e equipe" não
-  // existe mais, era um catch-all sem hierarquia.
+  // A matriz B (24/09): o escopo mora na linha de Lançamentos, e as ações de
+  // um módulo só nascem quando o "Ver" dele liga.
+  await expect(dialogo.getByRole('radiogroup', { name: 'O que ela vê' })).toBeVisible();
+  const matriz = dialogo.getByRole('group', { name: 'O que ela pode fazer' });
+  await expect(matriz).toBeVisible();
   for (const modulo of MODULOS) {
-    await expect(dialogo.getByRole('rowheader', { name: modulo.rotulo })).toBeVisible();
+    await expect(matriz.getByRole('group', { name: modulo.rotulo, exact: true })).toBeVisible();
   }
   await expect(dialogo.getByText('Gestão e equipe')).toHaveCount(0);
-  // Os vinte e sete verbos, nenhum a mais -- a soma de `ver`+`acoes` de todo
-  // `MODULOS` (11 módulos com `ver` + 16 ações, o módulo BASE sem "Ver").
-  await expect(dialogo.getByRole('checkbox')).toHaveCount(27);
+  // Cargo novo nasce com os verbos de partida (só Lançamentos): as caixas
+  // montadas são os "Ver" dos módulos + as ações de Lançamentos + a exceção
+  // `ACOES_SEM_VER`. Nenhum número solto: tudo derivado de `MODULOS`.
+  const comVer = MODULOS.filter((m) => m.ver !== null).length;
+  const acoesDaBase = MODULOS.filter((m) => m.ver === null).reduce((s, m) => s + m.acoes.length, 0);
+  await expect(matriz.getByRole('checkbox')).toHaveCount(comVer + acoesDaBase + ACOES_SEM_VER.length);
 
   // O botão NOMEIA o contexto — é o pedido do canvas (`:131`).
   await expect(dialogo.getByRole('button', { name: 'Criar cargo no grau 3' })).toBeVisible();
@@ -504,23 +506,12 @@ test('todo alvo do dialogo respeita o piso de 44px', async ({ page }) => {
       '[role="dialog"] button:not([aria-label="Fechar"])',
   );
   const total = await alvos.count();
-  // Âncora: 2 campos de texto (nome, grau) + 2 rótulos de campo ("Nome do
-  // cargo", "Grau") + 3 linhas de escopo + 27 linhas de verbo (a matriz da
-  // Task 12 continua um `<label>` por verbo -- só a hierarquia visual mudou)
-  // + 2 setas do stepper + "Criar cargo no grau 3" + "Cancelar" = 38.
-  // ⚠️ Esta contagem também é preço de verbo novo: a 0056 acrescentou
-  // `gerir_contratos` e ela subiu de 21 para 22; a 0059 acrescentou `faturar` e
-  // `creditar_fatura` e ela subiu de 22 para 24; a 0061 acrescentou
-  // `parametrizar_fiscal` e `gerir_clientes` e ela subiu de 24 para 26; a 0063
-  // acrescentou `atender_chamados` e `gerir_suporte` e ela subiu de 26 para 28;
-  // a 0066 (fase Contas) acrescentou `baixar_titulo` e `conciliar_banco` e ela
-  // subiu de 28 para 30; a fase Hierarquia (Task 1, 22/09) acrescentou os oito
-  // `ver_<modulo>` e ela subiu de 30 para 38 -- sempre junto com o
-  // `toHaveCount` do teste anterior. ⚠️ Este `.toBe()` guarda a contagem numa
-  // VARIÁVEL: nenhum `grep` de `toHaveCount` o encontra, e foi assim que ele
-  // quase ficou para trás (de novo na fase Suporte: o plano não o listou).
-  // Quem acrescentar o 28º verbo mexe nas DUAS linhas deste arquivo.
-  expect(total, 'o diálogo não desenhou os campos -- o teste perdeu o alvo').toBe(38);
+  // Âncora: o diálogo desenhou os campos. Desde a matriz B (24/09) as ações
+  // de um módulo só montam com o "Ver" ligado, então a contagem deixou de ser
+  // o preço de cada verbo novo. O piso: 2 campos de texto + 2 rótulos de campo
+  // + 3 linhas de escopo + 17 caixas (11 "Ver" + 5 de Lançamentos + a exceção
+  // de categorias) + 2 setas do stepper + "Criar" + "Cancelar" = 28.
+  expect(total, 'o diálogo não desenhou os campos -- o teste perdeu o alvo').toBeGreaterThanOrEqual(28);
   for (let i = 0; i < total; i += 1) {
     const alvo = alvos.nth(i);
     const nome =

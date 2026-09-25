@@ -861,14 +861,12 @@ for (const tema of ['claro', 'escuro'] as const) {
 
     const medidos: string[] = [];
 
-    // A legenda do fieldset -- NUNCA composta sobre `bg-surface-strong` antes
-    // desta tarefa (em `AbaCargos` ela sempre viveu dentro de um `GlassCard`).
     await medir(
       page,
       tema,
       medidos,
-      'legenda "O que ela vê" (text-muted uppercase sobre bg-surface-strong)',
-      'legend:has-text("O que ela vê")',
+      'rótulo "O que ela vê" (text-muted uppercase sobre a linha de Lançamentos)',
+      '[data-rotulo-escopo]',
     );
     // Uma linha de permissão MARCADA. O canvas do redesign tirou o fundo de
     // acento das linhas de permissão (só o escopo ATIVO fica destacado, para a
@@ -878,7 +876,7 @@ for (const tema of ['claro', 'escuro'] as const) {
       page,
       tema,
       medidos,
-      'permissão marcada "Lançar despesa e receita" (text-primary sobre bg-surface-strong)',
+      'permissão marcada "Lançar despesa e receita" (text-primary sobre a linha de Lançamentos (bg-surface))',
       'label:has-text("Lançar despesa e receita")',
     );
     // Uma linha de escopo NÃO marcada -- sem fundo próprio desde o redesign
@@ -888,7 +886,7 @@ for (const tema of ['claro', 'escuro'] as const) {
       page,
       tema,
       medidos,
-      'escopo não marcado "Vê os lançamentos de toda a empresa" (text-primary sobre bg-surface-strong)',
+      'escopo não marcado "Vê os lançamentos de toda a empresa" (text-primary sobre a linha de Lançamentos (bg-surface))',
       'label:has-text("Vê os lançamentos de toda a empresa")',
     );
 

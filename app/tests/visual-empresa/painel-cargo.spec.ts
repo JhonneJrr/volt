@@ -121,9 +121,9 @@ test('abrir a placa do cargo abre o painel do cargo certo', async ({ page }) => 
 test('a matriz de permissoes aparece -- EditorDeCargo inteiro, nao uma casca vazia', async ({ page }) => {
   await comoDono(page);
   const painel = await abrirPainelDoCargo(page, 'Gerente');
-  // Os três radios de escopo (fieldset "O que ela vê") e pelo menos um
-  // checkbox de permissão (fieldset "O que ela pode fazer") -- prova de que
-  // o componente de 351 linhas está inteiro aqui, não recortado.
+  // Os três radios de escopo (dentro da linha de Lançamentos, grupo "O que
+  // ela vê") e pelo menos um checkbox de permissão (matriz "O que ela pode
+  // fazer") -- prova de que o editor está inteiro aqui, não recortado.
   await expect(painel.getByRole('radio', { name: 'Vê os lançamentos de toda a empresa' })).toBeVisible();
   await expect(painel.getByRole('radio', { name: 'Vê só os lançamentos do setor dela', exact: true })).toBeChecked();
   await expect(painel.getByRole('checkbox', { name: 'Lançar despesa e receita' })).toBeChecked();

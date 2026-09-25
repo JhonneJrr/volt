@@ -6,7 +6,7 @@ import { mensagemDoBanco } from '../../../lib/onboarding';
 import { PERMISSOES } from '../../../lib/permissoes';
 import type { Escopo, Permissao } from '../../../lib/permissoes';
 import type { Cargo, EntradaDeCargo } from '../../../lib/services/hierarquia';
-import { CampoDeEscopo, CampoDePermissoes, StepperDeGrau } from './CamposDeCargo';
+import { MatrizDoCargo, StepperDeGrau } from './CamposDeCargo';
 
 export interface EditorDeCargoProps {
   /** O cargo sendo editado. Trocar de cargo troca a `key` no chamador — este
@@ -98,6 +98,11 @@ export interface EditorDeCargoProps {
  * classe nem `aria-label` mudou — porque a `desabilitado` deles é o mirror das
  * policies de outorga (0045/0047), e duas cópias de uma regra dessas divergem
  * em silêncio.
+ *
+ * ── A MATRIZ B (24/09, spec 2026-09-24-tela-de-cargo-folha) ────────────────
+ * As peças 3 e 4 viraram UMA: `MatrizDoCargo`, uma linha por módulo, com o
+ * escopo dentro da linha de Lançamentos. Nome e grau ficam lado a lado quando
+ * o contêiner tem largura (a folha de 1120px) e empilham quando não tem.
  */
 export function EditorDeCargo({
   cargo,
@@ -177,54 +182,52 @@ export function EditorDeCargo({
   const hasMudanca = nomeMudou || escopoMudou || permissoesMudaram || nivelMudou;
 
   return (
-    <div className="flex flex-col gap-[18px]">
-      {/* 1. Nome — largura inteira. */}
-      <Input
-        id={idNome}
-        label="Nome do cargo"
-        value={nome}
-        onChange={(e) => {
-          limparFeedback();
-          setNome(e.target.value);
-        }}
-      />
-
-      {/* 2. Grau — na mesma grade, stepper de 44px. */}
-      <div>
-        <div className="mb-1.5 flex flex-wrap items-baseline gap-2">
-          <label htmlFor={idNivel} className="text-sm font-medium text-text-secondary">
-            Grau
-          </label>
-          <span className="text-[11px] text-text-muted">1 é o mais forte</span>
-        </div>
-        <StepperDeGrau
-          id={idNivel}
-          nivel={nivel}
-          min={nivelMinimo}
-          aoMudar={ajustarNivel}
-          ladoDireito={
-            <p className="min-w-[10rem] flex-1 text-[11px] leading-relaxed text-text-muted">
-              Este cargo só mexe em quem tem grau maior que {nivel}.
-            </p>
-          }
+    <div className="@container flex flex-col gap-[18px]">
+      <div className="grid grid-cols-1 gap-[18px] @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-end">
+        {/* 1. Nome — largura inteira. */}
+        <Input
+          id={idNome}
+          label="Nome do cargo"
+          value={nome}
+          onChange={(e) => {
+            limparFeedback();
+            setNome(e.target.value);
+          }}
         />
+
+        {/* 2. Grau — na mesma grade, stepper de 44px. */}
+        <div>
+          <div className="mb-1.5 flex flex-wrap items-baseline gap-2">
+            <label htmlFor={idNivel} className="text-sm font-medium text-text-secondary">
+              Grau
+            </label>
+            <span className="text-[11px] text-text-muted">1 é o mais forte</span>
+          </div>
+          <StepperDeGrau
+            id={idNivel}
+            nivel={nivel}
+            min={nivelMinimo}
+            aoMudar={ajustarNivel}
+            ladoDireito={
+              <p className="min-w-[10rem] flex-1 text-[11px] leading-relaxed text-text-muted">
+                Este cargo só mexe em quem tem grau maior que {nivel}.
+              </p>
+            }
+          />
+        </div>
       </div>
 
-      {/* 3. O que ela vê. */}
-      <CampoDeEscopo
+      {/* 3. O que ela vê e o que ela pode fazer — a matriz B. */}
+      <MatrizDoCargo
         escopo={escopo}
         escoposPermitidos={escoposPermitidos}
-        aoEscolher={(valor) => {
+        aoEscolherEscopo={(valor) => {
           limparFeedback();
           setEscopo(valor);
         }}
-      />
-
-      {/* 4. O que ela pode fazer — matriz por módulo. */}
-      <CampoDePermissoes
         permissoes={permissoes}
         permissoesPermitidas={permissoesPermitidas}
-        aoDefinir={definirPermissoes}
+        aoDefinirPermissoes={definirPermissoes}
       />
 
       {/* 5. O rodapé FIXO. `sticky bottom-0` dentro do painel (que é o
