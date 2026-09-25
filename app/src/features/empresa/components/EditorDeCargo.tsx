@@ -141,6 +141,12 @@ export function EditorDeCargo({
   // reintroduz só a confirmação para quem usa AT, sem caixa visível
   // nenhuma (`sr-only`), sem repetir o texto para quem enxerga.
   const [anuncioSucesso, setAnuncioSucesso] = useState(false);
+  // Achado A2 da onda final: o aviso da cópia ("… copiadas — ainda não
+  // gravadas.") sobrevivia a um "Salvar alterações" bem-sucedido, porque este
+  // componente não remonta (`key={cargo.id}` no chamador não muda ao salvar).
+  // Este contador sobe a cada salvamento OK e desce como prop para a matriz,
+  // que só mostra o aviso se a geração atual for a mesma em que ele nasceu.
+  const [geracaoSalva, setGeracaoSalva] = useState(0);
 
   function limparFeedback() {
     if (erro) setErro(null);
@@ -167,6 +173,7 @@ export function EditorDeCargo({
     try {
       await aoSalvar({ nome, escopo, nivel, permissoes: PERMISSOES.filter((p) => permissoes.has(p)) });
       setAnuncioSucesso(true);
+      setGeracaoSalva((g) => g + 1);
     } catch (e) {
       setErro(mensagemDoBanco(e));
     }
@@ -237,6 +244,7 @@ export function EditorDeCargo({
         permissoesPermitidas={permissoesPermitidas}
         aoDefinirPermissoes={definirPermissoes}
         cargosParaCopiar={cargosParaCopiar.filter((c) => c.id !== cargo.id)}
+        geracaoSalva={geracaoSalva}
       />
 
       {/* 5. O rodapé FIXO. `sticky bottom-0` dentro do painel (que é o

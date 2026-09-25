@@ -67,11 +67,18 @@ async function abrirCargo(page: Page, nome: string): Promise<Locator> {
 test('copiar traz escopo e permissões da origem para a tela, sem salvar e sem mexer em nome e grau', async ({ page }) => {
   await prepararRede(page, 'dono');
   let escreveu = false;
+  let leituras = 0;
   await page.route('**/rest/v1/cargos*', (rota: Route) => {
     if (rota.request().method() !== 'GET') escreveu = true;
+    else leituras += 1;
     return rota.fallback();
   });
   const painel = await abrirCargo(page, 'Faturista');
+
+  // B2 -- marca um "Ver" que a ORIGEM (Diretora) não tem, para provar que
+  // copiar SUBSTITUI e não SOMA.
+  await painel.getByText('Ver orçamento', { exact: true }).click();
+  await expect(painel.getByRole('checkbox', { name: 'Ver orçamento' }), 'marcado antes de copiar').toBeChecked();
 
   await painel.getByRole('button', { name: 'Copiar permissões de outro cargo' }).click();
   const lista = painel.getByRole('list', { name: 'Cargos para copiar' });
@@ -84,11 +91,54 @@ test('copiar traz escopo e permissões da origem para a tela, sem salvar e sem m
   await expect(painel.getByRole('checkbox', { name: 'Ver faturas' })).toBeChecked();
   await expect(painel.getByRole('checkbox', { name: 'Emitir faturas' })).toBeChecked();
   await expect(painel.getByRole('radio', { name: 'Vê os lançamentos de toda a empresa' })).toBeChecked();
+  await expect(
+    painel.getByRole('checkbox', { name: 'Ver orçamento' }),
+    'B2 -- copiar SUBSTITUI: o Ver que a origem não tinha some',
+  ).not.toBeChecked();
   await expect(painel.getByRole('textbox', { name: 'Nome do cargo' })).toHaveValue('Faturista');
   await expect(painel.getByRole('spinbutton', { name: 'Grau' })).toHaveValue('3');
-  await expect(painel.locator('[data-aviso-da-copia]')).toContainText('Permissões de "Diretora" copiadas');
+  await expect(painel.locator('[data-aviso-da-copia]')).toContainText('Permissões de "Diretora" copiadas — ainda não gravadas.');
   await expect(lista).toHaveCount(0);
+  // B3 -- ancora positiva: o interceptador contou GET de verdade antes de
+  // afirmar que nenhuma ESCRITA aconteceu.
+  expect(leituras, 'ancora positiva: o interceptador viu ao menos um GET de cargos').toBeGreaterThanOrEqual(1);
   expect(escreveu, 'copiar não pode gravar nada').toBe(false);
+});
+
+test('A2 -- o aviso da cópia some quando o Salvar dá certo (não sobra "ainda não gravadas")', async ({ page }) => {
+  await prepararRede(page, 'dono');
+  const painel = await abrirCargo(page, 'Faturista');
+  let corpo: Record<string, unknown> | null = null;
+  await page.route('**/rest/v1/cargos*', async (rota: Route) => {
+    if (rota.request().method() !== 'PATCH') return rota.fallback();
+    corpo = rota.request().postDataJSON();
+    await rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...FATURISTA, escopo: DIRETORA.escopo, permissoes: DIRETORA.permissoes }),
+    });
+  });
+
+  await painel.getByRole('button', { name: 'Copiar permissões de outro cargo' }).click();
+  await painel.getByRole('list', { name: 'Cargos para copiar' }).getByRole('button', { name: /^Diretora/ }).click();
+  await expect(painel.locator('[data-aviso-da-copia]'), 'ancora positiva: aviso visivel antes de salvar').toContainText(
+    'ainda não gravadas',
+  );
+  await painel.getByRole('button', { name: 'Salvar alterações' }).click();
+  await expect.poll(() => corpo).not.toBeNull();
+  await expect(painel.locator('[data-aviso-da-copia]')).toHaveText('');
+});
+
+test('A2 -- copiar e marcar outra caixa qualquer limpa o aviso', async ({ page }) => {
+  await prepararRede(page, 'dono');
+  const painel = await abrirCargo(page, 'Faturista');
+  await painel.getByRole('button', { name: 'Copiar permissões de outro cargo' }).click();
+  await painel.getByRole('list', { name: 'Cargos para copiar' }).getByRole('button', { name: /^Diretora/ }).click();
+  await expect(painel.locator('[data-aviso-da-copia]'), 'ancora positiva: aviso visivel apos copiar').toContainText(
+    'ainda não gravadas',
+  );
+  await painel.getByText('Anexar nota fiscal', { exact: true }).click();
+  await expect(painel.locator('[data-aviso-da-copia]')).toHaveText('');
 });
 
 test('salvar depois de copiar grava o que foi copiado', async ({ page }) => {
@@ -171,6 +221,38 @@ test('Esc com a lista aberta fecha SÓ a lista -- na folha e no diálogo Criar c
   await expect(dialogo.getByRole('list', { name: 'Cargos para copiar' })).toHaveCount(0);
   await expect(dialogo, 'o Esc da lista fechou o diálogo de criação').toBeVisible();
   await expect(dialogo.getByLabel('Nome do cargo')).toHaveValue('Analista');
+});
+
+test('A3 -- Esc sem foco no botao (Safari/Firefox macOS) fecha SÓ a lista, na folha', async ({ page }) => {
+  await prepararRede(page, 'dono');
+  const painel = await abrirCargo(page, 'Faturista');
+  const alternador = painel.getByRole('button', { name: 'Copiar permissões de outro cargo' });
+  await alternador.click();
+  const lista = painel.getByRole('list', { name: 'Cargos para copiar' });
+  await expect(lista).toBeVisible();
+  // Simula o clique de mouse no macOS Safari/Firefox: nada fica focado.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Escape');
+  await expect(lista).toHaveCount(0);
+  await expect(painel, 'ancora positiva: a folha continua aberta').toBeVisible();
+});
+
+test('A3 -- Esc sem foco no botao (Safari/Firefox macOS) fecha SÓ a lista, no diálogo Criar cargo', async ({ page }) => {
+  await prepararRede(page, 'dono');
+  await abrirGrade(page);
+  await page.getByRole('button', { name: 'Cargo novo neste grau, Grau 3' }).click();
+  const dialogo = page.getByRole('dialog', { name: 'Criar cargo' });
+  await dialogo.getByLabel('Nome do cargo').fill('Analista');
+  await dialogo.getByRole('button', { name: 'Copiar permissões de outro cargo' }).click();
+  const lista = dialogo.getByRole('list', { name: 'Cargos para copiar' });
+  await expect(lista).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Escape');
+  await expect(lista).toHaveCount(0);
+  await expect(dialogo, 'ancora positiva: o diálogo de criação continua aberto').toBeVisible();
+  await expect(dialogo.getByLabel('Nome do cargo'), 'ancora positiva: o nome digitado sobreviveu').toHaveValue(
+    'Analista',
+  );
 });
 
 test('delegado: a lista só traz cargos que ele enxerga -- nunca um maior que o dele', async ({ page }) => {

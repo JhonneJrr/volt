@@ -13,7 +13,7 @@
  * não é desenhado: oferecer o que não serve é o mesmo defeito de oferecer o
  * que o servidor recusa.
  */
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Copy } from 'lucide-react';
 import { cn } from '../../../components/ui';
 import type { Cargo } from '../../../lib/services/hierarquia';
@@ -29,23 +29,36 @@ export function CopiarPermissoes({
   const [aberta, setAberta] = useState(false);
   const idLista = useId();
   const botaoRef = useRef<HTMLButtonElement>(null);
-  if (cargos.length === 0) return null;
 
   /**
    * `Esc` com a lista aberta fecha SÓ a lista (achado 1.1 da auditoria externa
-   * de 24/09). `Dialog.tsx` e `PainelHierarquia.tsx` ouvem o `keydown` no
-   * `document`; o `stopPropagation` do React (17+) para o evento nativo antes
-   * de ele chegar lá — sem isto, o `Esc` fecharia o diálogo "Criar cargo" (ou
-   * a folha) inteiro, com o que já foi digitado. Mora nos BOTÕES (o de abrir e
-   * os da lista), que são os elementos focáveis — não num contêiner estático.
+   * de 24/09; achado A3 da onda final). `Dialog.tsx` e `PainelHierarquia.tsx`
+   * ouvem o `keydown` no `document`. A versão anterior confiava no
+   * `stopPropagation` do `onKeyDown` dos BOTÕES — mas no macOS, Safari e
+   * Firefox não dão foco a um `<button>` no clique do mouse: quem abre a
+   * lista com o mouse e aperta `Esc` manda a tecla ao `body`, que nunca passa
+   * pelo `onKeyDown` de botão nenhum, e o `Esc` chegava direto ao `document` e
+   * fechava o diálogo/folha inteiro com o que já foi digitado.
+   *
+   * Por isso o listener mora no `document`, em CAPTURA (`{ capture: true }`):
+   * ele intercepta o evento antes que `Dialog.tsx`/`PainelHierarquia.tsx` o
+   * vejam, independente de onde estava o foco. Registrado só enquanto
+   * `aberta`, removido ao fechar/desmontar.
    */
-  function fecharComEsc(evento: KeyboardEvent<HTMLButtonElement>) {
-    if (evento.key !== 'Escape' || !aberta) return;
-    evento.preventDefault();
-    evento.stopPropagation();
-    setAberta(false);
-    botaoRef.current?.focus();
-  }
+  useEffect(() => {
+    if (!aberta) return;
+    function aoTeclar(evento: KeyboardEvent) {
+      if (evento.key !== 'Escape') return;
+      evento.preventDefault();
+      evento.stopPropagation();
+      setAberta(false);
+      botaoRef.current?.focus();
+    }
+    document.addEventListener('keydown', aoTeclar, { capture: true });
+    return () => document.removeEventListener('keydown', aoTeclar, { capture: true });
+  }, [aberta]);
+
+  if (cargos.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-1 @3xl:basis-full">
@@ -54,8 +67,10 @@ export function CopiarPermissoes({
         type="button"
         aria-expanded={aberta}
         aria-controls={aberta ? idLista : undefined}
-        onClick={() => setAberta((a) => !a)}
-        onKeyDown={fecharComEsc}
+        onClick={() => {
+          setAberta((a) => !a);
+          botaoRef.current?.focus();
+        }}
         className={cn(
           'inline-flex min-h-11 items-center gap-1.5 self-start rounded-pill px-3 text-[12.5px] font-semibold text-accent-strong',
           'transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',
@@ -80,7 +95,6 @@ export function CopiarPermissoes({
                   setAberta(false);
                   botaoRef.current?.focus();
                 }}
-                onKeyDown={fecharComEsc}
                 className={cn(
                   'flex min-h-11 w-full flex-col items-start gap-0.5 rounded-[10px] px-3 py-2 text-left',
                   'transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover',

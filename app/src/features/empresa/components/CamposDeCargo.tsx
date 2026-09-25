@@ -497,6 +497,16 @@ export interface MatrizDoCargoProps {
    *  LEITURA de quem olha (`cargosVisiveis`), sem o próprio cargo. Vazia ou
    *  ausente, o botão não aparece. */
   cargosParaCopiar?: readonly Cargo[];
+  /**
+   * Achado A2 da onda final: um contador de salvamentos bem-sucedidos, que
+   * sobe a cada "Salvar alterações" OK. O aviso da cópia guarda a geração em
+   * que nasceu e só se mostra enquanto ela for a atual — sem isso, o aviso
+   * "… ainda não gravadas." sobrevive ao salvamento, porque `EditorDeCargo`
+   * não remonta ao salvar (`key={cargo.id}` não muda). `DialogoCriarCargo`
+   * fecha ao criar, então nunca precisa mudar este valor — o default `0`
+   * cobre esse caso sozinho.
+   */
+  geracaoSalva?: number;
 }
 
 /**
@@ -527,10 +537,15 @@ export function MatrizDoCargo({
   permissoesPermitidas,
   aoDefinirPermissoes,
   cargosParaCopiar = [],
+  geracaoSalva = 0,
 }: MatrizDoCargoProps) {
   const idGrupo = useId();
   const [moduloEsvaziado, setModuloEsvaziado] = useState<ModuloId | null>(null);
-  const [avisoDaCopia, setAvisoDaCopia] = useState('');
+  // O aviso guarda o TEXTO e a GERAÇÃO em que nasceu; o render decide se ele
+  // aparece comparando com `geracaoSalva` -- nenhum `useEffect` de reset.
+  const [avisoDaCopia, setAvisoDaCopia] = useState<{ texto: string; geracao: number } | null>(null);
+  const textoDoAvisoDaCopia =
+    avisoDaCopia !== null && avisoDaCopia.geracao === geracaoSalva ? avisoDaCopia.texto : '';
 
   function copiar(origem: Cargo) {
     const r = copiarPermissoesDe(
@@ -541,7 +556,7 @@ export function MatrizDoCargo({
     setModuloEsvaziado(null);
     aoEscolherEscopo(r.escopo);
     aoDefinirPermissoes(r.permissoes);
-    const partes = [`Permissões de "${origem.nome}" copiadas. Salve para aplicar.`];
+    const partes = [`Permissões de "${origem.nome}" copiadas — ainda não gravadas.`];
     if (r.deFora.length > 0) {
       const quantos = r.deFora.length === 1 ? '1 item' : `${r.deFora.length} itens`;
       partes.push(
@@ -551,11 +566,11 @@ export function MatrizDoCargo({
     if (r.escopoMantido) {
       partes.push(`O escopo "${ROTULO_ESCOPO[origem.escopo]}" está fora do seu alcance; o atual foi mantido.`);
     }
-    setAvisoDaCopia(partes.join(' '));
+    setAvisoDaCopia({ texto: partes.join(' '), geracao: geracaoSalva });
   }
 
   function alternarVer(modulo: ModuloComVer, marcado: boolean) {
-    setAvisoDaCopia('');
+    setAvisoDaCopia(null);
     if (marcado) {
       const proximo = new Set(permissoes);
       proximo.add(modulo.ver);
@@ -569,7 +584,7 @@ export function MatrizDoCargo({
   }
 
   function alternarAcao(valor: Permissao, marcado: boolean) {
-    setAvisoDaCopia('');
+    setAvisoDaCopia(null);
     const proximo = new Set(permissoes);
     if (marcado) proximo.add(valor);
     else proximo.delete(valor);
@@ -580,7 +595,7 @@ export function MatrizDoCargo({
   const caixa = estadoDaCaixaMae(permissoes, permissoesPermitidas);
 
   function alternarTodos() {
-    setAvisoDaCopia('');
+    setAvisoDaCopia(null);
     setModuloEsvaziado(null);
     aoDefinirPermissoes(
       caixa.estado === 'todos'
@@ -612,7 +627,7 @@ export function MatrizDoCargo({
         {/* SEMPRE montado — um `role="status"` que nasce junto com o texto
             nem sempre é anunciado. Vazio, não ocupa altura. */}
         <p role="status" data-aviso-da-copia className="basis-full px-3 text-[12px] leading-snug text-text-secondary">
-          {avisoDaCopia}
+          {textoDoAvisoDaCopia}
         </p>
       </div>
 
@@ -630,7 +645,7 @@ export function MatrizDoCargo({
                 escopo={escopo}
                 escoposPermitidos={escoposPermitidos}
                 aoEscolherEscopo={(valor) => {
-                  setAvisoDaCopia('');
+                  setAvisoDaCopia(null);
                   aoEscolherEscopo(valor);
                 }}
                 permissoes={permissoes}
