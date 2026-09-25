@@ -139,15 +139,24 @@ test('a copia nunca devolve verbo fora do alcance -- nem para fechar coerencia',
  * A matemática que torna a regra acima segura em produção (spec §6.2): a
  * interseção de dois conjuntos COERENTES é coerente. Este teste NÃO é o
  * sensor (passaria também com `fecharCoerencia` chamado depois) -- ele
- * documenta a garantia, par a par, sobre todo `MODULOS`.
+ * documenta a garantia, ação por ação, contra origens que CORTAM de verdade.
+ *
+ * B4 (onda final): a versão anterior fazia `origem = cheio(a) ∪ cheio(b)` e
+ * `alcance = ['lancar', ...cheio(b)]` -- o laço em `a` não mudava o
+ * resultado de forma que o teste exercitasse. Agora o alcance é o fecho de
+ * UMA ação só (`fecharCoerencia([acaoDoAlcance])`), e a origem soma esse
+ * MESMO fecho com o de uma SEGUNDA ação (`acaoDaOrigem`) -- sempre que as
+ * duas ações diferem, a origem carrega verbos que o alcance não cobre, e a
+ * interseção corta de verdade (a origem nunca é ⊆ do alcance por acidente).
  */
-test('a interseção de dois cargos coerentes é coerente -- todo par de módulos', () => {
-  const cheio = (m: (typeof MODULOS)[number]) => [...fecharCoerencia([...(m.ver ? [m.ver] : []), ...m.acoes])];
-  for (const a of MODULOS) {
-    for (const b of MODULOS) {
-      const alcance: Permissao[] = ['lancar', ...cheio(b)];
+test('a interseção de dois cargos coerentes é coerente -- toda ação, contra uma origem que corta de verdade', () => {
+  const todasAsAcoes = MODULOS.flatMap((m) => [...(m.ver ? [m.ver] : []), ...m.acoes]);
+  for (const acaoDoAlcance of todasAsAcoes) {
+    const alcance = [...fecharCoerencia([acaoDoAlcance])];
+    for (const acaoDaOrigem of todasAsAcoes) {
+      const origem = [...fecharCoerencia([acaoDaOrigem, acaoDoAlcance])];
       const r = copiarPermissoesDe(
-        { escopo: 'proprios', permissoes: [...cheio(a), ...cheio(b)] },
+        { escopo: 'proprios', permissoes: origem },
         { permissoes: alcance, escopos: null },
         'proprios',
       );
