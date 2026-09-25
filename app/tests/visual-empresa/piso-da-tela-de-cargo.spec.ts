@@ -52,7 +52,16 @@ test('na folha, com a lista de cópia aberta e todos os módulos ligados, todo a
   await folha.getByRole('button', { name: 'Copiar permissões de outro cargo' }).click();
   await expect(folha.getByRole('list', { name: 'Cargos para copiar' })).toBeVisible();
 
-  const alvos = (await medirAlvosTocaveis(page, '[role="dialog"][aria-modal="true"]')).filter((a) => a.temCaixa);
+  // B1 (onda final): `.filter((a) => a.temCaixa)` sozinho jogava fora
+  // exatamente o que `medirAlvosTocaveis` (regra 4 de `helpers/piso.ts`)
+  // devolve para pegar um controle colapsado -- afirma vazio ANTES de medir,
+  // como `primeira-pessoa.spec.ts:71-77`.
+  const todosOsAlvos = await medirAlvosTocaveis(page, '[role="dialog"][aria-modal="true"]');
+  expect(
+    todosOsAlvos.filter((a) => !a.temCaixa).map((a) => `${a.tag} "${a.nome}"`),
+    'alvo no DOM sem caixa tocável',
+  ).toEqual([]);
+  const alvos = todosOsAlvos.filter((a) => a.temCaixa);
   expect(alvos.length, 'nenhum alvo medido').toBeGreaterThan(20);
   for (const a of alvos) {
     expect(a.alturaTocavel, `"${a.nome}": altura`).toBeGreaterThanOrEqual(44);
