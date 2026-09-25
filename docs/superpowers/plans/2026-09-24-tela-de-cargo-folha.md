@@ -2181,6 +2181,10 @@ test('caixa-mãe: parcial, todos e nenhum -- liga só o "Ver", nunca ação nem 
   await expect(mae).not.toBeChecked();
   await expect(painel.getByRole('checkbox', { name: 'Ver faturas' })).not.toBeChecked();
   await expect(painel.getByRole('checkbox', { name: 'Emitir faturas' })).toHaveCount(0);
+  // Sumir da tela não prova que foi DESMARCADA (achado I-1 da revisão da
+  // Task 4): religar o "Ver" e conferir que a ação volta desmarcada.
+  await alternar(painel, 'Ver faturas');
+  await expect(painel.getByRole('checkbox', { name: 'Emitir faturas' })).not.toBeChecked();
 });
 
 test('delegado: a caixa-mãe só liga o que ele alcança, e "todos" é relativo ao alcance', async ({ page }) => {
