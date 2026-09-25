@@ -266,6 +266,13 @@ test('anexar_nota diz, na propria tela, que ainda nao impede nada (seção 5 do 
 });
 
 test('nao estoura a largura em 1024px e todo alvo tem 44px de dedo', async ({ page }) => {
+  // A4 (onda final): sem isto, o cargo abre na FOLHA (translateY de 400ms) e a
+  // medição corre logo depois do `toBeVisible()` do campo "Nome do cargo" --
+  // que fica satisfeito NO MEIO da subida, não só no fim. `44 - 2⁻¹⁴` é o ULP
+  // de float32 de um retângulo transformado em voo: com movimento reduzido a
+  // folha nasce direto na posição final (`PainelHierarquia.tsx`,
+  // `motion-reduce:transition-none`), sem essa janela.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 1024, height: 800 });
   // ⚠️ Este é o ÚNICO teste do arquivo que NÃO roda sobre as abas — de
   // propósito. O piso de 44px tem de proteger a superfície que as pessoas de
