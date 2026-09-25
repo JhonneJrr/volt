@@ -25,7 +25,7 @@ export function FaixaDeResumo({ escopo, permissoes }: { escopo: Escopo; permisso
     <section
       aria-labelledby={idRotulo}
       data-resumo-do-cargo
-      className="flex gap-3 rounded-[12px] border border-l-4 border-border-glass border-l-accent bg-surface px-4 py-3"
+      className="flex gap-3 rounded-[12px] border border-border-glass bg-surface px-4 py-3"
     >
       <span
         aria-hidden
