@@ -57,6 +57,7 @@ import type { Cargo, EntradaDeCargo } from '../../../lib/services/hierarquia';
 import type { VinculoDoMembro } from '../../../lib/services/espacos';
 import type { UUID } from '../../../types';
 import { EditorDeCargo } from '../components/EditorDeCargo';
+import { FaixaDeResumo } from '../components/FaixaDeResumo';
 import { EstadoCarregando, EstadoErro } from '../components/EstadosDaTela';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 
@@ -304,6 +305,8 @@ function textoDeQuemUsa(afetados: number, nomes: string[]): string {
 function DetalheCargoSomenteLeitura({ cargo }: { cargo: Cargo }) {
   return (
     <div className="flex flex-col gap-4">
+      <FaixaDeResumo escopo={cargo.escopo} permissoes={cargo.permissoes} />
+
       <div>
         <p className="mb-1 text-xs font-semibold tracking-wide text-text-muted uppercase">Grau</p>
         <p className="text-sm text-text-secondary">{cargo.nivel}</p>

@@ -29,7 +29,7 @@
  * uma vez, e `podeCriarCargoNoGrau` vive em `autoridadeDeCriacao.ts`. Nenhum
  * predicado de segurança é recopiado aqui dentro.
  */
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Check, Minus, Plus } from 'lucide-react';
 import { cn } from '../../../components/ui';
@@ -39,10 +39,14 @@ import {
   MODULOS,
   ROTULO_ESCOPO,
   ROTULO_PERMISSAO,
+  desligarTodosOsVer,
   desmarcarModulo,
+  estadoDaCaixaMae,
   fecharCoerencia,
+  ligarTodosOsVer,
 } from '../../../lib/permissoes';
 import type { Escopo, Modulo, ModuloComVer, ModuloId, Permissao } from '../../../lib/permissoes';
+import { FaixaDeResumo } from './FaixaDeResumo';
 
 /**
  * Divergência 4 do plano (brief da Task 7, seção 5): `anexar_nota` é o único
@@ -432,6 +436,50 @@ function LinhaDoModulo({
   );
 }
 
+/**
+ * A caixa-mãe "Ver todos os módulos" (proposta B; spec folha §5.3). Três
+ * estados, com o terceiro (parcial) na propriedade NATIVA `indeterminate` do
+ * checkbox — o leitor de tela anuncia "misto" sem `aria-checked` escrito à mão
+ * (diretriz da NN/g para caixa pai/filho).
+ */
+function CaixaMae({
+  estado,
+  desabilitado,
+  aoAlternar,
+}: {
+  estado: 'nenhum' | 'parcial' | 'todos';
+  desabilitado: boolean;
+  aoAlternar: () => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = estado === 'parcial';
+  }, [estado]);
+  return (
+    <label className={cn(CLASSE_LINHA, 'hover:bg-surface-hover', desabilitado && 'opacity-50', 'text-text-primary')}>
+      <input
+        ref={ref}
+        type="checkbox"
+        checked={estado === 'todos'}
+        disabled={desabilitado}
+        onChange={aoAlternar}
+        className="sr-only"
+      />
+      <span
+        aria-hidden
+        className={cn(
+          'grid size-[18px] shrink-0 place-items-center rounded-[5px]',
+          estado === 'nenhum' ? 'border-[1.5px] border-border-glass-strong bg-surface' : 'bg-accent text-white',
+        )}
+      >
+        {estado === 'todos' && <Check size={11} strokeWidth={2.4} />}
+        {estado === 'parcial' && <Minus size={11} strokeWidth={2.4} />}
+      </span>
+      <span className="text-[13px] font-semibold">Ver todos os módulos</span>
+    </label>
+  );
+}
+
 export interface MatrizDoCargoProps {
   escopo: Escopo;
   /** `null` = dono, sem restrição. Mirror da 0047 (`escoposAoAlcance`). */
@@ -495,8 +543,38 @@ export function MatrizDoCargo({
     aoDefinirPermissoes(fecharCoerencia(proximo));
   }
 
+  const caixa = estadoDaCaixaMae(permissoes, permissoesPermitidas);
+
+  function alternarTodos() {
+    setModuloEsvaziado(null);
+    aoDefinirPermissoes(
+      caixa.estado === 'todos'
+        ? desligarTodosOsVer(permissoes, permissoesPermitidas)
+        : ligarTodosOsVer(permissoes, permissoesPermitidas),
+    );
+  }
+
   return (
     <div data-matriz-do-cargo className="@container flex flex-col gap-3">
+      <FaixaDeResumo escopo={escopo} permissoes={permissoes} />
+
+      {/* A barra de massa (proposta B): FORA do grupo "O que ela pode fazer" —
+          ela não é um verbo, e as contagens de caixas da matriz não a veem. */}
+      <div
+        data-barra-de-massa
+        className="flex flex-col gap-1 rounded-[12px] border border-border-glass bg-surface-sunken px-2 py-1 @3xl:flex-row @3xl:flex-wrap @3xl:items-center @3xl:justify-between"
+      >
+        <div className="flex flex-wrap items-center gap-x-2">
+          <CaixaMae estado={caixa.estado} desabilitado={caixa.total === 0} aoAlternar={alternarTodos} />
+          <span data-contador-da-caixa-mae className="text-[12px] text-text-secondary">
+            {caixa.ligados} de {caixa.total} {permissoesPermitidas === null ? 'ligados' : 'ao seu alcance'}
+          </span>
+        </div>
+        <p className="px-3 pb-1 text-[11px] leading-snug text-text-secondary @3xl:pb-0">
+          Fiscal, Consultor e Equipe se marcam um a um: neles, ver já é agir.
+        </p>
+      </div>
+
       <div role="group" aria-labelledby={idGrupo} className="flex flex-col gap-1.5">
         <span id={idGrupo} className={cn('mb-0.5', CLASSE_EYEBROW)}>
           O que ela pode fazer

@@ -318,8 +318,11 @@ test('um gerente delegado abre o PROPRIO cargo e ve so leitura -- sem Salvar, Du
   await expect(painel.getByRole('button', { name: 'Duplicar' })).toHaveCount(0);
   await expect(painel.getByRole('button', { name: 'Apagar cargo' })).toHaveCount(0);
   // A leitura ainda mostra o que o cargo PODE -- só não deixa mexer.
-  await expect(painel.getByText('Vê só os lançamentos do setor dela')).toBeVisible();
-  await expect(painel.getByText('Criar e apagar cargos abaixo do dela')).toBeVisible();
+  // `exact: true` porque a Task 5 pôs `FaixaDeResumo` no topo desta mesma
+  // tela, e a frase dela repete estas duas expressões dentro de uma sentença
+  // maior -- sem `exact`, `getByText` bate nos DOIS lugares (strict mode).
+  await expect(painel.getByText('Vê só os lançamentos do setor dela', { exact: true })).toBeVisible();
+  await expect(painel.getByText('Criar e apagar cargos abaixo do dela', { exact: true })).toBeVisible();
 });
 
 /** Contraste com o teste acima: o MESMO delegado edita um cargo ABAIXO do
