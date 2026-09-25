@@ -165,8 +165,11 @@ não tem caixa "Ver" desabilitada (`CamposDeCargo.tsx:306-310`).
 
 ### 5.2 O resumo do cargo (o bloco da proposta A)
 
-Faixa com borda de acento à esquerda, rótulo **"Resumo do cargo"** e a **frase
-viva**, reescrita a cada clique:
+Bloco com o ícone num quadrado de acento, rótulo **"Resumo do cargo"** e a
+**frase viva**, reescrita a cada clique. (A borda grossa de acento à esquerda,
+que a proposta A tinha, SAIU na execução: o hook do `impeccable` a acusou como
+"o sinal mais reconhecível de interface gerada por IA", e o dono pediu o
+conteúdo do resumo, não a faixa.)
 
 > *"Este cargo vê Lançamentos, Contas, Contratos e Faturamento. Pode dar baixa
 > em título a pagar ou a receber e emitir faturas. Vê só os lançamentos do
