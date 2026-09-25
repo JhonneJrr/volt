@@ -11,8 +11,9 @@ Execucao por `superpowers:subagent-driven-development`, NESTE worktree
 
 **Onde parou (sessao interrompida para reiniciar o PC):**
 - Tarefas 1-5 FECHADAS e revisadas (funcoes puras, folha que sobe, matriz B,
-  resumo + caixa-mae). Tarefa 6 (copiar permissoes) COMMITADA em `d6ddde8`,
-  mas SEM relatorio e SEM revisao — o implementador caiu no reinicio.
+  resumo + caixa-mae). Tarefa 6 (copiar permissoes) IMPLEMENTADA em `d6ddde8`,
+  com relatorio e testes verdes — falta SO a revisao (Opus). Proximo passo:
+  revisar a T6, depois despachar a T7.
 - **O mapa de retomada e o LEDGER:**
   `.superpowers/sdd/2026-09-24-tela-de-cargo-folha/progress.md` (git-ignored,
   fica no disco) — a secao "SESSAO INTERROMPIDA" no fim diz os 4 passos.
