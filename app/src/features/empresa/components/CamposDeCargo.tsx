@@ -89,11 +89,17 @@ const CLASSE_EYEBROW = 'text-[10.5px] font-bold tracking-[0.12em] text-text-mute
 
 function LinhaEscopo({
   valor,
+  nomeDoGrupo,
   marcado,
   desabilitado,
   aoEscolher,
 }: {
   valor: Escopo;
+  /** B5 (onda final): `name` compartilhado por instância de `LinhaDeLancamentos`
+   *  (`useId`) -- sem ele, três `<input type="radio">` soltos dentro de um
+   *  `role="radiogroup"` não formam um grupo nativo, e leitor de tela e
+   *  navegação por setas não os tratam como um. */
+  nomeDoGrupo: string;
   marcado: boolean;
   /** Mais largo que o escopo de quem edita — a 0047 recusaria no Salvar.
    *  `disabled` no `<input>` nativo já impede a escolha; a opacidade é só o
@@ -119,7 +125,14 @@ function LinhaEscopo({
         marcado ? 'bg-accent-soft' : 'hover:bg-surface-hover',
       )}
     >
-      <input type="radio" checked={marcado} disabled={desabilitado} onChange={aoEscolher} className="sr-only" />
+      <input
+        type="radio"
+        name={nomeDoGrupo}
+        checked={marcado}
+        disabled={desabilitado}
+        onChange={aoEscolher}
+        className="sr-only"
+      />
       <span
         aria-hidden
         className={cn(
@@ -289,6 +302,7 @@ function LinhaDeLancamentos({
 }) {
   const idNome = useId();
   const idEscopo = useId();
+  const idNomeDoRadio = useId();
   return (
     <div
       role="group"
@@ -316,6 +330,7 @@ function LinhaDeLancamentos({
           <LinhaEscopo
             key={valor}
             valor={valor}
+            nomeDoGrupo={idNomeDoRadio}
             marcado={escopo === valor}
             // `null` (dono) nunca desabilita nada. Para quem edita por
             // delegação, um escopo mais largo que o dele fica desabilitado —

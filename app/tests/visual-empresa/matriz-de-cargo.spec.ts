@@ -142,6 +142,20 @@ test('Lançamentos é o chão: sem caixa "Ver", carrega o escopo e as cinco aç�
   await expect(painel.getByRole('checkbox', { name: 'Ver Lançamentos' })).toHaveCount(0);
 });
 
+test('B5 -- os tres radios de escopo compartilham o `name`, dentro do radiogroup', async ({ page }) => {
+  const painel = await abrirPainelDoCargo(page);
+  const radios = painel.getByRole('radiogroup', { name: 'O que ela vê' }).getByRole('radio');
+  const nomes = await radios.evaluateAll((els) => els.map((el) => (el as HTMLInputElement).name));
+  expect(new Set(nomes).size, `radios com name divergente: ${nomes.join(', ')}`).toBe(1);
+  expect(nomes[0], 'o name nao pode ficar vazio').not.toBe('');
+
+  // Com o `name` compartilhado o radiogroup passa a ser NATIVO: a seta
+  // move a seleção sozinha, sem handler nenhum daqui.
+  await radios.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(radios.nth(1)).toBeChecked();
+});
+
 test('a exceção do Equipe: categorias à vista com o "Ver" desligado; "cargos" só aparece ao ligar', async ({ page }) => {
   const painel = await abrirPainelDoCargo(page);
   const equipe = modulo(painel, 'Equipe');
