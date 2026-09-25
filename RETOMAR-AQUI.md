@@ -1,17 +1,25 @@
 # RETOMAR AQUI
 
-## 🔴 O QUE ESTA EM CURSO — tela de cargo, a folha que sobe (24/09)
+## 🔴 O QUE ESTA EM CURSO — tela de cargo, a folha que sobe (EXECUTANDO)
 
-O dono reprovou o front de marcar as permissoes do cargo, aprovou a proposta B
-dos mockups do Gemini com o resumo da A, e pediu a gaveta trocada por uma folha
-que sobe de baixo, larga. **O desenho esta FECHADO e escrito:**
-`docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md` — as tres
-perguntas foram respondidas (teste so no painel de cargo; B-aprovada; altura
-quase inteira fixa) e o desvio de mercado da folha larga no desktop foi aceito
-pelo dono, com fonte e caminho de volta escritos.
+Spec aprovada pelo dono ("pode meter marcha"):
+`docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md` (com o adendo
+8b de divergencias D-P1..D-P5). Plano de 8 tarefas, auditado pelo Gemini antes
+da primeira linha: `docs/superpowers/plans/2026-09-24-tela-de-cargo-folha.md`.
+Execucao por `superpowers:subagent-driven-development`, NESTE worktree
+(`worktree-hierarquia`), **sem push ainda**.
 
-**Proximo passo:** o dono revisa o spec; aprovado, `superpowers:writing-plans`.
-Nada de codigo ainda.
+**Onde parou (sessao interrompida para reiniciar o PC):**
+- Tarefas 1-5 FECHADAS e revisadas (funcoes puras, folha que sobe, matriz B,
+  resumo + caixa-mae). Tarefa 6 (copiar permissoes) COMMITADA em `d6ddde8`,
+  mas SEM relatorio e SEM revisao — o implementador caiu no reinicio.
+- **O mapa de retomada e o LEDGER:**
+  `.superpowers/sdd/2026-09-24-tela-de-cargo-folha/progress.md` (git-ignored,
+  fica no disco) — a secao "SESSAO INTERROMPIDA" no fim diz os 4 passos.
+  Confie no ledger e no `git log`, nao na memoria da conversa.
+- Falta: verificar e revisar a T6, T7 (piso de UI, brief pronto), T8 (fecho
+  documental), revisao final em Opus, portao em serie, push/deploy, e o dono
+  avaliar a folha no ar.
 
 Mockups e pesquisa em `docs/superpowers/mockups/2026-09-24-tela-de-cargo/`.
 
