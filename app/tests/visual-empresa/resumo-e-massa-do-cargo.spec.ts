@@ -112,6 +112,20 @@ test('caixa-mãe: parcial, todos e nenhum -- liga só o "Ver", nunca ação nem 
   await expect(painel.getByRole('checkbox', { name: 'Emitir faturas' })).not.toBeChecked();
 });
 
+test('B6 -- o contador da caixa-mãe entra no rótulo acessível via aria-describedby', async ({ page }) => {
+  await prepararRede(page, 'dono');
+  const painel = await abrirCargo(page, 'Faturista');
+  const mae = painel.getByRole('checkbox', { name: 'Ver todos os módulos' });
+  const contador = painel.locator('[data-contador-da-caixa-mae]');
+
+  const idDoContador = await contador.getAttribute('id');
+  expect(idDoContador, 'o contador precisa de id para o aria-describedby apontar').not.toBeNull();
+  await expect(mae).toHaveAttribute('aria-describedby', idDoContador ?? '');
+
+  // Âncora positiva: o texto que o describedby aponta é de fato o contador visível.
+  await expect(contador).toHaveText('0 de 8 ligados');
+});
+
 test('delegado: a caixa-mãe só liga o que ele alcança, e "todos" é relativo ao alcance', async ({ page }) => {
   await prepararRede(page, 'delegado');
   const painel = await abrirCargo(page, 'Faturista');

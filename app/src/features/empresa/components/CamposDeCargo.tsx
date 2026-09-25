@@ -465,10 +465,16 @@ function CaixaMae({
   estado,
   desabilitado,
   aoAlternar,
+  idContador,
 }: {
   estado: 'nenhum' | 'parcial' | 'todos';
   desabilitado: boolean;
   aoAlternar: () => void;
+  /** B6 (onda final): o contador ("N de 8 …") mora FORA deste rótulo -- é um
+   *  `<span>` irmão, na barra de massa. `aria-describedby` liga os dois: sem
+   *  ele, quem usa leitor de tela ouve só "Ver todos os módulos", sem saber
+   *  quantos estão ligados hoje. */
+  idContador: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -482,6 +488,7 @@ function CaixaMae({
         checked={estado === 'todos'}
         disabled={desabilitado}
         onChange={aoAlternar}
+        aria-describedby={idContador}
         className="sr-only"
       />
       <span
@@ -555,6 +562,7 @@ export function MatrizDoCargo({
   geracaoSalva = 0,
 }: MatrizDoCargoProps) {
   const idGrupo = useId();
+  const idContadorDaCaixaMae = useId();
   const [moduloEsvaziado, setModuloEsvaziado] = useState<ModuloId | null>(null);
   // O aviso guarda o TEXTO e a GERAÇÃO em que nasceu; o render decide se ele
   // aparece comparando com `geracaoSalva` -- nenhum `useEffect` de reset.
@@ -630,8 +638,17 @@ export function MatrizDoCargo({
         className="flex flex-col gap-1 rounded-[12px] border border-border-glass bg-surface-sunken px-2 py-1 @3xl:flex-row @3xl:flex-wrap @3xl:items-center @3xl:justify-between"
       >
         <div className="flex flex-wrap items-center gap-x-2">
-          <CaixaMae estado={caixa.estado} desabilitado={caixa.total === 0} aoAlternar={alternarTodos} />
-          <span data-contador-da-caixa-mae className="text-[12px] text-text-secondary">
+          <CaixaMae
+            estado={caixa.estado}
+            desabilitado={caixa.total === 0}
+            aoAlternar={alternarTodos}
+            idContador={idContadorDaCaixaMae}
+          />
+          <span
+            id={idContadorDaCaixaMae}
+            data-contador-da-caixa-mae
+            className="text-[12px] text-text-secondary"
+          >
             {caixa.ligados} de {caixa.total} {permissoesPermitidas === null ? 'ligados' : 'ao seu alcance'}
           </span>
         </div>
