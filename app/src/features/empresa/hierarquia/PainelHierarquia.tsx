@@ -284,7 +284,19 @@ export function PainelHierarquia({ selecao, aoFechar, children }: PainelHierarqu
           // O miolo que ROLA na folha — sem padding próprio, para o rodapé
           // `sticky bottom-0` do `EditorDeCargo` encostar na borda de baixo
           // (o padding fica no filho, como na forma lateral).
-          <div data-miolo-da-folha className="min-h-0 flex-1 overflow-y-auto">
+          //
+          // `scroll-padding-bottom` (achado da Tarefa 7, piso de UI): o rodapé
+          // fixo fica ENCIMA do conteúdo o tempo todo que houver rolagem (é o
+          // `bg-surface-strong` dele que existe pra isso, ver o comentário no
+          // `EditorDeCargo`) -- sem a reserva, rolar um módulo de baixo para a
+          // vista (`scrollIntoView`, inclusive o `Tab` do teclado) para exatamente
+          // atrás dos botões, ilegível e sem clique. 11rem cobre o rodapé mais
+          // alto possível (Salvar/Duplicar + erro de salvar + Apagar cargo +
+          // erro de apagar), medido em ~117px no caso comum.
+          <div
+            data-miolo-da-folha
+            className="min-h-0 flex-1 overflow-y-auto [scroll-padding-bottom:11rem]"
+          >
             <div className="flex flex-col gap-4 p-5">{children}</div>
           </div>
         ) : (
