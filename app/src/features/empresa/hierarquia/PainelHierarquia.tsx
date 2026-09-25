@@ -256,34 +256,10 @@ export function PainelHierarquia({ selecao, aoFechar, children }: PainelHierarqu
               ),
         )}
       >
-        <div
-          className={cn(
-            'flex items-start justify-between gap-4 border-b border-border-glass p-5',
-            folha && 'shrink-0',
-          )}
-        >
-          <h2 id="painel-hierarquia-titulo" className="text-lg font-bold text-text-primary">
-            {titulo}
-          </h2>
-          {/* Rótulo em TEXTO, não só ícone (spec A3). */}
-          <button
-            type="button"
-            onClick={fechar}
-            className={cn(
-              'flex min-h-11 shrink-0 items-center gap-1.5 rounded-pill px-3 text-sm font-semibold text-text-secondary',
-              'transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover hover:text-text-primary',
-              'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
-            )}
-          >
-            <X size={16} strokeWidth={2} aria-hidden />
-            Fechar
-          </button>
-        </div>
-
         {folha ? (
-          // O miolo que ROLA na folha — sem padding próprio, para o rodapé
-          // `sticky bottom-0` do `EditorDeCargo` encostar na borda de baixo
-          // (o padding fica no filho, como na forma lateral).
+          // O miolo que ROLA na folha — sem padding próprio no contêiner, para
+          // o rodapé `sticky bottom-0` do `EditorDeCargo` encostar na borda de
+          // baixo (o padding fica nos filhos, como na forma lateral).
           //
           // `scroll-padding-bottom` (achado da Tarefa 7, piso de UI): o rodapé
           // fixo fica ENCIMA do conteúdo o tempo todo que houver rolagem (é o
@@ -293,14 +269,63 @@ export function PainelHierarquia({ selecao, aoFechar, children }: PainelHierarqu
           // atrás dos botões, ilegível e sem clique. 11rem cobre o rodapé mais
           // alto possível (Salvar/Duplicar + erro de salvar + Apagar cargo +
           // erro de apagar), medido em ~117px no caso comum.
+          //
+          // ── A5 (onda final) — o cabeçalho mora AQUI DENTRO, `sticky top-0` ──
+          // Antes o cabeçalho ficava FORA do miolo que rola, e na visão
+          // só-leitura o único focável era "Fechar": `Tab` nunca chegava ao
+          // conteúdo, e as setas não rolavam nada (nenhum ancestral focado
+          // rolava). Um cargo com muitos verbos passava da altura do miolo a
+          // 1280×720 e ficava inalcançável por teclado. `sticky top-0` com
+          // fundo opaco (o mesmo `bg-surface-strong` do painel) e `z-10`
+          // mantém o "topo fixo" visual (spec §4.3) mesmo virando o primeiro
+          // filho da área de rolagem; `scroll-padding-top` evita que
+          // `Shift+Tab` pare um item ATRÁS dele.
           <div
             data-miolo-da-folha
-            className="min-h-0 flex-1 overflow-y-auto [scroll-padding-bottom:11rem]"
+            className="min-h-0 flex-1 overflow-y-auto [scroll-padding-bottom:11rem] [scroll-padding-top:5.5rem]"
           >
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border-glass bg-surface-strong p-5">
+              <h2 id="painel-hierarquia-titulo" className="text-lg font-bold text-text-primary">
+                {titulo}
+              </h2>
+              {/* Rótulo em TEXTO, não só ícone (spec A3). */}
+              <button
+                type="button"
+                onClick={fechar}
+                className={cn(
+                  'flex min-h-11 shrink-0 items-center gap-1.5 rounded-pill px-3 text-sm font-semibold text-text-secondary',
+                  'transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover hover:text-text-primary',
+                  'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                )}
+              >
+                <X size={16} strokeWidth={2} aria-hidden />
+                Fechar
+              </button>
+            </div>
             <div className="flex flex-col gap-4 p-5">{children}</div>
           </div>
         ) : (
-          <div className="flex flex-1 flex-col gap-4 p-5">{children}</div>
+          <>
+            <div className="flex items-start justify-between gap-4 border-b border-border-glass p-5">
+              <h2 id="painel-hierarquia-titulo" className="text-lg font-bold text-text-primary">
+                {titulo}
+              </h2>
+              {/* Rótulo em TEXTO, não só ícone (spec A3). */}
+              <button
+                type="button"
+                onClick={fechar}
+                className={cn(
+                  'flex min-h-11 shrink-0 items-center gap-1.5 rounded-pill px-3 text-sm font-semibold text-text-secondary',
+                  'transition-colors duration-[var(--duration-fast)] ease-glass hover:bg-surface-hover hover:text-text-primary',
+                  'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2',
+                )}
+              >
+                <X size={16} strokeWidth={2} aria-hidden />
+                Fechar
+              </button>
+            </div>
+            <div className="flex flex-1 flex-col gap-4 p-5">{children}</div>
+          </>
         )}
       </div>
     </div>

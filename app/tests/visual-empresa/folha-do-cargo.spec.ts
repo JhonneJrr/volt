@@ -8,6 +8,7 @@
  */
 import { expect, test } from 'playwright/test';
 import type { Locator, Page } from 'playwright/test';
+import { PERMISSOES } from '../../src/lib/permissoes';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
@@ -21,6 +22,18 @@ const CARGO_GERENTE = {
   escopo: 'setor',
   permissoes: ['lancar', 'gerir_pessoas'],
   nivel: 3,
+};
+/** A5 -- um delegado que abre O PRÓPRIO cargo (nível não estritamente menor
+ *  que o dele, `HierarquiaPage.possoMexerEm`) vê `DetalheCargoSomenteLeitura`.
+ *  TODOS os verbos marcados garantem que a lista passe da altura do miolo a
+ *  1280×720. */
+const DELEGADO_ID = 'delegado-folha-cargo';
+const CARGO_CHEIO = {
+  id: 'cargo-cheio-fc',
+  nome: 'Diretor Geral',
+  escopo: 'tudo' as const,
+  permissoes: [...PERMISSOES],
+  nivel: 2,
 };
 
 test.beforeEach(async ({ page }) => {
@@ -122,6 +135,15 @@ test.describe('geometria -- com movimento reduzido a folha já nasce na posiçã
     expect(c.width).toBeLessThanOrEqual(384);
   });
 
+  test('B10 -- clicar no véu (a faixa de 48px do topo) fecha a folha, como Esc e Fechar', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const { folha } = await abrirCargo(page);
+    await expect(folha, 'ancora: a folha esta aberta antes do clique').toBeVisible();
+    // Dentro da faixa de 48px do topo (o véu), fora da folha (que começa em y=48).
+    await page.mouse.click(640, 24);
+    await expect(page.getByRole('dialog', { name: 'Cargo' })).toHaveCount(0);
+  });
+
   test('em tela baixa o rodapé fica à vista e quem rola é o miolo, nunca a página', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 600 });
     const { folha } = await abrirCargo(page);
@@ -211,5 +233,57 @@ test.describe('a descida -- movimento normal', () => {
     await expect(confirmar).toHaveCount(0);
     await expect(folha).toBeVisible();
     await expect(folha).not.toHaveAttribute('data-saindo', 'true');
+  });
+});
+
+test.describe('A5 -- so-leitura na folha: o teclado precisa rolar o miolo', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  });
+
+  /**
+   * Achado A5 da onda final: na só-leitura o único focável era "Fechar"
+   * (fora de `[data-miolo-da-folha]`), então `Tab` sempre voltava a ele e as
+   * setas não rolavam nada (nenhum ancestral focado rolava). Um cargo com
+   * muitos verbos passa da altura do miolo a 1280×720 e ficava inalcançável
+   * por teclado -- `CARGO_CHEIO` tem TODOS os verbos marcados de propósito.
+   *
+   * O delegado abre o PRÓPRIO cargo (nível não estritamente menor que o
+   * dele) -- o mesmo caminho para "visível, mas não editável" que
+   * `painel-cargo.spec.ts` já usa (`HierarquiaPage.possoMexerEm`).
+   */
+  test('cargo só-leitura com muitos verbos a 1280×720: PageDown rola o miolo, "Fechar" continua no mesmo topo', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await injetarSessaoFake(page, DELEGADO_ID);
+    await interceptarRest(page, 'cargos', [CARGO_CHEIO]);
+    await interceptarRest(page, 'espaco_membros', [
+      { usuario_id: DELEGADO_ID, papel: 'membro', cargo_id: CARGO_CHEIO.id, setor_id: null, ativo: true },
+    ]);
+    await interceptarRest(page, 'rpc/membros_do_espaco', [
+      { usuario_id: DELEGADO_ID, nome: 'Delegado Teste', avatar_url: null, papel: 'membro' },
+    ]);
+
+    await abrirGrade(page);
+    await page.getByRole('button', { name: new RegExp(`Cargo ${CARGO_CHEIO.nome},`) }).click();
+    const folha = page.getByRole('dialog', { name: 'Cargo' });
+    await expect(folha).toBeVisible();
+    // Ancora: é a versão SÓ-LEITURA (sem Salvar) que estamos testando.
+    await expect(folha.getByRole('button', { name: 'Salvar alterações' })).toHaveCount(0);
+
+    const fechar = folha.getByRole('button', { name: 'Fechar' });
+    await expect(fechar, 'ancora: o foco inicial vai para Fechar').toBeFocused();
+    const yAntes = Math.round((await fechar.boundingBox())?.y ?? -1);
+
+    const miolo = folha.locator('[data-miolo-da-folha]');
+    expect(await miolo.evaluate((el) => el.scrollTop), 'ancora: o miolo comeca no topo').toBe(0);
+
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => miolo.evaluate((el) => el.scrollTop), 'PageDown precisa rolar o miolo').toBeGreaterThan(0);
+
+    await expect(fechar, 'topo fixo: Fechar continua visível depois de rolar').toBeVisible();
+    const yDepois = Math.round((await fechar.boundingBox())?.y ?? -1);
+    expect(yDepois, 'Fechar precisa continuar no MESMO y (sticky top-0)').toBe(yAntes);
   });
 });
