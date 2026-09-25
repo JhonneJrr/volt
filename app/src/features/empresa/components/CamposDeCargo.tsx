@@ -39,6 +39,7 @@ import {
   MODULOS,
   ROTULO_ESCOPO,
   ROTULO_PERMISSAO,
+  copiarPermissoesDe,
   desligarTodosOsVer,
   desmarcarModulo,
   estadoDaCaixaMae,
@@ -46,6 +47,9 @@ import {
   ligarTodosOsVer,
 } from '../../../lib/permissoes';
 import type { Escopo, Modulo, ModuloComVer, ModuloId, Permissao } from '../../../lib/permissoes';
+import type { Cargo } from '../../../lib/services/hierarquia';
+import { juntarComE } from '../../../lib/resumoDoCargo';
+import { CopiarPermissoes } from './CopiarPermissoes';
 import { FaixaDeResumo } from './FaixaDeResumo';
 
 /**
@@ -489,6 +493,10 @@ export interface MatrizDoCargoProps {
   /** `null` = dono, sem restrição. Para um delegado, os PRÓPRIOS verbos (0045). */
   permissoesPermitidas: Permissao[] | null;
   aoDefinirPermissoes: (proximo: ReadonlySet<Permissao>) => void;
+  /** A lista de origem de "Copiar permissões de outro cargo" — o recorte de
+   *  LEITURA de quem olha (`cargosVisiveis`), sem o próprio cargo. Vazia ou
+   *  ausente, o botão não aparece. */
+  cargosParaCopiar?: readonly Cargo[];
 }
 
 /**
@@ -518,11 +526,36 @@ export function MatrizDoCargo({
   permissoes,
   permissoesPermitidas,
   aoDefinirPermissoes,
+  cargosParaCopiar = [],
 }: MatrizDoCargoProps) {
   const idGrupo = useId();
   const [moduloEsvaziado, setModuloEsvaziado] = useState<ModuloId | null>(null);
+  const [avisoDaCopia, setAvisoDaCopia] = useState('');
+
+  function copiar(origem: Cargo) {
+    const r = copiarPermissoesDe(
+      origem,
+      { permissoes: permissoesPermitidas, escopos: escoposPermitidos },
+      escopo,
+    );
+    setModuloEsvaziado(null);
+    aoEscolherEscopo(r.escopo);
+    aoDefinirPermissoes(r.permissoes);
+    const partes = [`Permissões de "${origem.nome}" copiadas. Salve para aplicar.`];
+    if (r.deFora.length > 0) {
+      const quantos = r.deFora.length === 1 ? '1 item' : `${r.deFora.length} itens`;
+      partes.push(
+        `Ficaram de fora ${quantos} fora do seu alcance: ${juntarComE(r.deFora.map((p) => ROTULO_PERMISSAO[p]))}.`,
+      );
+    }
+    if (r.escopoMantido) {
+      partes.push(`O escopo "${ROTULO_ESCOPO[origem.escopo]}" está fora do seu alcance; o atual foi mantido.`);
+    }
+    setAvisoDaCopia(partes.join(' '));
+  }
 
   function alternarVer(modulo: ModuloComVer, marcado: boolean) {
+    setAvisoDaCopia('');
     if (marcado) {
       const proximo = new Set(permissoes);
       proximo.add(modulo.ver);
@@ -536,6 +569,7 @@ export function MatrizDoCargo({
   }
 
   function alternarAcao(valor: Permissao, marcado: boolean) {
+    setAvisoDaCopia('');
     const proximo = new Set(permissoes);
     if (marcado) proximo.add(valor);
     else proximo.delete(valor);
@@ -546,6 +580,7 @@ export function MatrizDoCargo({
   const caixa = estadoDaCaixaMae(permissoes, permissoesPermitidas);
 
   function alternarTodos() {
+    setAvisoDaCopia('');
     setModuloEsvaziado(null);
     aoDefinirPermissoes(
       caixa.estado === 'todos'
@@ -573,6 +608,12 @@ export function MatrizDoCargo({
         <p className="px-3 pb-1 text-[11px] leading-snug text-text-secondary @3xl:pb-0">
           Fiscal, Consultor e Equipe se marcam um a um: neles, ver já é agir.
         </p>
+        <CopiarPermissoes cargos={cargosParaCopiar} aoEscolher={copiar} />
+        {/* SEMPRE montado — um `role="status"` que nasce junto com o texto
+            nem sempre é anunciado. Vazio, não ocupa altura. */}
+        <p role="status" data-aviso-da-copia className="basis-full px-3 text-[12px] leading-snug text-text-secondary">
+          {avisoDaCopia}
+        </p>
       </div>
 
       <div role="group" aria-labelledby={idGrupo} className="flex flex-col gap-1.5">
@@ -588,7 +629,10 @@ export function MatrizDoCargo({
                 indice={i + 1}
                 escopo={escopo}
                 escoposPermitidos={escoposPermitidos}
-                aoEscolherEscopo={aoEscolherEscopo}
+                aoEscolherEscopo={(valor) => {
+                  setAvisoDaCopia('');
+                  aoEscolherEscopo(valor);
+                }}
                 permissoes={permissoes}
                 permissoesPermitidas={permissoesPermitidas}
                 aoAlternarAcao={alternarAcao}

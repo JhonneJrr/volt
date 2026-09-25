@@ -62,6 +62,9 @@ export interface EditorDeCargoProps {
    * espelho de `cargos_delete` é calculado uma vez em `HierarquiaPage`.
    */
   rodapeExtra?: ReactNode;
+  /** Os cargos que quem olha enxerga (`cargosVisiveis`), para "Copiar
+   *  permissões de outro cargo". O próprio cargo sai aqui. */
+  cargosParaCopiar?: readonly Cargo[];
 }
 
 /**
@@ -117,6 +120,7 @@ export function EditorDeCargo({
   permissoesPermitidas,
   escoposPermitidos,
   rodapeExtra,
+  cargosParaCopiar = [],
 }: EditorDeCargoProps) {
   const idNome = useId();
   const idNivel = useId();
@@ -232,6 +236,7 @@ export function EditorDeCargo({
         permissoes={permissoes}
         permissoesPermitidas={permissoesPermitidas}
         aoDefinirPermissoes={definirPermissoes}
+        cargosParaCopiar={cargosParaCopiar.filter((c) => c.id !== cargo.id)}
       />
 
       {/* 5. O rodapé FIXO. `sticky bottom-0` dentro do painel (que é o

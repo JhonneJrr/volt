@@ -73,6 +73,7 @@ import { Button, Input, cn } from '../../../components/ui';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import { PERMISSOES, VERBOS_DE_PARTIDA } from '../../../lib/permissoes';
 import type { Escopo, Permissao } from '../../../lib/permissoes';
+import type { Cargo } from '../../../lib/services/hierarquia';
 import { Dialog } from '../../gastos/components/Dialog';
 import { MatrizDoCargo, StepperDeGrau } from '../components/CamposDeCargo';
 import type { CriacaoNaHierarquia, OrigemDoCargoNovo } from './autoridadeDeCriacao';
@@ -96,6 +97,7 @@ export function DialogoCriarCargo({
   permissoesPermitidas,
   aoFechar,
   aoCriar,
+  cargosParaCopiar,
 }: {
   /** `null` = fechado. Ver `OrigemDoCargoNovo`. */
   origem: OrigemDoCargoNovo | null;
@@ -107,6 +109,9 @@ export function DialogoCriarCargo({
   permissoesPermitidas: Permissao[] | null;
   aoFechar: () => void;
   aoCriar: (cargo: CargoNovo) => Promise<void>;
+  /** Os cargos que quem olha enxerga (`cargosVisiveis`), para "Copiar
+   *  permissões de outro cargo". */
+  cargosParaCopiar?: readonly Cargo[];
 }) {
   // O grau mais forte ao alcance de quem olha, perguntado ao PRÓPRIO predicado
   // (`GatilhoDeGrauNovo.menorGrauAoAlcance`) — nunca a `nivelMinimoDeCargo`
@@ -137,6 +142,7 @@ export function DialogoCriarCargo({
           permissoesPermitidas={permissoesPermitidas}
           aoFechar={aoFechar}
           aoCriar={aoCriar}
+          cargosParaCopiar={cargosParaCopiar}
         />
       )}
     </Dialog>
@@ -151,6 +157,7 @@ function FormularioDeCargoNovo({
   permissoesPermitidas,
   aoFechar,
   aoCriar,
+  cargosParaCopiar,
 }: {
   origem: OrigemDoCargoNovo;
   minimo: number;
@@ -159,6 +166,7 @@ function FormularioDeCargoNovo({
   permissoesPermitidas: Permissao[] | null;
   aoFechar: () => void;
   aoCriar: (cargo: CargoNovo) => Promise<void>;
+  cargosParaCopiar?: readonly Cargo[];
 }) {
   const idNome = useId();
   const idNivel = useId();
@@ -308,6 +316,7 @@ function FormularioDeCargoNovo({
           limparErro();
           setPermissoes(proximo);
         }}
+        cargosParaCopiar={cargosParaCopiar}
       />
 
       {erro && (

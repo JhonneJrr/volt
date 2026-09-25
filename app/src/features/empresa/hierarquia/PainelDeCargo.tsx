@@ -93,6 +93,9 @@ export interface PainelDeCargoProps {
    *  lista). Opcional: sem ele, o painel continua mostrando o cargo
    *  ORIGINAL depois de duplicar. */
   aoCargoDuplicado?: (novoCargoId: UUID) => void;
+  /** Os cargos que quem olha enxerga (`cargosVisiveis`), para "Copiar
+   *  permissões de outro cargo". O próprio cargo sai aqui. */
+  cargosParaCopiar?: readonly Cargo[];
 }
 
 /**
@@ -126,6 +129,7 @@ function ConteudoDoPainelDeCargo({
   vinculos,
   nomesQueUsam = [],
   aoCargoDuplicado,
+  cargosParaCopiar,
   cargo,
 }: PainelDeCargoProps & { cargo: Cargo }) {
   const atualizarCargoMutation = useAtualizarCargo(espacoId);
@@ -247,6 +251,7 @@ function ConteudoDoPainelDeCargo({
           permissoesPermitidas={permissoesPermitidas}
           escoposPermitidos={escoposPermitidos}
           rodapeExtra={rodapeDeApagar}
+          cargosParaCopiar={cargosParaCopiar}
         />
       ) : (
         <DetalheCargoSomenteLeitura cargo={cargo} />

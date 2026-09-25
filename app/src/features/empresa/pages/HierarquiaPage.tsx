@@ -180,6 +180,15 @@ export function HierarquiaPage() {
    *  para `AbaCargos` E `PainelDeCargo` nunca divergirem nesse terceiro eixo
    *  — antes desta tarefa só `AbaCargos` existia, e calculava isto inline. */
   const permissoesPermitidas = souDono ? null : (meuCargo?.permissoes ?? []);
+  /**
+   * A lista de origem de "Copiar permissões de outro cargo" (spec
+   * 2026-09-24-tela-de-cargo-folha §5.3): o MESMO recorte de leitura da lista
+   * de cargos — nunca um cargo que quem olha não vê. Para um delegado,
+   * `cargoNaoMaiorQue` já põe todo cargo daqui dentro do alcance dele
+   * (divergência D-P3 do plano); a interseção de `copiarPermissoesDe` é defesa
+   * em profundidade.
+   */
+  const cargosParaCopiar = cargosVisiveis(cargos.data ?? [], souDono, meuCargo);
 
   /**
    * Quem está olhando o ARRASTO (Tarefa 2 do plano A3b) — os MESMOS quatro
@@ -601,6 +610,7 @@ export function HierarquiaPage() {
             // o recorte por quem olha esconde na tela de trás.
             nomesQueUsam={nomesComCargo(matriz, selecao.id)}
             aoCargoDuplicado={(novoCargoId) => setSelecao({ tipo: 'cargo', id: novoCargoId })}
+            cargosParaCopiar={cargosParaCopiar}
           />
         ) : selecao?.tipo === 'pessoa' && espacoId !== null ? (
           <PainelDePessoa
@@ -660,6 +670,7 @@ export function HierarquiaPage() {
         permissoesPermitidas={permissoesPermitidas}
         aoFechar={() => setCriarCargoEm(null)}
         aoCriar={(cargo) => criarCargoNaGrade.mutateAsync(cargo).then(() => {})}
+        cargosParaCopiar={cargosParaCopiar}
       />
     </div>
   );
@@ -920,6 +931,7 @@ function AbaCargos({
                 // subordinado até "toda a empresa" e dava a quem o ocupa
                 // acesso a transação que ele mesmo nunca viu.
                 escoposPermitidos={escoposPermitidos}
+                cargosParaCopiar={visiveis}
               />
 
               {erro && (
