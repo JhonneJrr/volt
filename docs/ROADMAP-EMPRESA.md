@@ -3801,9 +3801,14 @@ os três projetos juntos — para veredito confiável, rode projeto por projeto)
 
 ## Da campanha da tela de cargo — a folha que sobe e a matriz B (24/09)
 
-⚠️ **IMPLEMENTADA no worktree `hierarquia`, revisada (revisão tripla) e com o
-portão verde, mas AINDA NÃO publicada** — o `git push` depende da palavra do
-dono. Spec: `docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md`
+✅ **PUBLICADA em 25/09 (`origin/master` em `e2cc1f5`) e APROVADA no ar pelo
+dono em 26/09** (item 85 do `PENDENTE-DO-DONO.md`, que saiu de lá). As três
+decisões da avaliação: **(a)** a folha do cargo fica como está — *"gostei"*;
+**(b)** setor e pessoa **continuam na gaveta lateral** — a folha se justifica no
+cargo porque a matriz precisa de largura, e detalhe curto em painel lateral é o
+padrão de mercado; **(c)** Lançamentos (`DrawerDetalhes`) **fica lateral** —
+lá se percorre a lista conferindo item a item, e o painel lateral deixa a lista
+à vista (Stripe, Linear). Dívidas 300 e 301 fechadas por essas decisões. Spec: `docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md`
 (com o adendo 8b de divergências D-P1..D-P5 e o achado A1 da revisão final,
 já incorporados ao texto — nada a duplicar aqui) · Plano: `docs/superpowers/plans/2026-09-24-tela-de-cargo-folha.md`
 (8 tarefas) · Ledger: `.superpowers/sdd/2026-09-24-tela-de-cargo-folha/progress.md`.
@@ -3899,8 +3904,8 @@ de permissões — ficou como estava.
 
 | # | Dívida |
 |---|---|
-| 300 | **Escalar a folha para setor e pessoa, e decidir `DrawerDetalhes`** — só depois da avaliação do dono no ar (item 85 do `PENDENTE-DO-DONO.md`) |
-| 301 | **A folha de 1120px no desktop desvia do padrão de mercado** — o padrão (Primer) é folha inferior só em tela estreita, com painel lateral largo no desktop; caminho de volta registrado, não tomado nesta fase |
+| ~~300~~ | ✅ **FECHADA em 26/09 por decisão do dono** — ~~Escalar a folha para setor e pessoa, e decidir `DrawerDetalhes`~~: não escala; setor, pessoa e Lançamentos continuam na gaveta lateral (ver o topo desta seção) |
+| ~~301~~ | ✅ **FECHADA em 26/09 por decisão do dono** — ~~A folha de 1120px no desktop desvia do padrão de mercado~~ (Primer: folha inferior só em tela estreita): o desvio foi escolhido na D7 da spec e confirmado no ar; o caminho de volta segue registrado na §2.2 da spec, sem ser tomado |
 | 302 | **Reserva de rolagem somada e estática** — `scroll-mb-32` das linhas (`CamposDeCargo.tsx`) + `scroll-padding-bottom:11rem` + `scroll-padding-top:5.5rem` no miolo (`PainelHierarquia.tsx`): calibrada pelo pior caso do rodapé e do cabeçalho; um rodapé que crescer (erro longo) volta a cobrir, e em tela baixa a reserva passa da área útil |
 | 303 | **`DURACAO_SAIDA_MS` espelha `--duration-folha-saida` à mão** — só o tempo-limite de segurança; se o token mudar, o número não deriva sozinho |
 | 304 | **A animação `acao-revelar` nunca é exercitada** (todo teste roda com `reducedMotion`) e o piso de 44px do diálogo "Criar cargo" só é medido no estado recolhido |

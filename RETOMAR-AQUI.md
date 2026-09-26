@@ -1,13 +1,15 @@
 # RETOMAR AQUI
 
-## 🔴 O QUE ESTA EM CURSO — tela de cargo, a folha que sobe (AVALIACAO DO DONO)
+## ✅ FECHADA — tela de cargo, a folha que sobe (APROVADA PELO DONO EM 26/09)
 
 **Implementada, revisada (revisao tripla — Claude Opus, Codex, Gemini), com
 portao verde e PUBLICADA em 25/09:** `origin/master` em `e2cc1f5` (30 commits
-sobre `dc5e4f0`, fast-forward), auto-deploy da Vercel disparado. Nenhuma
-migration. Falta so o dono **avaliar no ar** (item 85 do
-`docs/PENDENTE-DO-DONO.md`): se a folha fica, se escala para setor e pessoa, e
-se Lancamentos acompanha.
+sobre `dc5e4f0`, fast-forward). Nenhuma migration. **Avaliada no ar pelo dono
+em 26/09 e aprovada:** a folha do cargo fica; setor, pessoa e Lancamentos
+(`DrawerDetalhes`) **continuam laterais** — nao escala. Dividas 300 e 301
+fechadas; decisao registrada no topo da secao da campanha no
+`docs/ROADMAP-EMPRESA.md`. Nada em curso neste worktree: a proxima fase e
+escolha do dono.
 
 Spec: `docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md` (com o
 adendo 8b de divergencias D-P1..D-P5 e o achado A1 da revisao final, ja
