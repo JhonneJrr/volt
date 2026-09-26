@@ -154,23 +154,50 @@ export function resumoDoCartao(e: {
  * Bloco 4 — `N títulos · a pagar R$ X · a receber R$ Y`. `quantidade` é a do
  * BANCO (soma de `faixa.quantidade`); um total `null` é "ainda não chegou",
  * nunca zero.
+ *
+ * 🔴 Conserto pós-revisão do achado 2: `erro`/`carregando` (guardas 1-2) seguem
+ * a ABA ATIVA (`estadoDaAba`, em `TitulosPorFaixa.tsx`) — de propósito, para o
+ * resumo não escalar a severidade quando só a faixa da aba INATIVA falha. Mas
+ * cada TOTAL vem da RPC da faixa dele mesmo, ativa ou inativa: se só a
+ * inativa falhar, ela resolve (sem aparecer em `erro`/`carregando`, que são da
+ * outra aba) e o total fica `null` para sempre. O guard antigo tratava
+ * `totalAPagar/totalAReceber === null` como "ainda carregando" sem olhar SE
+ * a consulta daquele lado ainda está em voo — e prendia o resumo em
+ * "apurando…" eternamente. `carregandoAPagar`/`carregandoAReceber` são o
+ * MESMO sinal que `Totalizador` usa para decidir, por lado, entre "apurando…"
+ * e "indisponível" (`TitulosPorFaixa.tsx`) — aqui a regra é a mesma, palavra
+ * por palavra.
+ *
+ * Sem os dois totais, a CONTAGEM (soma das duas faixas, apurada pelo banco)
+ * não existe: o resumo não a inventa, nem soma só o lado que chegou como se
+ * fosse o todo — ela some do texto.
  */
 export function resumoDosTitulos(e: {
   erro: boolean;
   carregando: boolean;
   quantidade: number | null;
   totalAPagar: number | null;
+  /** A RPC de "a pagar" ainda não resolveu (sem erro) — `null` aqui pode virar número. */
+  carregandoAPagar: boolean;
   totalAReceber: number | null;
+  /** A mesma ideia, para "a receber". */
+  carregandoAReceber: boolean;
 }): ResumoDeBloco {
   const g = guardas(e);
   if (g) return g;
-  if (e.quantidade === null || e.totalAPagar === null || e.totalAReceber === null) {
+  //  Um total nulo cuja consulta AINDA está em voo mantém o resumo esperando
+  //  — só isso continua sendo "apurando…". Um total nulo cuja consulta já
+  //  resolveu (sem número) não tem mais nada para esperar.
+  if ((e.totalAPagar === null && e.carregandoAPagar) || (e.totalAReceber === null && e.carregandoAReceber)) {
     return { estado: 'carregando' };
   }
-  if (e.quantidade === 0) return pronto('nenhum título em aberto');
-  return pronto(
-    `${contagem(e.quantidade, 'título', 'títulos')}${SEPARADOR}a pagar ${reais(e.totalAPagar)}${SEPARADOR}a receber ${reais(e.totalAReceber)}`,
-  );
+  const aPagar = e.totalAPagar !== null ? reais(e.totalAPagar) : 'indisponível';
+  const aReceber = e.totalAReceber !== null ? reais(e.totalAReceber) : 'indisponível';
+  if (e.quantidade !== null) {
+    if (e.quantidade === 0) return pronto('nenhum título em aberto');
+    return pronto(`${contagem(e.quantidade, 'título', 'títulos')}${SEPARADOR}a pagar ${aPagar}${SEPARADOR}a receber ${aReceber}`);
+  }
+  return pronto(`a pagar ${aPagar}${SEPARADOR}a receber ${aReceber}`);
 }
 
 /**

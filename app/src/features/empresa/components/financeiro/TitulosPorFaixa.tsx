@@ -237,7 +237,13 @@ export function TitulosPorFaixa({
         ? somaDasQuantidades(faixasAPagar.data) + somaDasQuantidades(faixasAReceber.data)
         : null,
     totalAPagar,
+    //  🔴 O MESMO sinal que os `Totalizador` abaixo usam para decidir entre
+    //  "apurando…" e "indisponível", por lado — a faixa da aba INATIVA pode
+    //  resolver sem número enquanto `estadoDaAba` (da aba ativa) já diz
+    //  carregando: false, e aí o total fica `null` para sempre.
+    carregandoAPagar: faixasAPagar.isPending,
     totalAReceber,
+    carregandoAReceber: faixasAReceber.isPending,
   });
 
   //  Achar a linha da VIEW a partir do id que a lista devolve: é dela que

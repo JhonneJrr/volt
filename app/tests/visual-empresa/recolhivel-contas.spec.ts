@@ -479,9 +479,13 @@ for (const c of DEPENDENCIAS) {
     await expect(page.locator(`[data-recolher="${c.bloco}"]`)).toHaveAttribute('aria-expanded', 'false');
     if (c.falhaEsperada === 'neutro') {
       //  🔴 Achado 2: a aba ATIVA (pagar) continua ok -- a tela aberta não
-      //  alarma, então o resumo recolhido também não pode. Sem o total da
-      //  aba INATIVA, o resumo cai na MESMA guarda "ainda não apurei tudo"
-      //  que qualquer consulta pendente usa (nunca "erro", nunca R$ errado).
+      //  alarma, então o resumo recolhido também não pode.
+      //
+      //  🔴 Conserto pós-revisão: a consulta que falhou (a faixa da aba
+      //  INATIVA) TERMINOU -- não fica pendente para sempre. Sem o total dela,
+      //  o resumo diz "indisponível" (a MESMA palavra do totalizador), nunca
+      //  "apurando…" eterno, e mostra o número do lado que chegou (a pagar,
+      //  aqui "R$ 0,00" -- o mock default de `titulos_por_faixa` devolve `[]`).
       //
       //  🔴 CUIDADO COM VERDE FALSO: toda consulta NASCE pendente, então o
       //  resumo mostra "apurando…" no PRIMEIRO render de qualquer jeito --
@@ -491,10 +495,10 @@ for (const c of DEPENDENCIAS) {
       //  dela. Por isso a asserção espera a consulta ASSENTAR -- as DUAS
       //  tentativas (a original e o retry) -- antes de ler o resumo.
       await expect.poll(() => tentativas, { timeout: 10000 }).toBeGreaterThanOrEqual(2);
-      //  ANCORA POSITIVA: é o MESMO texto/papel que a rodada "pendente" (logo
-      //  acima) já prova para esta mesma consulta.
-      await expect(page.locator(`[data-resumo="${c.bloco}"]`)).toHaveText('apurando…');
-      await expect(page.locator(`[data-resumo="${c.bloco}"]`)).not.toContainText('R$');
+      //  ANCORA POSITIVA: o número do lado que chegou (a pagar) aparece no
+      //  resumo -- prova que o dado assentou e o resumo o leu, em vez de
+      //  ficar preso numa guarda de "ainda não apurei nada".
+      await expect(page.locator(`[data-resumo="${c.bloco}"]`)).toHaveText('a pagar R$ 0,00 · a receber indisponível');
       await expect(page.locator(`[data-bloco="${c.bloco}"]`).getByRole('alert')).toHaveCount(0);
       await expect(page.locator(`[data-resumo="${c.bloco}"]`)).not.toHaveAttribute('role', 'alert');
       return;
@@ -1083,9 +1087,13 @@ test('🔴 achado 2 (Codex): so a FAIXA da aba INATIVA falha (a receber) -- a te
   const resumo = page.locator('[data-resumo="titulos"]');
   //  O resumo recolhido NAO pode ser mais alarmante que a tela aberta: nada de
   //  role="alert" nem "nao consegui apurar agora" so porque a aba INATIVA
-  //  falhou -- ele cai na MESMA guarda neutra que uma consulta ainda em
-  //  andamento usaria, nunca inventa numero.
-  await expect(resumo).toHaveText('apurando…');
+  //  falhou. Mas tambem nao pode ficar preso em "apurando..." para sempre --
+  //  a consulta que falhou ja terminou, so nao trouxe numero. O resumo diz a
+  //  MESMA palavra do totalizador ("indisponivel") para a faixa que faltou, e
+  //  mostra a que chegou -- sem inventar a contagem (que soma as duas faixas).
+  //  ANCORA POSITIVA: "R$ 300,00" (a faixa que chegou) prova que o texto foi
+  //  lido depois do dado, nao numa tela vazia.
+  await expect(resumo).toHaveText('a pagar R$ 300,00 · a receber indisponível');
   await expect(resumo).not.toHaveAttribute('role', 'alert');
   await expect(page.locator('[data-bloco="titulos"]').getByRole('alert')).toHaveCount(0);
 });
