@@ -3398,7 +3398,7 @@ A numeração continua de `257` (fecho da fase Contas). Os itens que exigem
 
 | # | Dívida |
 |---|---|
-| 258 | 🔴 **O desenho do dono fala em SEIS blocos; a tela tem SETE seções com cabeçalho próprio**, porque a âncora `#bloco-contas` empilha `CadastroDeContas` ("Contas e cartão") e `CartaoDeCredito` ("Cartão de crédito"). A fase 1 fez um recolhível por seção. **Decisão do dono:** confirmar, ou mandar fundir as duas seções numa só |
+| ~~258~~ | ✅ **FECHADA em 26/09 por decisão do dono: ficam as SETE seções.** ~~O desenho do dono fala em SEIS blocos; a tela tem SETE seções com cabeçalho próprio~~ — o cadastro (`CadastroDeContas`) e as faturas (`CartaoDeCredito`) são conteúdos diferentes, e o padrão é uma seta por seção com título próprio; o teste "a ancora #bloco-contas tem DUAS setas" passa a ser a regra, não o sintoma |
 | 259 | O resumo do bloco do cartão leva **contagem, não dinheiro**: não existe total consolidado de faturas no banco, e somar `fatura_de_cartao` no navegador cairia no teto de 1.000 linhas do PostgREST. Um total real exige agregação `security definer` — fase 2 ou Escala 1 |
 | 260 | A **fase 2** (Painel, DRE, Lançamentos, Faturamento, Fiscal, Hierarquia e as demais telas da Empresa) ainda não tem plano escrito. O componente já é genérico e a chave já tem a tela no nome |
 | 261 | O painel recolhido guarda o `<section aria-labelledby>` que já existia; o par "seção rotulada + disclosure" **não** foi revisto com leitor de tela real. Vale uma passada de `impeccable` ou do dono com NVDA antes da fase 2 |

@@ -17,15 +17,15 @@ publicar.** O `origin/master` (`df1be1f`, com Hierarquia e tela de cargo) entrou
 docs conflitaram. ⚠️ O portão verde de `de108e4` é de ANTES do merge: não vale para o HEAD.
 
 **Para retomar, nesta ordem:**
-1. Conserto do **carregando eterno** (re-revisão do Codex, 22/09): com a aba ativa ok e só
+1. ✅ (26/09, `f01a576`) Conserto do **carregando eterno** (re-revisão do Codex, 22/09): com a aba ativa ok e só
    a faixa da aba inativa em erro, o resumo de `TitulosPorFaixa.tsx` fica em "apurando…"
    para sempre enquanto o corpo aberto mostra "indisponível". O teste do achado codifica o
    bug. Rodada Sonnet; o teste passa a exigir "indisponível".
 2. Re-revisão escopada do Codex sobre o conserto.
 3. Portão completo no HEAD, projeto por projeto (nunca dois Playwright juntos).
 4. Verde → push de `worktree-contas` para `master` (autorizado em 26/09).
-5. **Dívida 258 é decisão do dono:** a tela tem SETE seções recolhíveis, não seis
-   (`#bloco-contas` empilha `CadastroDeContas` e `CartaoDeCredito`).
+5. ~~Dívida 258~~ — **decidida em 26/09: ficam as SETE seções** (cadastro e faturas do
+   cartão são conteúdos diferentes, uma seta por seção).
 6. Fase 2 (Painel, DRE, Lançamentos…) ainda SEM plano (dívida 260).
 
 ---
