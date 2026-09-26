@@ -18,7 +18,7 @@
  */
 import { expect, test } from 'playwright/test';
 import type { Page } from 'playwright/test';
-import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+import { VINCULO_QUE_VE_TUDO, itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 import { interceptarPerfilAcesso, interceptarRest, temOverflowHorizontal } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 import { conteudoForaDaTela, medirAlvosTocaveis } from '../visual/helpers/piso';
@@ -34,7 +34,7 @@ const PREVIEW = '/__preview/empresa-primeira-pessoa';
  * suite e DONA da empresa (ver `interceptarRest` de `espacos_onde_posso` em
  * `prepararEmpresa`), entao a lista e a COM Hierarquia.
  */
-const ITENS_DA_NAV = itensParaNav(true).length;
+const ITENS_DA_NAV = itensParaNav(true, VINCULO_QUE_VE_TUDO).length;
 
 /** Os dois controles da camada, com o texto exato que a pessoa lê. */
 const AGORA_NAO = 'Agora não';
@@ -208,6 +208,12 @@ async function prepararEmpresa(page: Page, metadados: Record<string, unknown>): 
   // perderia um item (fase Suporte, 14/09) — quebrando as âncoras de
   // `ITENS_DA_NAV` abaixo por um motivo que esta suíte não está testando.
   await interceptarRest(page, 'rpc/espacos_onde_posso', [EMPRESA_ID]);
+  // Fase Hierarquia (22/09): a barra passa a depender de `useMeuVinculo`. A
+  // conta desta suíte é DONA da empresa (mesmo raciocínio do mock acima) --
+  // sem isto o vínculo resolveria `null` e a barra perderia os itens de módulo.
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: UID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
   await injetarSessaoFake(page, UID, metadados);
 }
 

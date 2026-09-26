@@ -4,7 +4,7 @@ import { Building2, CloudOff, Menu } from 'lucide-react';
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
 import { useEspacoAtivo, useEspacos } from '../../lib/espacoAtivoContexto';
-import { useCadastroPendente, useEspacosOndeGerencio, usePerfilAcesso, useSessao } from '../../lib/hooks';
+import { useCadastroPendente, useEspacosOndeGerencio, useMeuVinculo, usePerfilAcesso, useSessao } from '../../lib/hooks';
 import {
   decidirPrimeiraPessoa,
   lerMarcaPrimeiraPessoa,
@@ -17,6 +17,7 @@ import { TopbarEmpresa } from './components/TopbarEmpresa';
 import { PaletaComandos } from './components/PaletaComandos';
 import { ID_NAV_EMPRESA, NavEmpresa, useAbaixoDoBreakpointLg } from './components/NavEmpresa';
 import { ehAtalhoDeRecolher, gravarNavRecolhida, lerNavRecolhida } from './navEmpresaEstado';
+import { VINCULO_QUE_VE_TUDO } from './itensDeNavegacao';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
 // ── Foco da Gaveta (Fix round 1, Critical 2 da revisão) ──────────────────────
@@ -322,10 +323,63 @@ export function AppShellEmpresa() {
   const podeGerirPessoas =
     semSessao || (empresaDoUsuario !== null && (espacosGerencio?.includes(empresaDoUsuario.id) ?? false));
 
+  // ── Fase Hierarquia (22/09): a barra passa a depender do CARGO ────────────
+  // `useMeuVinculo()` é o MESMO hook que o Painel e a guarda de rota
+  // `RotaPorModulo` consultam — nunca uma segunda consulta que pudesse
+  // divergir sobre a mesma pessoa. Ele é espelho de EXIBIÇÃO: a autoridade é o
+  // RLS da 0071.
+  //
+  // `semSessao` (rotas `/__preview/empresa*`) usa `VINCULO_QUE_VE_TUDO` pelo
+  // mesmo motivo que já usa `podeGerirPessoas = true`: a RPC nunca sai sem
+  // sessão, e recortar a nav de uma tela de DEV não protege ninguém.
+  const { vinculo, isPending: vinculoPendente } = useMeuVinculo();
+  const vinculoParaNav = semSessao ? VINCULO_QUE_VE_TUDO : vinculo;
+
   // A RPC acima só importa quando HÁ uma empresa resolvida para perguntar
   // "posso gerir pessoas AQUI" — em qualquer outro ramo (sem sessão, erro,
   // sem empresa) a nav já está suprimida ou é a de preview, por outro motivo.
-  const aindaResolvendoNav = empresaDoUsuario !== null && carregandoGerencio;
+  //
+  // Fix round 1 (achado da revisão): faltava esperar o VÍNCULO também, não só
+  // `carregandoGerencio`. `setEspacoId` (efeito abaixo) só grava DEPOIS de
+  // `empresaDoUsuario` resolver, e é isso que habilita as três queries de
+  // `useMeuVinculo` — na prática `carregandoGerencio` quase sempre termina
+  // primeiro. Sem `vinculoPendente` aqui, a barra nascia com só
+  // Painel/Lançamentos (`itensParaNav(_, null)`, fail-closed) e saltava para a
+  // lista cheia um frame depois — o MESMO flicker que o comentário de
+  // M3/Task 10 logo abaixo já evita para "Hierarquia", agora vazando para os
+  // dez itens de módulo. Specs mockados resolvem tudo no mesmo tick e nunca
+  // pegavam isto.
+  //
+  // `isError` de `useMeuVinculo` fica de FORA de propósito: se o vínculo
+  // FALHAR (rede, RLS), a barra não pode travar em "resolvendo" para sempre —
+  // o próprio hook já devolve `isPending: false` no ramo de erro (checado
+  // ANTES do `isPending`, `useMeuVinculo.ts:67-71`), então esta condição já
+  // libera a nav sozinha, e `vinculoParaNav` continua `null` (fail-closed: só
+  // o chão do produto aparece) até a próxima tentativa.
+  //
+  // Fix round 2 (causa raiz do TypeError em `nav-retratil.spec.ts:77`,
+  // depuração de 24/09): faltava esperar `espacoId` CONVERGIR para
+  // `empresaDoUsuario.id`, não só `carregandoGerencio`/`vinculoPendente`.
+  // `espacoId` nasce como o espaço PESSOAL (`espacoAtivo.tsx:81`,
+  // `escolhido ? escolhido : usuarioId`) e só vira o da empresa quando o
+  // efeito abaixo chama `setEspacoId` — e `useMeuVinculo()` já consulta com o
+  // `espacoId` de CADA render, sem esperar essa correção. Medido com log de
+  // render: às vezes a query sob o `espacoId` PESSOAL (ainda errado) resolve
+  // (`vinculoPendente: false`) ANTES do efeito corrigir `espacoId` — a barra
+  // MONTA um render cedo demais; no render seguinte `espacoId` corrige, a
+  // MESMA query reinicia sob a chave nova (`espacoId` faz parte da queryKey de
+  // `useVinculos`/`useSetores`/`useCargos`), `vinculoPendente` volta a `true`,
+  // e a barra DESMONTA antes de montar de vez quando a consulta certa resolve
+  // — um ciclo real de montar→desmontar→remontar, não flake de CPU. Um
+  // `nav.boundingBox()` que caia bem na janela desmontada lê `null` (o mesmo
+  // sintoma de "elemento não existe", não de "invisível"). `espacoId !==
+  // empresaDoUsuario.id` fecha a janela: enquanto o espaço ainda é o errado
+  // (pessoal), a barra fica suprimida INDEPENDENTE do que
+  // `carregandoGerencio`/`vinculoPendente` digam sobre uma consulta que nem é
+  // a certa.
+  const aindaResolvendoNav =
+    empresaDoUsuario !== null &&
+    (espacoId !== empresaDoUsuario.id || carregandoGerencio || vinculoPendente);
 
   useEffect(() => {
     if (semSessao || carregandoEspacos || erroSemDadoBom || empresaDoUsuario === null) return;
@@ -584,6 +638,7 @@ export function AppShellEmpresa() {
         <TopbarEmpresa
           nomeEmpresa={empresaDoUsuario.nome}
           podeGerirPessoas={podeGerirPessoas}
+          vinculo={vinculoParaNav}
           gavetaAberta={gavetaAberta}
           aoBuscar={() => setPaletaAberta(true)}
           // Fix round 1 (Important 4 da revisão): a topbar monta neste ramo
@@ -600,6 +655,7 @@ export function AppShellEmpresa() {
         aberta={paletaAberta}
         aoFechar={() => setPaletaAberta(false)}
         podeGerirPessoas={podeGerirPessoas}
+        vinculo={vinculoParaNav}
       />
       <Outlet />
     </>
@@ -625,6 +681,7 @@ export function AppShellEmpresa() {
       {!semNavegacao && (
         <NavEmpresa
           podeGerirPessoas={podeGerirPessoas}
+          vinculo={vinculoParaNav}
           recolhida={navRecolhida}
           aoAlternarRecolhida={alternarNavRecolhida}
           gavetaAberta={gavetaAberta}

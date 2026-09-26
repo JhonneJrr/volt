@@ -1,0 +1,13 @@
+-- ============================================================================
+-- 0070_down -- NO-OP DELIBERADO, e nao esquecimento.
+--
+-- O Postgres NAO remove valor de enum: nao existe `alter type ... drop value`.
+-- A unica saida seria recriar `permissao_cargo`, referenciado por
+-- `cargos.permissoes` e por dezenas de policies deste repo. Um rollback desta
+-- fase deixa os OITO `ver_<modulo>` no enum para sempre, INERTES -- quem
+-- derruba todo ponto de aplicacao deles e a `0071_down.sql`, que restaura as
+-- policies anteriores, derruba as views e o gatilho e TIRA os oito verbos dos
+-- arrays de `public.cargos`.
+-- Precedente literal: 0063_down.sql, 0061_down.sql e 0059_down.sql.
+-- ============================================================================
+select 1;

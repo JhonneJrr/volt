@@ -77,6 +77,21 @@ export const PERMISSOES = [
   'gerir_suporte',
   'baixar_titulo',
   'conciliar_banco',
+  //  Fase Hierarquia (22/09) -- os OITO verbos de LEITURA POR MODULO, na ordem
+  // em que a 0070 os acrescenta ao enum. Eles entram no fim porque
+  // `permissoes.spec.ts:98-100` compara ordem E tamanho com a lista lida das
+  // migrations, e `alter type ... add value` sempre anexa.
+  //  O ponto de aplicacao dos oito e a 0071 (policies, views e RPCs) -- NAO
+  // este arquivo, que `permissoes.spec.ts:145-159` retira do corpus por ser
+  // DECLARACAO.
+  'ver_contas',
+  'ver_orcamento',
+  'ver_dre_analises',
+  'ver_comercial',
+  'ver_vendas',
+  'ver_contratos',
+  'ver_faturamento',
+  'ver_suporte',
 ] as const;
 
 export type Permissao = (typeof PERMISSOES)[number];
@@ -111,6 +126,14 @@ export const ROTULO_PERMISSAO: Record<Permissao, string> = {
   gerir_suporte: 'Configurar o suporte (expediente, SLA e hora avulsa)',
   baixar_titulo: 'Dar baixa em título a pagar ou a receber',
   conciliar_banco: 'Importar extrato e conciliar com o banco',
+  ver_contas: 'Ver contas, saldos e títulos',
+  ver_orcamento: 'Ver orçamento',
+  ver_dre_analises: 'Ver DRE e análises',
+  ver_comercial: 'Ver clientes e oportunidades',
+  ver_vendas: 'Ver pedidos',
+  ver_contratos: 'Ver contratos',
+  ver_faturamento: 'Ver faturas',
+  ver_suporte: 'Ver chamados',
 };
 
 /** "Vê" e "pode" são coisas separadas — o mockup insiste nisso, e a tela também. */
@@ -346,4 +369,286 @@ export function podeConciliarBanco(vinculo: VinculoParaEspelho): boolean {
 export function podeMoverEntreContas(vinculo: VinculoParaEspelho): boolean {
   if (vinculo === null) return false;
   return vinculo.papel === 'dono' || (vinculo.permissoes ?? []).includes('lancar');
+}
+
+/**
+ * O MAPA MODULO x VERBOS (spec 4.2) -- a FONTE UNICA de navegacao, rota,
+ * Painel e tela de cargo.
+ *
+ * A regua desta fase, por extenso: sem o verbo de leitura do modulo, o cargo
+ * NAO ve a aba, NAO abre a rota e NAO recebe a linha do banco. Dentro do
+ * modulo, o escopo do cargo (tudo / setor / proprios) recorta as linhas pelo
+ * molde de `transacoes_select` (0032:285-296). Os verbos de acao continuam
+ * governando os BOTOES. O dono do espaco tem tudo, sempre
+ * (`espacos_onde_posso` inclui `papel = 'dono'`, 0032:95-110).
+ *
+ * `ver: null` e o MODULO BASE: todo cargo o ve, porque lancar e o chao de
+ * qualquer cargo deste produto (`0030:80-87` faz o cargo novo nascer com
+ * `{lancar, anexar_nota, editar_proprio}` e escopo `proprios`).
+ *
+ * ⚠️ Esta lista e espelho de EXIBICAO. Quem barra de verdade e o RLS (as
+ * policies da 0071) -- nunca este arquivo.
+ */
+export type ModuloId =
+  | 'lancamentos'
+  | 'contas'
+  | 'orcamento'
+  | 'dre_analises'
+  | 'comercial'
+  | 'vendas'
+  | 'contratos'
+  | 'faturamento'
+  | 'suporte'
+  | 'fiscal'
+  | 'consultor'
+  | 'equipe';
+
+export type Modulo = {
+  id: ModuloId;
+  rotulo: string;
+  /** `null` = modulo base, visivel para todo membro. */
+  ver: Permissao | null;
+  acoes: readonly Permissao[];
+};
+
+export const MODULOS: readonly Modulo[] = [
+  { id: 'lancamentos', rotulo: 'Lançamentos', ver: null,
+    acoes: ['lancar', 'anexar_nota', 'editar_proprio', 'editar_alheio', 'apagar_lancamento'] },
+  { id: 'contas', rotulo: 'Contas', ver: 'ver_contas',
+    acoes: ['baixar_titulo', 'conciliar_banco'] },
+  { id: 'orcamento', rotulo: 'Orçamento', ver: 'ver_orcamento', acoes: [] },
+  { id: 'dre_analises', rotulo: 'DRE e Análises', ver: 'ver_dre_analises', acoes: [] },
+  { id: 'comercial', rotulo: 'Comercial', ver: 'ver_comercial', acoes: ['gerir_clientes'] },
+  { id: 'vendas', rotulo: 'Vendas', ver: 'ver_vendas', acoes: ['aprovar_desconto'] },
+  { id: 'contratos', rotulo: 'Contratos', ver: 'ver_contratos', acoes: ['gerir_contratos'] },
+  { id: 'faturamento', rotulo: 'Faturamento', ver: 'ver_faturamento',
+    acoes: ['faturar', 'creditar_fatura'] },
+  { id: 'suporte', rotulo: 'Suporte', ver: 'ver_suporte',
+    acoes: ['atender_chamados', 'gerir_suporte'] },
+  // Fiscal nao tem verbo de leitura proprio: `parametrizar_fiscal` E o ver e o
+  // agir ao mesmo tempo, e ja governa a policy de `parametros_fiscais`
+  // (0062:3538-3547) desde a fase Fiscal. Um `ver_fiscal` novo seria um segundo
+  // portao para a mesma porta.
+  { id: 'fiscal', rotulo: 'Fiscal', ver: 'parametrizar_fiscal', acoes: [] },
+  { id: 'consultor', rotulo: 'Consultor', ver: 'usar_consultor', acoes: [] },
+  { id: 'equipe', rotulo: 'Equipe', ver: 'gerir_pessoas',
+    acoes: ['gerir_cargos', 'gerir_categorias'] },
+];
+
+/**
+ * A EXCECAO da regra de coerencia: acao que NAO implica o `ver` do modulo.
+ * E UMA SO, e ela e de Equipe -- por isso o modulo `equipe` ENTRA na tabela do
+ * gatilho da 0071 (BLOCO F) com uma acao so (`gerir_cargos`), e `gerir_categorias`
+ * fica de fora la pelo mesmo motivo que fica de fora aqui.
+ *
+ *  `gerir_categorias` (spec 4.2): categorias sao BASE. Quem cria categoria do
+ * setor nao precisa ver a aba Equipe.
+ *
+ * 🔴 `gerir_cargos` SAIU DESTA LISTA em 23/09, por decisao do dono, revertendo a
+ * excecao aberta em 22/09. Ele PASSA a implicar `gerir_pessoas`. O que tornava a
+ * exigencia perigosa era o cargo legado com `gerir_cargos` e sem `gerir_pessoas`,
+ * que ficaria impossivel de salvar (22023) e seria "consertado" por esta funcao
+ * concedendo `gerir_pessoas` sozinha -- alargamento de alcada sem decisao do
+ * dono. O BLOCO E da 0071 passou a fazer esse backfill EXPLICITAMENTE, antes do
+ * gatilho: a alcada alargada virou ato declarado da migration.
+ */
+export const ACOES_SEM_VER: readonly Permissao[] = ['gerir_categorias'];
+
+/** O recorte do vinculo que os espelhos de modulo leem (`useMeuVinculo`). */
+export type VinculoParaModulo = {
+  papel: PapelEspaco | null;
+  permissoes: readonly Permissao[] | null;
+} | null;
+
+/**
+ * "Este vinculo tem este verbo?" -- dono passa por cima de tudo (0029/0032).
+ * `vinculo === null` (carregando, erro, sem linha) e fail-closed: nunca
+ * oferecer o que pode ser recusado.
+ */
+export function temVerbo(vinculo: VinculoParaModulo, verbo: Permissao): boolean {
+  if (vinculo === null) return false;
+  if (vinculo.papel === 'dono') return true;
+  return (vinculo.permissoes ?? []).includes(verbo);
+}
+
+/**
+ * "Este vinculo ve este modulo?" -- o espelho de EXIBICAO da perna
+ * `espaco_id in (select espacos_onde_posso('<ver>'))` que a 0071 acrescenta a
+ * cada policy de SELECT.
+ *
+ * Modulo sem `ver` e visivel para qualquer um, INCLUSIVE com `vinculo === null`:
+ * Lancamentos e o chao do produto, e esconde-lo enquanto o vinculo carrega
+ * faria a barra piscar em toda navegacao.
+ */
+export function podeVerModulo(vinculo: VinculoParaModulo, moduloId: ModuloId): boolean {
+  const modulo = MODULOS.find((m) => m.id === moduloId);
+  if (modulo === undefined) return false;
+  if (modulo.ver === null) return true;
+  return temVerbo(vinculo, modulo.ver);
+}
+
+/**
+ * A REGRA DE COERENCIA (Vhsys), no cliente: acao marcada implica o `ver` do
+ * modulo dela. Devolve um conjunto NOVO -- nunca muta a entrada.
+ *
+ * O banco cobra a mesma regra por gatilho (`22023`, 0071 BLOCO F). Esta funcao
+ * existe para a tela marcar o `ver` sozinha, em vez de deixar o usuario levar um
+ * erro do servidor na cara ao salvar.
+ */
+export function fecharCoerencia(permissoes: Iterable<Permissao>): Set<Permissao> {
+  const saida = new Set(permissoes);
+  for (const modulo of MODULOS) {
+    if (modulo.ver === null) continue;
+    const temAcaoMarcada = modulo.acoes.some(
+      (a) => saida.has(a) && !ACOES_SEM_VER.includes(a),
+    );
+    if (temAcaoMarcada) saida.add(modulo.ver);
+  }
+  return saida;
+}
+
+/**
+ * O caminho de volta: desmarcar o `ver` de um modulo tira as ACOES dele junto
+ * -- senao o conjunto sairia incoerente e o gatilho recusaria o salvamento.
+ * As acoes de `ACOES_SEM_VER` NAO saem: elas nunca dependeram do `ver`.
+ */
+export function desmarcarModulo(
+  permissoes: Iterable<Permissao>,
+  moduloId: ModuloId,
+): Set<Permissao> {
+  const saida = new Set(permissoes);
+  const modulo = MODULOS.find((m) => m.id === moduloId);
+  if (modulo === undefined) return saida;
+  if (modulo.ver !== null) saida.delete(modulo.ver);
+  for (const acao of modulo.acoes) {
+    if (!ACOES_SEM_VER.includes(acao)) saida.delete(acao);
+  }
+  return saida;
+}
+
+/**
+ * Os três verbos do default da 0030 (`{lancar,anexar_nota,editar_proprio}`),
+ * que continuam sendo a marcação de partida de um cargo novo — um cargo que
+ * nasce mudo obrigaria todo mundo a marcar três caixas antes de qualquer
+ * coisa útil. `DialogoCriarCargo` os manda EXPLÍCITOS no insert em vez de
+ * deixar o default do banco valer, e por isso passam pelo mesmo filtro de
+ * outorga de qualquer outro verbo: um delegado que não tenha `anexar_nota`
+ * abre o diálogo sem ele marcado, senão a contenção `permissoes <@` da 0045
+ * recusaria a criação inteira.
+ *
+ * Mora aqui (não em `DialogoCriarCargo.tsx`) porque uma `export const` num
+ * arquivo de componente React aciona o aviso `react(only-export-components)`
+ * do oxlint — achado da revisão da Task 12, fase Hierarquia (22/09).
+ */
+export const VERBOS_DE_PARTIDA: readonly Permissao[] = ['lancar', 'anexar_nota', 'editar_proprio'];
+
+/**
+ * O verbo de entrada de um modulo e LEITURA PURA? So os `ver_*` (a 0070).
+ * Os outros tres verbos de entrada -- `parametrizar_fiscal`, `usar_consultor`,
+ * `gerir_pessoas` -- ja sao ACAO: ligar o modulo e ganhar um poder, nao so
+ * olhar. O resumo do cargo ("ve" x "pode") e a caixa-mae da tela de cargo
+ * leem esta funcao, nunca uma lista escrita a mao (spec
+ * 2026-09-24-tela-de-cargo-folha, §5.2 e §5.3).
+ */
+export function ehVerboDeLeitura(verbo: Permissao): boolean {
+  return verbo.startsWith('ver_');
+}
+
+/** Um modulo que TEM verbo de entrada -- todos menos Lancamentos. */
+export type ModuloComVer = Modulo & { ver: Permissao };
+
+/**
+ * Os modulos que a CAIXA-MAE "Ver todos os modulos" alcanca (spec
+ * 2026-09-24-tela-de-cargo-folha §5.3 e §6.2; divergencia D-P2 do plano):
+ * so os de LEITURA PURA (`ehVerboDeLeitura`) e, para um delegado, so os que
+ * estao ao alcance dele (`alcance` = os verbos do cargo dele; `null` = dono).
+ *
+ * Fiscal, Consultor e Equipe ficam de fora de proposito: neles o verbo de
+ * entrada JA e acao. "Ver todos os modulos" que concedesse gerir pessoas seria
+ * o contrario do menor privilegio que a caixa promete.
+ */
+export function modulosDaCaixaMae(alcance: readonly Permissao[] | null): ModuloComVer[] {
+  return MODULOS.filter(
+    (m): m is ModuloComVer =>
+      m.ver !== null && ehVerboDeLeitura(m.ver) && (alcance === null || alcance.includes(m.ver)),
+  );
+}
+
+export type EstadoDaCaixaMae = {
+  estado: 'nenhum' | 'parcial' | 'todos';
+  ligados: number;
+  total: number;
+};
+
+/** "Todos" e RELATIVO AO ALCANCE: sem isso, um delegado sem `ver_fiscal` nunca
+ *  tiraria a caixa de "parcial". */
+export function estadoDaCaixaMae(
+  permissoes: ReadonlySet<Permissao>,
+  alcance: readonly Permissao[] | null,
+): EstadoDaCaixaMae {
+  const modulos = modulosDaCaixaMae(alcance);
+  const ligados = modulos.filter((m) => permissoes.has(m.ver)).length;
+  const total = modulos.length;
+  const estado = ligados === 0 ? 'nenhum' : ligados === total ? 'todos' : 'parcial';
+  return { estado, ligados, total };
+}
+
+/** Liga SO o "Ver" dos modulos da caixa-mae -- nunca uma acao. */
+export function ligarTodosOsVer(
+  permissoes: Iterable<Permissao>,
+  alcance: readonly Permissao[] | null,
+): Set<Permissao> {
+  const saida = new Set(permissoes);
+  for (const modulo of modulosDaCaixaMae(alcance)) saida.add(modulo.ver);
+  return saida;
+}
+
+/** Desliga o "Ver" dos modulos da caixa-mae, e as acoes caem pela cascata de
+ *  `desmarcarModulo`. Modulo fora do alcance nao e tocado. */
+export function desligarTodosOsVer(
+  permissoes: Iterable<Permissao>,
+  alcance: readonly Permissao[] | null,
+): Set<Permissao> {
+  let saida = new Set(permissoes);
+  for (const modulo of modulosDaCaixaMae(alcance)) saida = desmarcarModulo(saida, modulo.id);
+  return saida;
+}
+
+export type ResultadoDaCopia = {
+  escopo: Escopo;
+  permissoes: Set<Permissao>;
+  /** Verbos da origem que ficaram de fora por estarem fora do alcance, na ordem de `PERMISSOES`. */
+  deFora: Permissao[];
+  /** `true` quando o escopo da origem estava fora do alcance e o atual foi mantido. */
+  escopoMantido: boolean;
+};
+
+/**
+ * "Copiar permissoes de outro cargo" (spec folha §5.3 e §6.2): permissoes da
+ * origem INTERSECTADAS com o alcance de quem edita; escopo da origem so se
+ * couber. Nome e grau nao viajam -- nao estao na entrada.
+ *
+ * 🔴 NAO chama `fecharCoerencia` depois. A interseção de dois conjuntos
+ * coerentes ja e coerente; "fechar" aqui so poderia ACENDER um "Ver" fora do
+ * alcance, que a 0045 recusaria no Salvar.
+ *
+ * Divergencia D-P3 do plano: a lista de origem da tela e `cargosVisiveis`, que
+ * para um delegado ja e ⊆ alcance (`cargoNaoMaiorQue`, a mesma regua). Esta
+ * interseção e defesa em profundidade para o dia em que esse recorte mudar.
+ */
+export function copiarPermissoesDe(
+  origem: { escopo: Escopo; permissoes: readonly Permissao[] },
+  alcance: { permissoes: readonly Permissao[] | null; escopos: readonly Escopo[] | null },
+  escopoAtual: Escopo,
+): ResultadoDaCopia {
+  const daOrigem = new Set(origem.permissoes);
+  const permissoes = new Set<Permissao>();
+  const deFora: Permissao[] = [];
+  for (const p of PERMISSOES) {
+    if (!daOrigem.has(p)) continue;
+    if (alcance.permissoes === null || alcance.permissoes.includes(p)) permissoes.add(p);
+    else deFora.push(p);
+  }
+  const escopoCabe = alcance.escopos === null || alcance.escopos.includes(origem.escopo);
+  return { escopo: escopoCabe ? origem.escopo : escopoAtual, permissoes, deFora, escopoMantido: !escopoCabe };
 }

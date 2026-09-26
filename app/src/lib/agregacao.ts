@@ -211,6 +211,35 @@ export function serieMensal(
 }
 
 /**
+ * A serie que o rio DESENHA: os pontos reais, mais o 7o ponto PROJETADO quando
+ * ha projecao. Pura de proposito -- e o unico lugar onde os dois estados do rio
+ * se decidem, e por isso ele e afirmavel sem browser.
+ *
+ * `projecao` nula (ou serie vazia) devolve o MESMO array que entrou, sem copia:
+ * e o que garante que o SVG de quem nao tem `ver_contas` seja identico ao de
+ * antes desta fase.
+ *
+ * O ponto projetado herda `rotulo` do ultimo ponto real e leva o sufixo
+ * `-projecao` no `mesRef` -- e por ele que `RioFluxo` sabe qual tracejar.
+ */
+export function montarSerieDoRio(
+  pontos: PontoMensal[],
+  projecao: { entradas: number; saidas: number } | null,
+): PontoMensal[] {
+  const ultimoReal = pontos.at(-1);
+  if (projecao === null || ultimoReal === undefined) return pontos;
+  return [
+    ...pontos,
+    {
+      mesRef: `${ultimoReal.mesRef}-projecao`,
+      rotulo: ultimoReal.rotulo,
+      entradas: projecao.entradas,
+      saidas: projecao.saidas,
+    },
+  ];
+}
+
+/**
  * Uma linha de GASTO POR SETOR — o balde `null` é "Sem setor", nunca
  * descartado (mesma disciplina de `agregarPorCategoria`/`agregarOrcadoPorCentro`
  * com categoria/centro nulos).

@@ -10,6 +10,7 @@
  */
 import { expect, test } from 'playwright/test';
 import { bloquearRestNaoMockado, interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
 
@@ -70,11 +71,16 @@ async function mockarRede(page: import('playwright/test').Page) {
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filtrados) });
   });
-  for (const rota of ['categorias', 'setores', 'metas', 'aportes', 'orcamentos', 'cargos', 'espaco_membros']) {
+  for (const rota of ['categorias', 'setores', 'metas', 'aportes', 'orcamentos']) {
     await page.route(`**/rest/v1/${rota}*`, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
     );
   }
+  //  Fase Hierarquia (Task 10, D2): "Acumulado em {ano}" mora atrás de
+  // `ver_dre_analises` (`AcumuladoDoAno`, componente próprio) -- sem um
+  // vinculo que resolva, `useMeuVinculo` fica fail-closed (`espaco_membros`
+  // vazio != vinculo do dono) e o bloco nunca monta. Dono ve tudo.
+  await mockarVinculoDoDono(page);
 }
 
 test('o hero mostra o acumulado do ano (jan→mês ativo), somando meses fora da janela do gráfico e não o ano anterior', async ({

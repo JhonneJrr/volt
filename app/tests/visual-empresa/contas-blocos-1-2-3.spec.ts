@@ -393,10 +393,13 @@ async function mockarVinculo(page: Page, v: { papel: string; permissoes: string[
 
 for (const caso of [
   { nome: 'o dono ve o Conferir (ancora)', v: { papel: 'dono', permissoes: [], escopo: 'tudo', setorId: null }, ve: true },
-  { nome: 'com o verbo baixar_titulo ve o Conferir', v: { papel: 'financeiro', permissoes: ['baixar_titulo'], escopo: 'setor', setorId: 's1' }, ve: true },
+  //  Fase Hierarquia (Task 9): `ver_contas` entra nos cargos mockados SO para
+  // `/empresa/contas` montar -- `baixar_titulo`, o verbo que estes casos pesam,
+  // continua presente/ausente exatamente como cada um afirma.
+  { nome: 'com o verbo baixar_titulo ve o Conferir', v: { papel: 'financeiro', permissoes: ['ver_contas', 'baixar_titulo'], escopo: 'setor', setorId: 's1' }, ve: true },
   {
     nome: 'SEM o verbo nao ve o Conferir -- nem com editar_alheio',
-    v: { papel: 'financeiro', permissoes: ['editar_alheio', 'editar_proprio'], escopo: 'tudo', setorId: 's1' },
+    v: { papel: 'financeiro', permissoes: ['ver_contas', 'editar_alheio', 'editar_proprio'], escopo: 'tudo', setorId: 's1' },
     ve: false,
   },
 ]) {

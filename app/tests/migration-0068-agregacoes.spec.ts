@@ -38,8 +38,12 @@ async function cenario(db: PGlite, nomeEspaco = 'Acme agg'): Promise<Cenario> {
   const setorA = await setor('Vendas');
   const setorB = await setor('Logistica');
   const { rows: cg } = await db.query<{ id: string }>(
+    //  `ver_contas` ENTROU AQUI NA 0071 (BLOCO D): as tres agregacoes passaram a
+    // cobrar o verbo do modulo Contas no corpo, porque `security definer` roda
+    // com a RLS fora do caminho. O cargo do cenario ganha o verbo -- o que este
+    // arquivo prova e o RECORTE POR SETOR, e sem o verbo ele nem chegaria la.
     `insert into public.cargos (espaco_id, nome, escopo, permissoes)
-     values ($1, 'Operador', 'setor', '{lancar,anexar_nota,editar_proprio}'::public.permissao_cargo[])
+     values ($1, 'Operador', 'setor', '{lancar,anexar_nota,editar_proprio,ver_contas}'::public.permissao_cargo[])
      returning id`, [espaco],
   );
   await db.query(
@@ -397,7 +401,7 @@ test('12.5: em espaco SEM setor nenhum, a linha sem setor do dono APARECE para o
   );
   const { rows: cg } = await db.query<{ id: string }>(
     `insert into public.cargos (espaco_id, nome, escopo, permissoes)
-     values ($1, 'Operador', 'proprios', '{lancar}'::public.permissao_cargo[]) returning id`, [espaco],
+     values ($1, 'Operador', 'proprios', '{lancar,ver_contas}'::public.permissao_cargo[]) returning id`, [espaco],
   );
   await db.query(
     `insert into public.espaco_membros (espaco_id, usuario_id, papel, cargo_id)
@@ -439,17 +443,23 @@ test('12.5: o dono do espaco Y nao soma NADA do espaco X, nas tres agregacoes', 
     expect(await entradasProjetadas(db, x.espaco)).toBe(500);
   });
 
+  //  MUDANCA DE COMPORTAMENTO, 0071 (BLOCO D) -- e ela ENDURECE, nao afrouxa.
+  // Antes as tres devolviam VAZIO (ou semanas zeradas) para quem olhava a
+  // empresa alheia; agora a guarda de `ver_contas` levanta 42501 antes de somar
+  // qualquer coisa -- `espacos_onde_posso` nunca devolve o espaco de outro dono.
+  // A intencao do caso e a mesma e continua provada: o dono de Y NAO soma nada
+  // de X. Expectativa trocada de "zero linha" para "42501", registrada no
+  // relatorio da Task 6 como mudanca de comportamento.
   await comoUsuario(db, y.dono, async () => {
-    const { rows: pos } = await db.query('select * from public.posicao_de_caixa($1)', [x.espaco]);
-    expect(pos).toHaveLength(0);
-    const { rows: fx } = await db.query(`select * from public.titulos_por_faixa($1, 'entrada')`, [x.espaco]);
-    expect(fx).toHaveLength(0);
-    const { rows: pj } = await db.query<{ entradas: string; saldo_acumulado: string }>(
-      'select entradas, saldo_acumulado from public.projecao_de_caixa($1, 13)', [x.espaco],
-    );
-    // As semanas existem (sao calendario), mas nenhum centavo de X entra nelas.
-    expect(pj).toHaveLength(13);
-    expect(pj.every((r) => Number(r.entradas) === 0 && Number(r.saldo_acumulado) === 0)).toBe(true);
+    for (const [sql, params] of [
+      ['select * from public.posicao_de_caixa($1)', [x.espaco]],
+      [`select * from public.titulos_por_faixa($1, 'entrada')`, [x.espaco]],
+      ['select entradas, saldo_acumulado from public.projecao_de_caixa($1, 13)', [x.espaco]],
+    ] as [string, unknown[]][]) {
+      const erro = await erroDe(() => db.query(sql, params));
+      expect(erro.code, sql).toBe('42501');
+      expect(erro.message, sql).toContain('ver_contas');
+    }
   });
   await db.close();
 });
@@ -551,10 +561,14 @@ test('12.5: parametro nulo e recusado com 22023 nas tres -- nunca vira vazio sil
 
 test('12.5: as tres sao security definer, sem posso_no_setor e sem current_date no codigo', async () => {
   const db = await bancoComMigrationsReais();
+  //  O MARCADOR AGORA E `-- 0071 `, e nao `-- 0068 `: a 0071 (BLOCO D) republica
+  // as tres com a guarda de `ver_contas`. Trocar o numero aqui NAO afrouxa a
+  // assercao -- ela continua exigindo UM marcador, e um corpo que voltasse ao da
+  // 0068 (sem guarda) ficaria vermelho aqui e no `migration-0071-rpcs.spec.ts`.
   const { rows } = await db.query<{ proname: string; definer: boolean; marcador: boolean; proibido: boolean }>(`
     select p.proname,
            p.prosecdef as definer,
-           p.prosrc like '%-- 0068 %' as marcador,
+           p.prosrc like '%-- 0071 %' as marcador,
            exists (select 1 from regexp_split_to_table(p.prosrc, E'\\n') as linha
                     where linha ~ '(posso_no_setor|current_date)' and linha !~ '^\\s*--') as proibido
       from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace

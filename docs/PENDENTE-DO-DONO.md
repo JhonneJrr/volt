@@ -48,6 +48,145 @@ reaberta, e a fase volta ao desenho (§4.5 da spec).
 
 **Detalhe:** `docs/superpowers/specs/2026-09-07-fiscal-design.md`, §15 passo 8.
 
+### 80. Aplicar a `0070` e a `0071` em produção — ✅ FEITO em 24/09/2026
+
+**Feito com autorização explícita do dono na conversa ("tudo: aplicar e depois
+publicar").** `0070`: 8 instruções, 8/8, enum de 19 para 27 valores. `0071`: 105
+instruções, ensaio a seco conferido por categoria contra o arquivo (105 = 105),
+aplicada instrução por instrução com `lock_timeout` de 10 s. **A primeira
+tentativa ABORTOU na asserção F2** e o Postgres desfez tudo: o `revoke` da função
+do gatilho não incluía `authenticated`, que recebe `execute` por grant explícito
+do martelo de privilégios padrão da `0016` — estado que o PGlite não reproduz, e
+por isso a suíte local ficava verde. Corrigido no arquivo e reaplicado: 105/105.
+Foto antes e depois idêntica nos dados (28 espaços, 12 cargos, 478 transações, 33
+contas, 10 clientes, 13 oportunidades, 5 pedidos, 6 contratos, 17 faturas, 15
+chamados, 128 policies) e o que tinha de mudar mudou: 10 funções com o marcador
+`-- 0071 `, as 3 views com `security_barrier`, o gatilho pendurado sem `execute`
+para `anon`/`authenticated`, a coluna `criado_por` com as 13 oportunidades
+preenchidas e **zero** backfill torto, e os 12 cargos com `ver_contas` e
+`usar_consultor` (D5: ninguém perdeu acesso).
+
+<details><summary>o roteiro original, para a próxima migration</summary>
+
+
+**O que fazer:** aplicar as duas, **nesta ordem**, pelo pooler, **instrução por
+instrução**, com ensaio a seco listando as instruções contra o arquivo, e foto do
+banco antes e depois (contagem de cargos por verbo, policies por tabela, funções
+com o marcador `0071`).
+
+**Por que era só você:** é a sua base de produção. A `0071` reescreve **catorze**
+policies de SELECT — um erro aqui esconde dado de quem deveria ver, ou o
+contrário.
+
+**Custo de não fazer:** o código no ar continua com a barra e a rota novas, mas
+com a RLS **velha** — ou seja, a aba some e a API continua respondendo. **Pior
+que não ter feito nada**, porque parece resolvido.
+
+**Detalhe:** as duas são separadas por causa do `55P04` (valor de enum não é
+utilizável na transação que o cria). A `0070` é oito `alter type` e nada mais.
+
+🔴 **Pré-voo obrigatório antes da `0071`:** imprimir `qual` das policies
+`pedidos_select`, `contratos_select`, `oportunidades_select`, `faturas_select`,
+`fatura_itens_select`, `chamados_select`, `orcamentos_select`, `metas_select`,
+`contas_select`, `fornecedores_select`, `clientes_select` (as onze que o BLOCO G
+afere por POSIÇÃO da perna) e conferir que o texto que o Postgres 17.6 emite
+casa com o que a asserção `c_pos` e a regex de B2 (`fatura_itens_select` sem
+referência a `faturas`) esperam — medido só no PGlite 18.3 (dívida 276 do
+`ROADMAP-EMPRESA.md`).
+
+🔴 **Aplique como `postgres`, e SEM JWT de usuário.** `oportunidades.criado_por`
+nasce com `default auth.uid()` — se a conexão que aplica a migration carregar
+um JWT (de qualquer usuário), **todas** as oportunidades antigas herdariam
+esse usuário como autor no backfill, e a asserção A4 abortaria a migration
+inteira (fail-closed — mas melhor não descobrir isso em produção, na hora).
+Conexão direta pelo pooler como `postgres`, sem token.
+</details>
+
+
+### 82. Push de `worktree-hierarquia` para `origin/master` — ✅ FEITO em 24/09/2026
+
+**Feito com a mesma autorização, e só depois do item 80.**
+
+<details><summary>o porquê da ordem, para a próxima vez</summary>
+
+
+**O que fazer:** dar `git push`, **só depois** do item 80 (a `0070`/`0071`
+aplicadas) — o front passa a ler as views de escolha e a esperar os oito
+verbos; publicar antes faria o app no ar exigir um verbo que o banco ainda
+não cobra em lugar nenhum.
+
+**Por que só você:** é o auto-deploy da Vercel — todo push publica.
+
+**Custo de não fazer:** o código fica pronto e parado neste worktree
+indefinidamente.
+
+**Detalhe:** depois do push, a matriz de um cargo **novo** mostra só
+Lançamentos marcado (`{lancar, anexar_nota, editar_proprio}`, escopo
+`proprios`) — vale conferir na tela. O Consultor pausado (dívidas 262 a 265
+do `ROADMAP-EMPRESA.md`) pode retomar a fase 3 dele (cobertura) a qualquer
+momento depois disso — ela dependia desta fase estar pronta, não aplicada.
+</details>
+
+
+### 83. Validar à mão o "fino" desta fase
+
+**O que fazer:** a matriz de cargo bloco a bloco, o Painel com um cargo
+restrito (só alguns blocos aparecem), e as listas de escolha em Vendas,
+Contratos, Faturamento e Suporte para um cargo sem `ver_comercial`/
+`ver_contas` (o nome do cliente/conta continua aparecendo pela view, mesmo
+sem o cadastro).
+
+**Por que só você:** é a política do projeto desde 02/09 — o fino a suíte
+automatizada não cobre; só um smoke de aceitação (o que a T13 já prova).
+
+**Custo de não fazer:** um detalhe visual ou um recorte errado na view
+passaria sem ninguém notar até um funcionário reclamar.
+
+**Detalhe (onda de conserto, 24/09) — TRÊS NOTAS DE DOMÍNIO para conferir nesta
+mesma passada, e a segunda CORRIGE o que se acreditava antes:**
+
+1. **Quem FATURA precisa de `ver_contratos`** — a lista de cobranças faturáveis
+   delega a `contratos`, e sem o verbo ela vem vazia. O aviso está na matriz, na
+   linha de Faturamento.
+2. **Quem ATENDE chamado NÃO precisa de `ver_contratos`** — e essa é a novidade.
+   O diálogo "Abrir chamado" lia a tabela `contratos`: sem o verbo a lista de
+   contratos em vigor vinha vazia e **todo chamado nascia avulso, com a hora
+   faturada por `valor_hora_avulsa` em vez de consumir o pacote do contrato** —
+   dinheiro errado, sem sinal nenhum na tela. Consertado: a view
+   `contratos_para_escolha` passou a ser liberada por `ver_suporte` /
+   `atender_chamados` e o diálogo passou a lê-la. **O que conferir à mão:** com
+   um cargo de Suporte SEM `ver_contratos`, abrir um chamado para um cliente que
+   tem contrato vigente e checar que o `<select>` "Contrato em vigor" oferece o
+   contrato (e não só "Sem contrato (tempo e material)"). O rótulo da opção é
+   `Contrato #<número>` — sem o título, que é texto de negócio e não entra na
+   view.
+3. **Quem fecha período precisa de `ver_contratos` e também de `Ver chamados`**
+   (`ver_suporte`) — a coerência liga `gerir_contratos ⇒ ver_contratos`, nunca
+   `⇒ ver_suporte`, e um cargo com `gerir_contratos` sem `ver_suporte` é legal.
+   As RPCs `periodos_a_fechar` e `consumo_de_horas` (a segunda já estava atrás
+   de `ver_suporte` antes desta onda) respondem `42501` para esse cargo. **O que
+   conferir à mão:** com um cargo de Contratos com `gerir_contratos` e SEM
+   `ver_suporte`, abrir a ficha de um contrato com pacote de horas e checar que
+   as duas seções ("Fechamentos" e "Pacote de horas") mostram a mensagem
+   pedindo a permissão "Ver chamados" — nunca "Nenhum período pendente de
+   fechamento" nem a barra de consumo simplesmente ausente sem aviso.
+
+### 84. Decidir sobre `* text=auto` no `.gitattributes`
+
+**O que fazer:** decidir se o repo adota `* text=auto` (renormaliza todo
+blob para o fim de linha nativo do sistema, num commit próprio) ou continua
+com a mistura atual — `.sql` já forçado a LF, o resto do repo com blobs
+`.ts`/`.tsx` em CRLF e LF convivendo.
+
+**Por que só você:** é custo (um commit gigante de churn, uma vez) contra
+benefício (edição em qualquer editor deixa de reescrever fim de linha na
+primeira mudança) — decisão de convenção do repo, não de código.
+
+**Custo de não fazer:** continua como hoje — quem editar um blob CRLF com
+uma ferramenta LF-only gera milhares de linhas de diff por engano.
+
+**Detalhe:** dívida 274 do `ROADMAP-EMPRESA.md`.
+
 ---
 
 ## 🔴 Roteiros manuais — com condição de parada
@@ -334,6 +473,51 @@ depender de `contrato_cobrancas`. Publicar o front antes da migration faria o
 PostgREST responder `PGRST200`, código que **não** está entre os cinco que
 `ehTabelaAusente` trata — e não é a seção 5 que degradaria, **é a lista inteira
 que sumiria**. Migration primeiro, deploy depois.
+
+### 79. Apertar os verbos dos cargos das empresas já existentes
+
+**O que fazer:** na tela Hierarquia, cargo por cargo, desmarcar os módulos que
+aquele cargo não deve ver. A migration `0071` deu os **oito** `ver_<módulo>` a
+**todo** cargo existente (decisão D5: ninguém perde acesso no deploy) — então,
+até você fazer isso, **o controle novo não recorta nada para quem já estava
+dentro**.
+
+🔴 **Só depois do item 82 (push)** — a tela Hierarquia com a matriz por módulo
+só existe no código publicado; antes disso não há onde apertar. Ordem
+completa: item 80 (aplicar `0070`/`0071`) → item 82 (push) → este item.
+
+**Por que só você:** é a matriz de alçadas da SUA empresa (`3.1`). Nenhum
+agente sabe quem deve ver contratos com valores e quem não deve.
+
+**Custo de não fazer:** a fase inteira fica inerte para os cargos de hoje. Cargo
+**novo** já nasce certo (só Lançamentos), e é por aí que a diferença aparece
+primeiro.
+
+**Detalhe:** `docs/superpowers/specs/2026-09-22-hierarquia-ver-por-modulo-design.md`, D5 e §7.5.
+
+### 81. Decidir quem mantém a aba Consultor, e se `gerir_cargos` passa a exigir `gerir_pessoas`
+
+**O que fazer:** duas decisões de alçada, as duas na tela Hierarquia.
+
+1. **Consultor (D7).** Até esta fase a aba aparecia para **todo** membro. Agora
+   ela exige `usar_consultor`, e a reversão de 23/09 pôs o verbo na concessão em
+   massa da `0071` — **nenhum cargo existente perde a aba no deploy**. O que
+   sobra é o cargo **novo**, que continua nascendo sem `usar_consultor` (D7 não
+   foi revertida, só a concessão em massa). Marque o verbo nos cargos novos que
+   devem ter a aba.
+2. **Equipe.** A entrevista de 23/09 já decidiu isso — `gerir_cargos ⇒
+   gerir_pessoas` **vale**, e a `0071` (BLOCO E) concede `gerir_pessoas` a todo
+   cargo que já tinha `gerir_cargos`, antes do gatilho. Este item fica só como
+   registro de que a decisão foi tomada; nada pendente aqui.
+
+**Por que só você:** é a matriz de alçadas da SUA empresa (`3.1`). Nenhum agente
+sabe quem deve falar com o Consultor.
+
+**Custo de não fazer:** um cargo **novo** criado sem `usar_consultor` some com a
+aba Consultor para quem o ocupa, sem aviso.
+
+**Detalhe:** dívida 272 (Consultor, ainda aberta) e 273 (Equipe, fechada em
+23/09) do `ROADMAP-EMPRESA.md`; spec D7, D9 e §4.2.
 
 ---
 

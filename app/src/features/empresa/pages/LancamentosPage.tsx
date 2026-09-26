@@ -125,6 +125,11 @@ export function LancamentosPage() {
   // cabeçalho de `useGastosData.ts`).
   const { loading, erro, categorias, contas, transacoes, adicionarGasto, editarGasto } = useGastosData({
     todosOsTipos: true,
+    // Fase Hierarquia (22/09): a lista de contas vem da view, e nao da tabela.
+    // Um cargo com `lancar` e sem `ver_contas` nao alcanca `public.contas` --
+    // sem isto, o seletor da linha rapida ficaria vazio e lancar pararia de
+    // funcionar para o cargo mais comum do produto.
+    contas: 'para-escolha',
   });
 
   // Task 8: mesmo hook que `GastoPorSetor.tsx` já usa — `data` some enquanto

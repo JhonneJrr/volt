@@ -13,7 +13,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { expect, test } from 'playwright/test';
-import { itensParaNav } from '../src/features/empresa/itensDeNavegacao';
+import { VINCULO_QUE_VE_TUDO, itensParaNav } from '../src/features/empresa/itensDeNavegacao';
 import { paths } from '../src/routes/paths';
 import { ANCORA_DOS_TITULOS, destinoDeTitulo, destinoPreservandoAba } from '../src/features/empresa/destinoDeTitulo';
 
@@ -226,9 +226,9 @@ const ROTULOS_DA_NAV: readonly string[] = [
 ];
 
 test('(d) a nav tem exatamente estes rotulos, nesta ordem', () => {
-  expect(itensParaNav(true).map((i) => i.rotulo)).toEqual(ROTULOS_DA_NAV);
+  expect(itensParaNav(true, VINCULO_QUE_VE_TUDO).map((i) => i.rotulo)).toEqual(ROTULOS_DA_NAV);
   // Sem `gerir_pessoas`, so Hierarquia sai — o resto e identico.
-  expect(itensParaNav(false).map((i) => i.rotulo)).toEqual(
+  expect(itensParaNav(false, VINCULO_QUE_VE_TUDO).map((i) => i.rotulo)).toEqual(
     ROTULOS_DA_NAV.filter((r) => r !== 'Hierarquia'),
   );
 });
@@ -237,7 +237,7 @@ test('(d) o item medido pelo teste de foco por Tab existe e esta na posicao que 
   const spec = lerTeste('visual-empresa', 'nav-retratil.spec.ts');
   const rotulo = /const ITEM_DO_FOCO = '([^']+)'/.exec(spec)?.[1];
   expect(rotulo, 'ITEM_DO_FOCO sumiu de nav-retratil.spec.ts').toBeTruthy();
-  const indice = itensParaNav(true).findIndex((i) => i.rotulo === rotulo);
+  const indice = itensParaNav(true, VINCULO_QUE_VE_TUDO).findIndex((i) => i.rotulo === rotulo);
   expect(
     indice,
     `nav-retratil.spec.ts tabula ate "${rotulo}", que nao esta mais na nav`,
@@ -382,7 +382,7 @@ test('(a-e) a absorcao esta COMPLETA: Pendencias sumiu do codigo, da nav e das r
   expect(citam, `codigo ainda referencia PendenciasPage: ${citam.join(', ')}`).toEqual([]);
 
   // (d) a nav perdeu o item, e "Contas" subiu para o 3o lugar.
-  const rotulos = itensParaNav(true).map((i) => i.rotulo);
+  const rotulos = itensParaNav(true, VINCULO_QUE_VE_TUDO).map((i) => i.rotulo);
   expect(rotulos).toContain('Contas');
   expect(rotulos).not.toContain('Pendências');
   expect(rotulos[2]).toBe('Contas');

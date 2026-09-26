@@ -5,3 +5,8 @@ graphify-out/graph.json merge=graphify
 # o diretorio inteiro (o LEIA-ME.md junto e inofensivo com eol=lf) evita
 # esquecer um hook novo linha por linha.
 .githooks/* text eol=lf
+
+# Migrations sao lidas por specs que ancoram em 
+ (0069-sondas); no Windows o
+# autocrlf=true as entregava em CRLF e o spec ficava vermelho por ambiente.
+*.sql text eol=lf

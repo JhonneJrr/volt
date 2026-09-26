@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '../../components/ui';
 import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
-import { useOportunidades } from '../../lib/hooks';
+import { useNomesDeClientes, useOportunidades } from '../../lib/hooks';
 import { ComissoesDoEspaco } from './components/ComissoesDoEspaco';
 import { PedidosDoEspaco } from './components/PedidosDoEspaco';
 import { PoliticaDoEspaco } from './components/PoliticaDoEspaco';
@@ -82,6 +82,10 @@ export function VendasPage() {
   // Comercial (T9). Resolve cliente e oportunidade AQUI, uma vez, em vez de
   // `PedidosDoEspaco` importar `useOportunidades` só para isso.
   const novoParam = searchParams.get('novo');
+  //  ANEXO 2 da Task 11: o nome do cliente vinha por embed do PostgREST
+  //  (`cliente:clientes(nome)`), que voltaria `null` para quem tem o verbo
+  //  deste modulo e nao tem `ver_comercial`. Vem da view `clientes_para_escolha`.
+  const nomesDeClientes = useNomesDeClientes(espacoId);
   const oportunidades = useOportunidades(espacoId);
   const oportunidadeOrigem = oportunidades.data?.find((o) => o.id === novoParam) ?? null;
   const oportunidadeParaNovoPedido =
@@ -89,7 +93,7 @@ export function VendasPage() {
       ? {
           oportunidadeId: oportunidadeOrigem.id,
           clienteId: oportunidadeOrigem.cliente_id,
-          clienteNome: oportunidadeOrigem.cliente?.nome ?? '—',
+          clienteNome: nomesDeClientes.get(oportunidadeOrigem.cliente_id) ?? '—',
         }
       : null;
 

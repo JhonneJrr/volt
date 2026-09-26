@@ -27,12 +27,12 @@
 import { expect, test } from 'playwright/test';
 import type { Page, Route } from 'playwright/test';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
-import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+import { VINCULO_QUE_VE_TUDO, itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 
 // Os itens da nav com `gerir_pessoas`, DERIVADOS de `itensParaNav` (T23): a
 // absorção de Pendências por Contas levou a lista de 14 para 13, e um número
 // cravado transforma cada absorção em "teste vermelho que ninguém entende".
-const ITENS_DA_NAV = itensParaNav(true).length;
+const ITENS_DA_NAV = itensParaNav(true, VINCULO_QUE_VE_TUDO).length;
 
 const UID = 'admin-vindo-da-recepcao';
 const EMPRESA_ID = 'espaco-torres-consultoria';
@@ -119,6 +119,21 @@ async function prepararRede(
       contentType: 'application/json',
       body: JSON.stringify(
         rede.criouEspaco ? [{ id: EMPRESA_ID, nome: 'Torres Consultoria', pessoal: false }] : [],
+      ),
+    }),
+  );
+
+  // Fase Hierarquia (22/09): a barra passa a depender de `useMeuVinculo`. Quem
+  // passa por este fluxo é o DONO da empresa que acabou de nascer -- o mesmo
+  // raciocínio do mock de `espacos_onde_posso` logo abaixo.
+  await page.route('**/rest/v1/espaco_membros*', (rota) =>
+    rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        rede.criouEspaco
+          ? [{ usuario_id: UID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true }]
+          : [],
       ),
     }),
   );

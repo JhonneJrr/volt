@@ -18,12 +18,12 @@
 import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
-import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+import { VINCULO_QUE_VE_TUDO, itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 
 // Os itens da nav com `gerir_pessoas`, DERIVADOS de `itensParaNav` (T23): a
 // absorção de Pendências por Contas levou a lista de 14 para 13, e um número
 // cravado transforma cada absorção em "teste vermelho que ninguém entende".
-const ITENS_DA_NAV = itensParaNav(true).length;
+const ITENS_DA_NAV = itensParaNav(true, VINCULO_QUE_VE_TUDO).length;
 
 const UID = 'admin-real-provider';
 const EMPRESA_ID = 'empresa-do-admin-real';
@@ -229,6 +229,12 @@ test('N1 (revisão): um refetch que FALHA não apaga o app de empresa que já es
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   // Task 10: nav com os 8 itens exige o mock — mesma guarda dos testes acima.
   await interceptarRest(page, 'rpc/espacos_onde_posso', [EMPRESA_ID]);
+  // Fase Hierarquia (22/09): a barra passa a depender de `useMeuVinculo`. Este
+  // teste prova o refetch que falha, não a permissão -- o vínculo de dono
+  // mantém a barra completa.
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: UID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
   await page.route('**/rest/v1/espacos*', (rota) => {
     chamadasEspacos += 1;
     if (chamadasEspacos === 1) {

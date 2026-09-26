@@ -31,7 +31,7 @@ estados que ele espera e a "saída principal" que a tela precisa entregar.
 | **Metas** | 10–11 | `1.2` definição de metas e budget | Metas e budget |
 | **Contas** ✅ | fase 5, Task 8 · **fase Contas (setor 12), 16–20/09** | `12.1` contas a receber · `12.3` contas a pagar · `12.4` conciliação bancária · `12.5` fluxo de caixa | Onde o dinheiro está — tela única de seis blocos que absorveu "Pendências"; o LED `emDesenvolvimento` da nav foi apagado em 20/09 (medido) |
 | **Análises** ✅ | fase 5, Tasks 15–16 | `2.5` forecast e previsibilidade · `2.6` análise orçado x realizado · `2.4` rentabilidade por contrato (só o rótulo, calculado por setor — medido 15/09) | Tendência na janela de 3/6/12 meses |
-| **Hierarquia** ✅ | fase 2B, publicada | `14.2` cadastro e cargo · `3.1` **matriz de alçadas** · `3.5` controle de acessos · `14.6` avaliação e desligamento | Alçadas e conformidade |
+| **Hierarquia** ✅ | fase 2B, publicada · **fase Hierarquia (verbos `ver_<modulo>`), 22-23/09** | `14.2` cadastro e cargo · `3.1` **matriz de alçadas** (⚠️ por MÓDULO desde 22/09 — ver nota) · `3.5` controle de acessos (idem) · `14.6` avaliação e desligamento | Alçadas e conformidade |
 | **Consultor** | — (Edge Function no ar) | `1.5` análise de resultado mensal · `2.5` forecast | Leitura do resultado |
 
 ⚠️ **`2.1` chama-se "Orçamento por centro" no mapa e "Orçamento por centro de
@@ -40,6 +40,15 @@ exatamente o motor de permissões que a fase 2B entregou: cargo com `permissoes`
 e `escopo`. A fase que acabou não foi um desvio; entregou `3.1` e `3.5` do setor
 3 — o setor segue parcial (`3.2`, `3.4` e `3.6` sem nada, `3.3` só trilha de
 autoria; ver retrato medido em 15/09 abaixo).
+
+⚠️ **`3.1` e `3.5` passaram a valer POR MÓDULO desde 22-23/09 (fase
+Hierarquia).** O placar **não muda** — as duas já estavam ✅ desde a fase 2B, e
+esta fase aprofunda o que já estava marcado, não cobre processo novo: a matriz
+de alçadas e o controle de acessos, que antes recortavam só `transacoes` (por
+escopo), passam a recortar TODOS os módulos operacionais (Vendas, Contratos,
+Faturamento, Suporte, Contas, Orçamento, DRE/Análises, Comercial), cada um
+atrás do próprio verbo `ver_<modulo>` (`app/src/lib/permissoes.ts`). Ver
+`docs/ROADMAP-EMPRESA.md`, seção "Da fase Hierarquia".
 
 ---
 

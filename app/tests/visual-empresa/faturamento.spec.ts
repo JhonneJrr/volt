@@ -213,7 +213,6 @@ async function mockarRede(page: import('playwright/test').Page) {
     'transacoes',
     'pedido_itens',
     'pedido_parcelas',
-    'clientes',
     'contratos',
     'contrato_assinaturas',
     'contas',
@@ -229,6 +228,19 @@ async function mockarRede(page: import('playwright/test').Page) {
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
     );
   }
+  //  ANEXO 2 da Task 11: o nome do cliente NAO vem mais embutido na cobranca
+  //  (`contrato:contratos(..., cliente:clientes(nome))`) -- ele voltaria `null`
+  //  para um cargo com `ver_faturamento` e sem `ver_comercial`. A pagina o le da
+  //  view `clientes_para_escolha`, e o glob abaixo atende as duas rotas.
+  await page.route('**/rest/v1/clientes*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: 'cli-1', espaco_id: 'usuario-mock', nome: 'Padaria Central', tem_documento: true },
+      ]),
+    }),
+  );
   await page.route('**/rest/v1/rpc/membros_do_espaco*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );

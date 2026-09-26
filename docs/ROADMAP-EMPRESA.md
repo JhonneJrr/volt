@@ -2605,7 +2605,7 @@ dos consertos desta rodada, não defeitos remanescentes.
 | 154 | **Editar rascunho não deixa rastro.** A trilha começa na análise: quem mudou o valor de um rascunho três vezes antes de enviar não aparece em lugar nenhum |
 | 155 | **`indice_reajuste` é texto livre** — não há tabela de índices nem série histórica; o sistema **não calcula** reajuste. ⚠️ Nesta fase nem registra percentual: só o nome do índice, e nada o lê |
 | 156 | **Contrato não tem itens** — o objeto é texto livre, espelho de `pedido_itens.descricao` (dívida 123: não há catálogo de produtos neste banco) |
-| 157 | **`contratos` é legível por todo membro do espaço, com valores** — transversal como `projetos` e `oportunidades`, mas com o valor de cada cliente à vista |
+| 157 | ~~**`contratos` é legível por todo membro do espaço, com valores**~~ — **FECHADA em 22/09** pela fase Hierarquia: `contratos_select` (0071 BLOCO A) exige `ver_contratos` e recorta por escopo (setor/autor), como `transacoes_select`. As três filhas (`contrato_aditivos`, `contrato_cobrancas`, `contrato_assinaturas`) passaram a delegar ao pai |
 | 158 | **`renovacao_automatica` é um booleano que não renova nada** — registro do combinado, insumo do `9.4` (setor 9, fora desta fase) |
 | 159 | **Não há versionamento de minuta nem cláusula padrão** (`17.1`) — o setor 17 (Jurídico) está **fora de escopo** por decisão do dono |
 | 160 | **`supabase/schema.sql` continua desatualizado** e a lacuna cresce com duas tabelas |
@@ -3427,6 +3427,255 @@ sem `page.goto()`, cache quente de verdade). Conserto: `chegadaTratada` só é
 marcado DEPOIS que `scrollIntoView`/`focus` de fato rodam, nunca antes de
 agendar o quadro. `<StrictMode>` continua ligado.
 
+### Dívidas 262 a 265 — a campanha do Consultor, PAUSADA em 22/09
+
+A numeração pula 258–261 porque essas vivem no `worktree-contas`
+(recolher/expandir, sem push). O brainstorm está feito e as decisões do dono
+estão fechadas; **tudo em
+`docs/superpowers/specs/2026-09-22-consultor-campanha-pausada.md`** — quem
+retomar não refaz o brainstorm. O dono pausou para consertar a Hierarquia
+antes (os cargos não acompanharam os setores novos), e a fase 3 depende disso.
+
+| # | Dívida |
+|---|---|
+| 262 | 🔴 **Consultor, fase 1 — fundação do chat.** Quatro bugs medidos (apagar limpa a tela antes do DELETE e o índice `uq_conversas_usuario_ativa` da 0013 empurra o app para "só em memória"; estado local nunca substituído pelo banco após o 1º load; sem `AbortController` ao desmontar; erros nunca persistidos e sem estado `enviando/falhou` por mensagem) + abas de várias conversas por espaço, com o autor marcado. Decisões: visibilidade autor + dono/admin; verbo novo `auditar_consultor`; abordagem A (estender `conversas`/`mensagens` com `espaco_id`) |
+| 263 | **Consultor, fase 2 — trilha de ações.** Tabela `consultor_acoes` ligando cada registro gravado à conversa/mensagem/proposta, `transacoes.origem = 'consultor'` (hoje grava `'manual'`, `useConsultor.ts:292`), painel recolhível na aba. Não existe tabela de auditoria no app |
+| 264 | **Consultor, fase 3 — cobertura.** Ele **não enxerga** Comercial, Vendas, Contratos, Faturamento, Suporte, Hierarquia, Fiscal, Contas/títulos nem Investir (parou na Fase 21). Regra do dono: "pode tudo que a conta pode, nada além" — já é a arquitetura (JWT do usuário + hooks da tela), e toda tool nova segue isso. Depende da Hierarquia e da dívida 44 (cota) |
+| 265 | O lado **Pessoal** (`/consultor`) **fica sem abas** por decisão do dono (22/09); recebe só os consertos da 262 |
+
+## Da fase Hierarquia — verbos `ver_<modulo>`, doze rotas guardadas e a matriz de cargo (22-23/09)
+
+⚠️ **IMPLEMENTADA no worktree `hierarquia`, NÃO aplicada em produção e NÃO
+publicada.** As duas migrations (`0070`/`0071`) ficam escritas e provadas em
+PGlite; aplicá-las pelo pooler e dar `git push` são atos do dono, com pré-voo
+— itens A e B do `PENDENTE-DO-DONO.md`.
+
+Spec: `docs/superpowers/specs/2026-09-22-hierarquia-ver-por-modulo-design.md` ·
+Plano: `docs/superpowers/plans/2026-09-22-hierarquia-ver-por-modulo.md` (13
+tarefas — a spec estimou 12; a `0070` ganhou tarefa própria por causa do
+`55P04`) · Ledger: `.superpowers/sdd/2026-09-22-hierarquia-ver-por-modulo/progress.md`.
+
+**A régua da fase:** sem o verbo de leitura `ver_<modulo>` do cargo, o
+funcionário não vê a aba, não abre a rota e não recebe a linha do banco — a
+mesma disciplina que `transacoes_select` já aplicava, estendida aos outros
+módulos operacionais. Prova de aceitação do dono, literal: *"se eu botar só
+consultor, eu veria apenas o consultor e os lançamentos?"* — sim, e é o que a
+fumaça da T13 prova.
+
+**Dono ausente entre 22/09 e a manhã de 23/09** ("siga sem mim" + opção
+completa, push e migration travados): as decisões tomadas nesse intervalo
+estão em `.superpowers/sdd/2026-09-22-hierarquia-ver-por-modulo/decisoes-na-ausencia.md`,
+todas revistas em entrevista (`AskUserQuestion`) quando o dono voltou. **Duas
+foram revertidas nessa entrevista:**
+
+- **D9 — Equipe entra na coerência.** O orquestrador tinha assumido, na
+  ausência, que `gerir_cargos` ficava ISENTO da regra "ação implica `ver`"
+  (`ACOES_SEM_VER` com dois verbos). O dono reverteu: `gerir_cargos ⇒
+  gerir_pessoas` **vale**, e a `0071` (BLOCO E) passou a conceder
+  `gerir_pessoas` a todo cargo que já tinha `gerir_cargos`, **antes** do
+  gatilho entrar em vigor — só `gerir_categorias` continua isenta.
+- **`usar_consultor` entra na concessão em massa da 0071.** A spec original
+  (D7) previa que só quem tivesse o verbo mantivesse a aba Consultor no
+  deploy. O dono decidiu que **ninguém perde a aba no deploy**: a concessão em
+  massa passou a dar `usar_consultor` a todo cargo existente também — cargo
+  **novo** continua nascendo sem ele.
+
+**O conselho (22/09) decidiu D6** — a forma dos cadastros compartilhados
+(`contas`, `clientes`, `fornecedores`): Crítico Metodológico mediu que nenhuma
+fonte de mercado documenta o comportamento da lista cruzada (foi inferido);
+Advogado do Diabo apontou que a opção A (cadastro visível a todo membro,
+tela escondendo) manteria a policy aberta — contra a doutrina do repo "quem
+barra é o RLS" — e repetiria a dívida 157 em mais três tabelas; Sintetizador
+recomendou a opção B. **Decisão: opção B** — o cadastro fica atrás do verbo do
+módulo DONO dele, e os outros módulos leem uma view restrita (id + nome, mais
+`tem_documento` em clientes) liberada pelo verbo de quem CONSOME. Registrado
+em §2.1 da spec.
+
+### O que entrou
+
+- **`lib/permissoes.ts`**: os oito verbos novos (`ver_contas`,
+  `ver_orcamento`, `ver_dre_analises`, `ver_comercial`, `ver_vendas`,
+  `ver_contratos`, `ver_faturamento`, `ver_suporte`), `MODULOS` (o mapa módulo
+  × verbo × ações que a navegação, a rota, o Painel e a tela de cargo passam a
+  ler) e as quatro funções puras de coerência (`temVerbo`, `podeVerModulo`,
+  `fecharCoerencia`, `desmarcarModulo`).
+- **`0070_verbos_ver_modulo.sql`** (+ `rollback/0070_down.sql`): só os oito
+  `alter type ... add value`, sozinhos numa transação própria — o `55P04` não
+  deixa usar um valor de enum na MESMA transação que o cria, e por isso ela é
+  uma tarefa própria do plano (a spec original a contava junto da fase).
+  Com ela, `permissao_cargo` passa de **19 para 27 valores** — o número que
+  `app/tests/permissoes.spec.ts` afere contra o enum lido das migrations, e a
+  razão de a Task 1 deixar um teste vermelho de propósito até a Task 2 fechar.
+- **`0071_ver_por_modulo.sql`** (+ `rollback/0071_down.sql`): quatorze
+  policies de SELECT reescritas (pedidos, contratos + as três filhas
+  `contrato_aditivos`/`contrato_cobrancas`/`contrato_assinaturas`,
+  oportunidades, faturas, fatura_itens, chamados, orçamentos, metas, contas,
+  fornecedores, clientes), duas views restritas de escolha
+  (`contas_para_escolha`, `clientes_para_escolha` — mais `contratos_para_escolha`,
+  que entrou na Task 11b por pedido do dono), sete RPCs `security definer`
+  passando a cobrar o verbo do módulo, uma coluna nova com backfill
+  (`oportunidades.criado_por`), um gatilho de coerência
+  (`trg_cargos_coerencia_de_modulo`) e a concessão em massa (BLOCO E) que dá
+  os oito `ver_<modulo>` — mais `usar_consultor` e, para quem já tinha
+  `gerir_cargos`, `gerir_pessoas` — a **todo** cargo existente (D5: ninguém
+  perde acesso no deploy).
+- **Navegação, rotas, Painel e tela de cargo**: a barra lateral (Task 8) e as
+  doze rotas de módulo (`RotaPorModulo`, Task 9) passam a exigir o `ver` antes
+  de mostrar item ou montar tela; o Painel (Task 10) esconde bloco a bloco
+  pelo mesmo verbo, sem disparar a busca do bloco escondido; a tela de cargo
+  (Task 12) vira uma matriz — uma linha por módulo, "Ver" de um lado e as
+  ações do outro, com a coerência (marcar ação marca o `ver`; desmarcar o
+  `ver` desmarca as ações) resolvida numa escrita só.
+- **Listas de escolha** (Tasks 11 e 11b): sete telas que ofereciam conta ou
+  cliente por embed/consulta direta ao cadastro passaram a ler pelas views
+  restritas — a linha rápida de Lançamentos (`useGastosData`) incluída, achado
+  da execução que a spec não nomeava e que, sem ele, deixaria "lançar" de
+  funcionar para o cargo mais comum do produto (sem `ver_contas`).
+  ⚠️ **Sete, não oito**: o plano contava `LancamentosPage` e `useGastosData`
+  como duas telas, e são o mesmo caminho — a página recebe a lista do hook.
+  Medido no fecho: nove arquivos de `features/` consomem os hooks de escolha
+  (quatro páginas, quatro componentes de diálogo/ficha) mais o próprio
+  `useGastosData`; "sete telas" é a contagem de TELAS que o usuário abre.
+- **A fumaça** (Task 13, este fecho): `ver-por-modulo-fumaca.spec.ts` — quatro
+  casos provando a prova de aceitação do dono, literal.
+
+### Portão completo do controlador, fechado em HEAD `f937ffb` — o que ele pegou que treze revisões por tarefa não pegaram
+
+Da T13 sozinha (`ver-por-modulo-fumaca.spec.ts` 4 passed; `hierarquia.spec.ts`
+27 passed; `gasto-por-setor-grafico.spec.ts` 2 passed; `matriz-de-cargo.spec.ts`
+7 passed; `cargo-novo-nasce-base.spec.ts` 2 passed; `vendas.spec.ts` 3 passed;
+`tsc`/`lint` limpos) até o portão em série, com a onda de conserto da revisão
+de branch tripla no meio, o placar final é:
+
+| Suíte | Resultado |
+|---|---|
+| `lint` | limpo (só avisos pré-existentes, zero `jsx-a11y`) |
+| `build` | limpo |
+| `unit` | **1647 passed** |
+| `visual-empresa` | **649 passed / 0 failed** |
+| `visual` | **219 passed / 2 skipped**, com o único `mare.spec.ts:305` da rodada cheia **verde isolado** (14 passed / 2 skipped) — a mesma armadilha de CPU disputada que o `CLAUDE.md` do repo já documenta nominalmente para esse arquivo, não dívida nova desta fase |
+
+Dois achados são do PORTÃO em si, não da revisão de branch (a lista completa
+da revisão de branch — sete objetos planos, a mentira de navegação da paleta,
+o achado honesto de erro — está na seção "Onda de conserto do fecho" abaixo):
+
+- 🔴 **Um bug de aplicação real, achado por mutação** (`f937ffb`): `aindaResolvendoNav`
+  confiava no vínculo **antes** de `espacoId` convergir do espaço pessoal para
+  o da empresa — como `useMeuVinculo` é chaveado por `espacoId`, o resolve
+  rápido sob a chave velha montava `<NavEmpresa>` um render cedo, a troca de
+  chave voltava a pendente e desmontava, e o teste de layout amostrava o vão.
+  Corrigido exigindo também `espacoId === empresaDoUsuario.id`. Provado por
+  mutação: com o conserto, **20/20** em rodadas isoladas repetidas; tirando a
+  cláusula, **9/15** vermelhos com o mesmo `TypeError`. Achado só pelo portão
+  rodando a suíte visual cheia — nenhuma das treze revisões por tarefa nem os
+  três revisores de branch (que leram código, não rodaram browser) o viram.
+- **Uma asserção frágil, corrigida sem tocar comportamento** (`5f94d9f`):
+  `painel-hub.spec.ts:656` fazia `not.toContainText('1.2')` lendo o **cartão
+  inteiro** do microprocesso, que também tem "R$ 1.200,00" na tabela acessível
+  — o "1.2" da moeda colidia com o "1.2" do rótulo. Escopada ao seletor
+  `rotulo-microprocesso` e provada por mutação (trocar `2.4` por `1.2` no
+  código deixa o teste vermelho de novo). Ver dívida 298.
+
+### Dívidas 266 a 273 — as da spec/plano, medidas ao fechar
+
+| # | Dívida |
+|---|---|
+| 266 | **Escopo em `clientes`, `contas` e `fornecedores` continua sendo só o espaço** — cadastro não tem setor nem autor. Vhsys tem "Somente deste usuário" para Clientes; é candidato de fase futura (spec §9) |
+| 267 | **`projetos` continua transversal** — decisão de 03/09, não reaberta nesta fase |
+| 268 | **Policies de ESCRITA não ganharam a perna do `ver`** — a coerência é imposta pelo gatilho `trg_cargos_coerencia_de_modulo`, que torna impossível ter a ação sem o `ver`. Se o gatilho cair, escrever sem poder ler volta a ser possível |
+| 269 | **`ver_dre_analises` E `ver_contas` NÃO fecham `transacoes` — a dívida tem DOIS nomes, e o segundo entrou na onda de 24/09.** (a) **DRE e Análises:** não há tabela `dre` nem `analises`; as duas abas calculam sobre `transacoes`, que continua recortada só por escopo. `ver_dre_analises` governa aba, rota e blocos do Painel, e o ponto de aplicação dele na `0071` é a concessão em massa (BLOCO E) e a asserção G2 — ele **não** está em `INERTE_POR_DECISAO` nem em `MOTOR_PENDENTE`, e não pode estar (o varredor o encontra na migration). (b) **CONTAS, ao lado dela, e por um caminho que parece fechado e não é:** os títulos a pagar/receber **SÃO linhas de `transacoes`**, lidas pela view `titulos_em_aberto` (que é `security_invoker`, logo herda `transacoes_select`), e `titulo_baixas_select` **delega a `transacoes`** — então um cargo **sem `ver_contas`** continua lendo **título, valor, vencimento e fornecedor** dentro do escopo dele, pela API e pela própria view. O que `ver_contas` fecha é o **nome da conta, o saldo, a conciliação, o cadastro de fornecedores e as quatro RPCs** (`posicao_de_caixa`, `titulos_por_faixa`, `projecao_de_caixa`, `saldo_efetivado_da_conta`). Consequência real, para os dois: **quem não tem o verbo continua somando pela API** o que a aba não mostra. 🔴 **Não saia do item 83 acreditando que Contas ficou fechada** — ela ficou fechada do lado das CONTAS, não do lado dos TÍTULOS |
+| 270 | **O Consultor de quem não tem `ver_orcamento` fica mais pobre** — `useInsightProativo` lê orçamentos e metas, que agora exigem o verbo. Texto mais pobre, nunca número errado |
+| 271 | **A concessão em massa da 0071 dá os oito verbos a TODO cargo** (D5) — ninguém perde acesso no deploy, e por isso **nenhum controle novo vale até o dono apertar os cargos na tela** |
+| 272 | **Um cargo legado sem `usar_consultor` PERDE a aba Consultor no instante do deploy** (D7) — hoje ela aparece para todo membro, e a concessão em massa dá só os **oito** `ver_<módulo>`; `usar_consultor` não é um deles. A spec autoriza D7 explicitamente, então a concessão **não** muda; conceder o verbo aos cargos que devem manter o Consultor é **decisão do dono**, e vai para `PENDENTE-DO-DONO` |
+| 273 | ~~**`gerir_cargos` NÃO implica `gerir_pessoas`**~~ — **FECHADA em 23/09** pela decisão do dono D9 (entrevista ao voltar, revertendo o que o orquestrador tinha assumido na ausência): `gerir_cargos ⇒ gerir_pessoas` **VALE**. O módulo Equipe **entrou** na tabela do gatilho (`trg_cargos_coerencia_de_modulo`, sete módulos agora — os seis com `ver_<modulo>` mais Equipe), e o BLOCO E da `0071` faz o backfill explícito ANTES do gatilho: todo cargo legado com `gerir_cargos` ganha `gerir_pessoas` na mesma migration, nunca a tela "consertando" sozinha. `ACOES_SEM_VER` (`lib/permissoes.ts`) fica com **uma** exceção só, `gerir_categorias` — categorias são base |
+
+🔴 **A dívida 269 é a mais importante da lista, e ela é honesta:** esta fase
+**não** fecha a leitura de `transacoes` por API para quem não vê DRE. O escopo
+continua sendo o único recorte dessa tabela, e mudá-lo mexeria em Lançamentos,
+que é o módulo base. **Não a esconda no meio das outras.**
+
+🔴 **A 272 é a única em que alguém PERDE acesso no deploy**, e ela contrasta com
+D5 ("ninguém perde acesso"). A spec resolve a tensão a favor de D7 — o Consultor
+passa a exigir `usar_consultor` — mas o dono tem de **saber** disso antes de
+aplicar, não descobrir pelo funcionário reclamando.
+
+⚠️ **272 já está PARCIALMENTE resolvida pela reversão de 23/09** (ver acima):
+`usar_consultor` entrou na concessão em massa, então nenhum cargo **existente**
+perde a aba no deploy. O que sobra da 272 é só o cargo **novo**, que continua
+nascendo sem o verbo (D7 não foi revertida, só a concessão em massa).
+
+### Dívidas 274 a 284 — achados da execução (Tasks 1-12), medidos no ledger
+
+| # | Dívida |
+|---|---|
+| 274 | **Blobs `.ts`/`.tsx` commitados em CRLF** (medido: `migration-0064.spec.ts` com milhares de CR no blob `d3159ef`) — edições em LF viram milhares de linhas de churn, e o Edit tool reescreve fim de linha na primeira edição. `.gitattributes` só cobre `*.sql` (`eol=lf`, commit `4a17a07`). Decisão do dono: `* text=auto` + renormalização em commit próprio (custo: um commit gigante, uma vez) |
+| 275 | **`RotaHierarquia` devolve `null` em voo** (`router.tsx` ~142) enquanto `RotaPorModulo` mostra `EsqueletoDeRota` — divergência medida na Task 9, uniformizar numa fase futura |
+| 276 | **`c_pos` (posição da perna do verbo) e B2 (`fatura_itens_select`) dependem do texto que o `pg_get_expr` emite** — provado no PGlite 18.3, produção é 17.6. Fail-closed (a 0071 inteira rola de volta se o texto não bater); mitigação é o pré-voo do item A de `PENDENTE-DO-DONO`. ⚠️ **Medição do revisor de branch (24/09): o risco é MENOR do que esta frase sugeria** — a regex já traz `(public\.)?` nas DUAS pontas, então o prefixo de schema que a produção pudesse emitir já casa. A frase foi ajustada; o código não mudou |
+| 277 | **A2/B1/C1 aferem presença+adjacência, não estrutura** — `((membro AND verbo) OR true)` passaria pelo check estático (medido pelo Codex); a prova de fail-closed de verdade é a spec de runtime (escopo sem verbo → zero linhas), não o check estático |
+| 278 | **`saldo_efetivado_da_conta` filtra (devolve 0) em vez de levantar** — decisão A1, confirmada pelo dono em 23/09; alcança `abrir_conciliacao`/`fechar_conciliacao`; o gatilho de coerência (`conciliar_banco ⇒ ver_contas`) é o que impede saldo 0 gravado por engano. Se o gatilho for relaxado um dia, reabrir esta dívida |
+| 279 | **`useTitulosDoPainel` sem `useMemo`** (`blocosDeCaixa.tsx:14-23`, por desenho do plano) e `periodoDoMesCorrente` sem o tipo `PeriodoDoMes` (`format.ts` ~246) |
+| 280 | **Foto do catálogo do teste sobe-desce-sobe casa policy só por `policyname`** (`migration-0071-coerencia.spec.ts` ~386-392) — uma policy homônima em outra tabela mascararia; o BLOCO G exige o par (`tablename` + `policyname`) |
+| 281 | **`hierarquia-fabricas.ts` cresceu** (seis ou mais semeadores, 345+ linhas desde a Task 4, mais ainda depois) — quebrar por família na próxima fase que o tocar |
+| 282 | **Rollback `0071_down.sql` NÃO remove `usar_consultor` nem `gerir_pessoas`** concedidos em massa — o conjunto prévio (quem tinha os dois antes da 0071) é irrecuperável; limite documentado no cabeçalho do arquivo |
+| 283 | **Regex de `migration-0070.spec.ts:68`** não cobre `alter ... rename value` — redundante com o `toBe` por índice logo acima, achado da revisão da Task 2 |
+| 284 | **Comentários SQL desta fase (`comment on column oportunidades.criado_por` e os demais) usam texto ASCII, não os caracteres tipográficos do plano** (`·`, `—`, aspas curvas) — é a regra dura de migration (Global Constraints), nada a corrigir, só registrar que o padrão é texto |
+
+### Dívidas 285 a 288 — sobras cosméticas das re-revisões (Tasks 11b e 12), registradas e NÃO corrigidas nesta tarefa
+
+| # | Dívida |
+|---|---|
+| 285 | **`useContratosPorPedido`: o ramo `isError` não tem teste** — só o `isPending` está provado (achado da re-revisão da Task 11b) |
+| 286 | **`PedidosDoEspaco.tsx:449-457`: o traço "—" aparece e some** para quem não tem coluna de contrato — cosmético, achado da re-revisão da Task 11b |
+| 287 | **A perna `ver_vendas` da view `contratos_para_escolha` ficou sem teste ENTRE empresas** — os dois testes de vazamento existentes passaram a usar `ver_contratos`. Coberta ESTRUTURALMENTE por `espacos_meus()` + `p.espaco_id = c.espaco_id` (a mesma amarração que protege o resto da view), mas sem um teste próprio que exercite especificamente a perna de Vendas entre dois espaços |
+| 288 | **Suspeita de bug pré-existente de desmontagem de aba em `HierarquiaPage.tsx`** — medido na T13 ao consertar `tests/visual/hierarquia.spec.ts`: depois de abrir a aba Cargos (que auto-seleciona o primeiro cargo e monta a matriz `CamposDeCargo`) e trocar para a aba Setores, o rowheader do módulo "Comercial" da matriz continua no DOM junto do link da nav — mesmo o código condicionar `aba === 'cargos'` na montagem do painel. A T12 já suspeitava disso (achado que motivou a colisão de seletor); esta tarefa só provou de novo e escopou o teste a `#painel-setores`, sem investigar a causa raiz. Precisa de sessão própria de debug |
+
+### Onda de conserto do fecho (24/09) — o que os TRÊS revisores de branch acharam
+
+Treze revisões por tarefa passaram por cima disto: **o inventário da spec §5.2
+não era exaustivo**. Sete objetos ficaram planos atrás de um verbo que a fase
+promete, e dois deles foram **medidos entregando dado pessoal**.
+
+| Item | Objeto | O que vazava | Conserto (dentro da `0071`) |
+|---|---|---|---|
+| A1 | `cliente_documentos_select` | **CPF/CNPJ** (medido pelo Codex em PGlite: `52998224725`) a qualquer cargo de escopo `tudo` | perna `ver_comercial` **e** a perna de escopo `tudo` da 0055, que é restrição deliberada e ficou |
+| A2 | `cliente_contatos_select` | **nome, e-mail, telefone e cargo** de pessoa física a qualquer membro (`espacos_meus()` puro) | união `ver_comercial` / `ver_suporte` / `atender_chamados` — os três consumidores reais |
+| A3 | `contrato_fechamentos_horas`, `contrato_saldo_consumos`, `contrato_fechamento_eventos` | **`valor_hora_excedente` e `valor_excedente` — dinheiro por contrato** a qualquer membro, apesar de o comentário da 0064 prometer "quem lê o CONTRATO" | delegação por `exists` a `contratos`; nas duas sem `contrato_id` o `exists` atravessa `contrato_fechamentos_horas` |
+| A4 | `pedido_comissoes_select` | base, percentual e valor de comissão a escopo `tudo` sem `ver_vendas` | perna `ver_vendas` antes das duas de alcance |
+| A5 | `fatura_tributos_select` | a apuração inteira a escopo `tudo` sem `ver_faturamento` (a 1ª perna liberava sozinha) | perna `ver_faturamento`, pernas de escopo verbatim |
+| A6 | RPC `comissoes_do_espaco` | `p.numero`, nome do cliente e `base`/`percentual`/`valor` por porta lateral (`security definer`) | guarda `ver_vendas` depois da de vínculo, em `coalesce(..., false)` |
+| A7 | RPC `periodos_a_fechar` | os períodos de fechamento com só o vínculo ativo | guarda `ver_suporte`, mesmo microprocesso de `consumo_de_horas` |
+| B1 | `DialogoAbrirChamado.tsx` | **bug de produto com efeito em DINHEIRO:** lia a tabela `contratos`, então sem `ver_contratos` a lista vinha vazia e **todo chamado nascia avulso — hora faturada por `valor_hora_avulsa` em vez de consumir o pacote**, sem sinal nenhum na tela | a view `contratos_para_escolha` ganhou `cliente_id`/`setor_id`/`politica_sla_id` e os dois verbos de Suporte (A8); o diálogo passou a lê-la por `useContratosVigentesDoCliente` |
+| B2 | `PaletaComandos.tsx` | **mentira de navegação:** os dois atalhos de títulos apareciam para quem não tem `ver_contas`, e o clique era jogado de volta ao Painel pela rota | filtro por `podeVerModulo(vinculo, 'contas')`, o mesmo espelho da barra |
+
+### Dívidas 289 a 295 — abertas pela onda de conserto (24/09)
+
+| # | Dívida |
+|---|---|
+| 289 | **O comentário da `0052:137-138` está VENCIDO** — ele chama `responsavel_id` de "metadado de negócio, não de permissão" e o proíbe de entrar em policy, mas a spec desta fase autorizou a perna `responsavel_id = auth.uid()` em `oportunidades_select`. A 0052 está em produção e é imutável; quem revoga o comentário é o cabeçalho do BLOCO A da `0071`. Nada a corrigir em SQL — só não se deixar guiar pelo comentário velho na próxima fase que tocar `oportunidades` |
+| 290 | **"Gerar pedido" do Comercial vira link morto sem `ver_vendas`** (`OportunidadesDoEspaco.tsx:75`) — o botão existe para quem tem `ver_comercial` e a rota `/empresa/vendas` está atrás de `ver_vendas`, então o clique cai no Painel. Mesma família do B2 desta onda, e **não** foi consertado aqui: a lista da onda não o autorizava |
+| 291 | **`resumoDoPedidoDeOrigem` degrada em silêncio sem `ver_vendas`** (`services/contratos.ts:473`) — a ficha do contrato mostra o vínculo com o pedido de origem lendo `pedidos`, que agora exige o verbo; sem ele o resumo some sem aviso. Não é dado errado, é dado ausente sem explicação |
+| 292 | **Cinco tabelas de configuração continuam PLANAS por decisão da 0064** — `suporte_configuracoes`, `calendarios_expediente`, `politicas_sla`, `vendas_politica` e `pedido_projetos` são legíveis por qualquer membro do espaço. São parâmetro, não dado de cliente; entram aqui para que a próxima fase saiba que a régua D1 não as alcança |
+| 293 | **A paleta de comandos não tem teste de permissão além do caso novo de B2** — os destinos de navegação vêm de `itensParaNav` (coberto por dois testes) e os atalhos de busca agora têm o par positivo/negativo de `ver_contas`; nenhum outro atalho futuro está protegido por teste |
+| 294 | **`abrir_conciliacao`/`fechar_conciliacao` dependem do GATILHO de coerência, não de um `42501` próprio** — o revisor Claude Opus argumenta que as duas deveriam levantar `42501` explicitamente em vez de depender de `saldo_efetivado_da_conta` filtrar (decisão A1, dívida 278) mais o gatilho `conciliar_banco ⇒ ver_contas`. O argumento dele, literal: a coerência de OUTRA tabela é o que hoje impede um saldo `0` de ser gravado como real; se o gatilho for relaxado um dia, o buraco volta em silêncio e o único sinal é um saldo zerado plausível. **Não corrigido nesta onda** — a lista não autorizava mexer nas duas RPCs de escrita |
+| 295 | **O rótulo do contrato no diálogo "Abrir chamado" perdeu o título** — era `#77 — Manutenção mensal`, virou `Contrato #77`. `titulo` é texto de negócio e está fora da view de escolha por decisão da 0071 (nenhum valor, título ou objeto). Consequência: com dois contratos vigentes do mesmo cliente, quem escolhe distingue pelo NÚMERO. Se o dono quiser o título de volta, a decisão é sobre a view, não sobre a tela |
+
+🔴 **A dívida 294 é a única em que um revisor discorda de uma decisão já
+tomada** (A1, confirmada pelo dono em 23/09). Ela fica registrada com o
+argumento dele, e não silenciada.
+
+### Dívidas 296 a 298 — abertas pelo conserto residual da re-revisão e pelo portão (24/09)
+
+| # | Dívida |
+|---|---|
+| 296 | **`Contratos ⇒ ver_suporte` para as duas seções de horas da ficha** — a coerência liga `gerir_contratos ⇒ ver_contratos`, nunca `⇒ ver_suporte`, e a onda de conserto pôs `periodos_a_fechar` (A7) atrás de `ver_suporte`: um cargo com `gerir_contratos` e SEM `ver_suporte` é legal, e a RPC responde `42501`. A metade PRÉ-EXISTENTE era `consumo_de_horas` (A6, já atrás de `ver_suporte` ANTES desta onda) — a onda ampliou a família de uma consulta para duas, não a criou. `SecaoFechamentosDeHoras.tsx` e `SecaoPacoteDeHoras.tsx` agora tratam o `42501` como erro honesto (mensagem citando a permissão "Ver chamados"), nunca mais como "nada pendente"/"sem pacote" — mas a COBERTURA continua incompleta: nenhuma policy ou gatilho liga os dois verbos, e um cargo desenhado assim continua sem conseguir fechar período nem ver consumo, só agora sabendo por quê. Decisão de produto pendente: estender a coerência (`gerir_contratos ⇒ ver_suporte` também) ou aceitar que os dois verbos precisam ser dados manualmente ao cargo |
+| 297 | **Atendente com escopo `setor` diferente do setor do contrato abre chamado ad-hoc em silêncio** — `DialogoAbrirChamado.tsx` lê `contratos_para_escolha` (A8), que espelha as pernas de escopo do CONTRATO; um atendente com escopo `setor` cujo setor não é o do contrato do cliente recebe lista de contratos VAZIA — mesma família de dinheiro da B1 (`todo chamado nasce avulso, hora faturada por valor_hora_avulsa em vez de consumir o pacote`), só que recortada por combinação de escopo em vez de verbo ausente. Ressalva da re-revisão; não corrigida nesta passada |
+| 298 | **Classe de asserção visual frágil: negativa lendo o cartão inteiro onde o cartão pinta dinheiro** — `painel-hub.spec.ts:656` fazia `not.toContainText('1.2')` no cartão do microprocesso inteiro; o valor monetário ("R$ 1.200,00") continha a mesma substring do rótulo ("2.4"→"1.2"), e o teste teria passado por acidente em vez de por prova. Achado pelo portão (`f937ffb`), escopado ao seletor do rótulo em `5f94d9f`. Não é bug de produto — é lição de teste: toda asserção negativa de texto num cartão que também exibe dinheiro precisa escopar o seletor, nunca ler o cartão inteiro |
+
+**Correção da dívida 276, com medição do revisor:** a regex de `c_pos` **já
+tolera** `public.` nas duas pontas (`(public\.)?` em cada lado), então o risco de
+o `pg_get_expr` da produção (17.6) emitir o prefixo é **menor** do que o texto da
+dívida sugere. A frase foi ajustada; o código não mudou.
+
 ## Da campanha de UI/UX — plano A1 (fechado em 28/08, sem merge)
 
 Ledger completo, com as 10 rulings e os 17 diferidos triados um a um pela revisão
@@ -3597,6 +3846,124 @@ os três projetos juntos — para veredito confiável, rode projeto por projeto)
       CSV seguem registradas em `LEITURA-COMPLETUDE-2408.md`, fora de
       qualquer fase planejada.
 
+## Da campanha da tela de cargo — a folha que sobe e a matriz B (24/09)
+
+✅ **PUBLICADA em 25/09 (`origin/master` em `e2cc1f5`) e APROVADA no ar pelo
+dono em 26/09** (item 85 do `PENDENTE-DO-DONO.md`, que saiu de lá). As três
+decisões da avaliação: **(a)** a folha do cargo fica como está — *"gostei"*;
+**(b)** setor e pessoa **continuam na gaveta lateral** — a folha se justifica no
+cargo porque a matriz precisa de largura, e detalhe curto em painel lateral é o
+padrão de mercado; **(c)** Lançamentos (`DrawerDetalhes`) **fica lateral** —
+lá se percorre a lista conferindo item a item, e o painel lateral deixa a lista
+à vista (Stripe, Linear). Dívidas 300 e 301 fechadas por essas decisões. Spec: `docs/superpowers/specs/2026-09-24-tela-de-cargo-folha-design.md`
+(com o adendo 8b de divergências D-P1..D-P5 e o achado A1 da revisão final,
+já incorporados ao texto — nada a duplicar aqui) · Plano: `docs/superpowers/plans/2026-09-24-tela-de-cargo-folha.md`
+(8 tarefas) · Ledger: `.superpowers/sdd/2026-09-24-tela-de-cargo-folha/progress.md`.
+Base da fase (merge-base com `origin/master`): `dc5e4f0`. HEAD antes da T8:
+`8d3dcb6` — 28 commits. O fecho da T8 é o HEAD do worktree (commit
+documental que não pode citar o próprio hash — ver a mesma perífrase em
+`RETOMAR-AQUI.md`).
+
+**A régua da fase:** o formulário de permissões do cargo (antes uma tela
+cheia, disputando espaço com o resto da Hierarquia) vira uma folha que sobe
+por cima, com um resumo em linguagem de gente no topo (o que o cargo VÊ e o
+que ele PODE fazer, sem reler a grade) e a matriz B por baixo — uma linha por
+módulo, o "Ver" de um lado e as ações do outro, a ação nascendo ao ligar o
+"Ver". "Copiar permissões de outro cargo" entra como lista na própria barra,
+não diálogo aninhado (D-P1).
+
+### O que entrou
+
+| Tarefa | O que fez | Commits de fecho |
+|---|---|---|
+| T1 | `resumoDoCargo` — a frase "O que ela vê / pode fazer", função pura | `ef9b522..d19f49e` |
+| T2 | A caixa-mãe ("Ver todos", só os 8 módulos `ver_*` — D-P2) e a cópia de permissões, funções puras | `d19f49e..53325b0` |
+| T3 | A folha que sobe — moldura, geometria, movimento (§4 da spec) | `53325b0..ca2671c` |
+| T4 | A matriz B na folha (1 rodada de conserto) | `ca2671c..c294181` |
+| T5 | Resumo + caixa-mãe entram na tela | `dd47acf..0bdf3b5` (1 rodada) |
+| T6 | Copiar permissões — lista na própria barra (D-P1) | `7451749..1c1e331` |
+| T7 | Piso de UI (foco, `role="group"` — D-P4 — e o resto do §6.3) | `4c95b59..481f7c7` |
+| Onda final | Revisão tripla do branch (Claude Opus, Codex, Gemini), 11 commits, itens A1-A5 e B1-B10 | `481f7c7..8d3dcb6` |
+
+### As cinco divergências do plano (D-P1 a D-P5) e o achado A1 da revisão final
+
+| # | Muda | Por quê (medido) |
+|---|---|---|
+| D-P1 | §5.3: "Copiar de outro cargo" abre uma **lista na própria barra**, não um diálogo | Um diálogo aninhado em "Criar cargo" faria o `Esc` fechar os dois de uma vez |
+| D-P2 | §5.3/§6.2: a caixa-mãe alcança só os **8** módulos `ver_*`; o contador é "de 8" | Em Fiscal, Consultor e Equipe o verbo de entrada já é ação; "Ver todos" concederia gerir pessoas — o contrário do menor privilégio prometido |
+| D-P3 | §6.2: para delegado, o aviso "ficaram de fora" não aparece com os dados de hoje | A lista de origem (`cargosVisiveis`) já usa a régua de alcance; a interseção fica como defesa em profundidade, provada em unit |
+| D-P4 | §6.3: módulo é `role="group"` + `aria-labelledby`, não `<fieldset>`/`<legend>` | `<legend>` tem renderização especial que briga com grid; o nome acessível é o mesmo |
+| D-P5 | §4.4: a descida anima só quando a folha fecha pelos próprios controles | Quando o pai fecha (apagar o cargo), a folha some na hora — é o pai que desmonta |
+| A1 | §5.2: "M ações" conta o número de itens de "pode" (toda ação marcada, inclusive o verbo de entrada que já é ação) | Achado da revisão final: o contador antigo só somava `modulo.acoes` e contradizia a própria frase — com só `gerir_pessoas` marcado, a tela dizia "Pode gerir pessoas e cargos." ao lado de "0 ações" |
+
+Todas as cinco (mais A1) já estão incorporadas ao texto da spec (§5.2 e o
+adendo 8b) — este quadro só resume, não duplica a decisão.
+
+### Revisão final do branch — três assentos, achados disjuntos
+
+- **Claude (Opus):** 4 importantes + 9 menores — só ele viu o flake de 44px
+  ser CAUSADO pela folha (medição no meio da subida, `44 − 2⁻¹⁴`) e o teclado
+  sem alcance na só-leitura da folha.
+- **Codex:** 2 importantes + 1 menor — só ele viu o contador "0 ações"
+  contradizer a frase "Pode gerir pessoas e cargos" (o defeito que virou A1
+  acima, da própria spec §5.2).
+- **Gemini (assento 1):** 1 importante + 1 menor — só ele viu que nenhum
+  teste clicava no véu que fecha a folha.
+- **Comum aos três:** o aviso "Salve para aplicar" sobrevivendo ao salvar.
+- **Nenhum achou risco de permissão** — a tela não oferece nada que o banco
+  recusaria.
+- A onda final consertou **15 itens**; a re-revisão deu **14/15 ADDRESSED** —
+  o 15º (B8, docblock incompleto) foi fechado nesta T8 (ver o conserto do
+  comentário de `EditorDeCargo.tsx`, abaixo da tabela de dívidas).
+
+Registro à parte, por honestidade de processo: **A4 e B1 da onda final NÃO
+reproduziram falha nesta máquina antes do conserto** (o implementador
+declarou) — o conserto dos dois foi feito por mecanismo (a garantia que o
+código deveria ter, independente de reproduzir o vermelho), não por um
+teste vermelho observado.
+
+### Portão do controlador (25/09, HEAD `8d3dcb6`, em série e sozinho)
+
+| Suíte | Resultado |
+|---|---|
+| `lint` | limpo (49 avisos pré-existentes fora da fase; **zero `jsx-a11y`**) |
+| `build` | limpo (77 entradas no precache) |
+| `unit` | **1674 passed** (19,3 min) — piso anterior 1647 |
+| `visual-empresa` | rodada cheia **671 passed / 10 failed em 1,7 h** (a de 24/09 levou 17,8 min: máquina sob carga/térmica). Re-rodada ISOLADA dos 6 arquivos: 85 passed / 1 failed; a que sobrou (`contraste-tokens` aging, tema claro) deu **10/10** sozinha (`--repeat-each=5`) e o arquivo inteiro **44/44** (`--repeat-each=2`). Nenhuma regressão da fase — ver dívida 309 |
+| `visual` | **220 passed / 2 skipped / 1 failed** (9,7 min, `--workers=1`) — a falha é `mare.spec.ts:279`, a contenção de CPU disputada que o `CLAUDE.md` do repo já documenta por nome; **14/14** isolada com `--workers=1` |
+
+### O conserto residual do B8 (T8) — comentário de `EditorDeCargo.tsx`
+
+O item 4 do docblock de `EditorDeCargo.tsx` (linhas ~96-99) ainda descrevia
+"O que ela pode fazer" em **DOIS GRUPOS**, o desenho anterior à matriz B —
+a mesma dívida que o item 1 do mesmo docblock já tinha corrigido com um
+⚠️ apontando a matriz. Reescrito para apontar `MatrizDoCargo` (uma linha por
+módulo, ação nascendo ao ligar o "Ver"), no mesmo formato do item 1. **Só
+comentário, nenhuma linha de código** — `npm run lint` e `npm run build`
+limpos depois.
+
+A linha ~203 do mesmo arquivo, que o achado B8 também citava, **foi conferida
+e NÃO estava desatualizada**: ela descreve a grade de duas colunas de
+Nome/Grau (item 1 do docblock, correto e já ajustado em 24/09), não a matriz
+de permissões — ficou como estava.
+
+### Dívidas 300 a 311 — achados da revisão final e do fecho, registrados nesta T8
+
+| # | Dívida |
+|---|---|
+| ~~300~~ | ✅ **FECHADA em 26/09 por decisão do dono** — ~~Escalar a folha para setor e pessoa, e decidir `DrawerDetalhes`~~: não escala; setor, pessoa e Lançamentos continuam na gaveta lateral (ver o topo desta seção) |
+| ~~301~~ | ✅ **FECHADA em 26/09 por decisão do dono** — ~~A folha de 1120px no desktop desvia do padrão de mercado~~ (Primer: folha inferior só em tela estreita): o desvio foi escolhido na D7 da spec e confirmado no ar; o caminho de volta segue registrado na §2.2 da spec, sem ser tomado |
+| 302 | **Reserva de rolagem somada e estática** — `scroll-mb-32` das linhas (`CamposDeCargo.tsx`) + `scroll-padding-bottom:11rem` + `scroll-padding-top:5.5rem` no miolo (`PainelHierarquia.tsx`): calibrada pelo pior caso do rodapé e do cabeçalho; um rodapé que crescer (erro longo) volta a cobrir, e em tela baixa a reserva passa da área útil |
+| 303 | **`DURACAO_SAIDA_MS` espelha `--duration-folha-saida` à mão** — só o tempo-limite de segurança; se o token mudar, o número não deriva sozinho |
+| 304 | **A animação `acao-revelar` nunca é exercitada** (todo teste roda com `reducedMotion`) e o piso de 44px do diálogo "Criar cargo" só é medido no estado recolhido |
+| 305 | **`<p role="status" data-aviso-da-copia>` vazio ainda ganha o `gap` de 4px** da barra |
+| 306 | **"Sem cargos para copiar, sem botão" sem teste** — `CopiarPermissoes` retorna `null` nesse caso, mas nenhum teste prova |
+| 307 | **`min-h-11` do item da lista de cópia é estruturalmente redundante** — o item sempre tem duas linhas (`fraseDoResumo` nunca é vazia); a prova de falso verde da T7 foi feita no alternador. Se o resumo sair do item, ele encolhe sem teste pegar |
+| 308 | **A frase "Pode … / Não tem nenhuma ação marcada." vive em dois lugares** (`FaixaDeResumo.tsx` e `fraseDoResumo`) — o teste compara as duas, mas a duplicação em si segue |
+| 309 | **Fragilidade de tempo em `contraste-tokens` (aging, tema claro)** — sob carga, mediu texto `rgb(255,255,255)` sobre `rgb(241,238,251)` (1,14:1): a cor é lida antes de o tema assentar. Pré-existente, verde isolada (10/10 e 44/44). Não é desta fase |
+| 310 | **Quatro arquivos viraram de CRLF para LF na T4** (`EditorDeCargo.tsx`, `DialogoCriarCargo.tsx`, `CamposDeCargo.tsx`, `criar-cargo-uma-etapa.spec.ts`) — `blame` aponta `3a18115` em toda linha; mesma família do item 84 do `PENDENTE-DO-DONO.md` (`* text=auto`, decisão do dono) |
+| 311 | **Achados fora do plano, vistos pela revisão final e não julgados:** "Duplicar" duplica o cargo SALVO, não o que está na tela (inclusive uma cópia pendente); na visão Abas (rola a `window`) o rodapé fixo pode cobrir a linha focada; recuo de área segura (notch) na faixa de 48px no iPhone não tratado; fechar a folha (`Esc`/véu) descarta sem confirmar — decisão deliberada da spec §5.5, não bug |
+
 ---
 
 # PARTE 7 — PENDENTE DO DONO
@@ -3635,3 +4002,57 @@ autorizado em 24/08, não é mais pendente. Smoke pós-deploy: sem
 Contas de teste QA (dona e funcionário) existem e seguem disponíveis para
 qualquer verificação manual — credenciais na memória do assistente
 (`project-volt-empresa-conta-teste`), **nunca neste arquivo**.
+
+### Sonda de compilação do fecho (HARNESS §4) — medida em 24/09
+
+Três `as unknown as` sobre retorno de RPC, **todos em
+`app/src/lib/services/faturamento.ts`** (linhas 411, 459, 502) — arquivo que
+esta fase não tocou; a dívida é pré-existente, da fase Faturamento. Removidos
+um a um com `npx tsc -b` a cada remoção: os de `:459` e `:502` são **ruído**
+(o compilador não reclama, podem sair do código); o de `:411` **revela tipo mal
+declarado** — `TS2339` em `t.geracao`, e o conserto pertence ao tipo de retorno
+de `previa_de_fatura` em `app/src/types/database.ts`, não ao arquivo do sintoma.
+Âncora positiva: um erro de tipo deliberado produziu `TS2322`, provando que a
+sonda consegue ficar vermelha. Árvore restaurada e limpa depois da medição.
+
+### Aplicação em produção — 24/09/2026, autorização explícita do dono
+
+**`0070` e `0071` estão EM PRODUÇÃO.** Aplicadas pelo pooler, instrução por
+instrução, com ensaio a seco e foto do banco antes e depois. O que a aplicação
+mediu, e que a suíte local não tinha como medir:
+
+- **Pré-voo (só leitura):** produção é **PostgreSQL 17.6**. O `qual` das onze
+  policies que o BLOCO G afere por POSIÇÃO foi impresso e conferido; o deparser
+  do 17.6 emite `espacos_meus() AS espacos_meus))` e **não** qualifica com
+  `public.`, exatamente a forma que a regex `c_pos` espera e tolera. O risco
+  residual que a re-revisão levantou — a perna de verbo em UNIÃO de três ramos de
+  `cliente_contatos_select` — foi medido numa **tabela temporária** da sessão
+  (sem tocar objeto de produção): `c_pos` casa nas duas formas, simples e união.
+  A dívida 276 fecha com medição, não com fé.
+- 🔴 **A primeira tentativa da `0071` ABORTOU na asserção F2, e a transação
+  desfez tudo.** O `revoke all on function public.tg_cargos_coerencia_de_modulo()
+  from public, anon` não tirava o `execute` de `authenticated`, que o recebe por
+  **grant explícito** do martelo de privilégios padrão da `0016`. O PGlite não
+  reproduz esse estado — a suíte local estava verde. Foi o bloco de asserções,
+  rodando contra o banco real, que pegou. Corrigido para `from public, anon,
+  authenticated` e reaplicado: 105/105.
+  **A `0069:174` tem a mesma omissão em `tg_transacoes_trava_com_baixa`**, e
+  aquela migration é imutável: a função está chamável hoje em produção. Dívida
+  **299** — chamada direta de função `returns trigger` devolve erro, então é
+  higiene, não buraco; consertar em migration futura.
+- **Ensaio a seco da `0071`:** 105 instruções, conferidas por categoria contra o
+  arquivo (1 begin + 1 commit + 21 drop policy + 21 create policy + 10 funções +
+  3 views + 1 do + 1 alter table + 5 comment on + 11 update + 12 grant + 16
+  revoke + 1 drop trigger + 1 create trigger = 105). O separador respeita
+  dollar-quoting: o bloco G inteiro chegou como UMA instrução.
+- **Foto depois:** dados idênticos aos de antes (28 espaços, 12 cargos, 478
+  transações, 33 contas, 10 clientes, 13 oportunidades, 5 pedidos, 6 contratos,
+  17 faturas, 15 chamados, 128 policies). Mudou o que tinha de mudar: 10 funções
+  com o marcador `-- 0071 `, as três views com `security_barrier=true`, o gatilho
+  pendurado e sem `execute` para `anon`/`authenticated`, `oportunidades.criado_por`
+  com as 13 linhas preenchidas e **zero** backfill torto, e os **12 cargos** com
+  `ver_contas` e `usar_consultor` — D5 cumprida, ninguém perdeu acesso.
+
+Depois da aplicação, as specs que leem a migration foram re-rodadas com o arquivo
+já corrigido: `migration-0071-cadastros-views` 53, `migration-0071-rpcs` 11,
+`permissoes` 26, `rls-invariante` 10, `migration-0071-coerencia` 8 — todas verdes.

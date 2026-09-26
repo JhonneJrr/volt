@@ -28,6 +28,9 @@
 import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
+
+const USUARIO_MOCK = 'usuario-teste';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
@@ -39,7 +42,13 @@ test.beforeEach(async ({ page }) => {
   // sem isto ela cai no estado "sem empresa" e SUPRIME a navegação (M3), que
   // é exatamente o que este arquivo mede.
   await interceptarRest(page, 'espacos', [{ id: 'empresa-item-ativo', nome: 'Empresa Item Ativo', pessoal: false }]);
-  await injetarSessaoFake(page, 'usuario-teste');
+  //  Fase Hierarquia (Task 9): as rotas `/empresa/contas` (e os deep links
+  //  antigos que redirecionam pra la) passaram a exigir `ver_contas` pela rota
+  //  (`RotaPorModulo`). Sem este mock, `espaco_membros`/`cargos` caem no
+  //  catch-all acima (`[]`), o vinculo resolve fail-closed e a nav some (M3)
+  //  antes mesmo de haver item ativo pra medir. Dono ve tudo.
+  await mockarVinculoDoDono(page, USUARIO_MOCK);
+  await injetarSessaoFake(page, USUARIO_MOCK);
 });
 
 // T24 (16/09): o LED de "em desenvolvimento" saiu de "Contas" -- o defeito

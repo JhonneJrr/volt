@@ -55,6 +55,24 @@ type Cenario = {
 
 const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
 
+/**
+ * OS VERBOS DE LEITURA QUE A 0071 PASSOU A EXIGIR, nos DOIS cargos do cenario.
+ *
+ * Este arquivo mede ALCADA DE ESCRITA e RECORTE POR SETOR, e nenhuma das duas
+ * coisas mudou. O que mudou foi a porta: desde a 0071 as policies de `contratos`,
+ * `pedidos` e `faturas`/`fatura_itens` tem uma perna `espacos_onde_posso('ver_*')`
+ * ANTES do parentese de escopo. Sem os verbos aqui:
+ *  - `insert ... returning` em `contratos`/`pedidos` morre, porque o `returning`
+ *    passa pela policy de SELECT (nove casos deste arquivo);
+ *  - o caso 10 leria zero fatura e o recorte por setor que ele prova ficaria
+ *    mascarado pela falta do verbo.
+ *
+ * 🔴 O CONSERTO E DAR O VERBO AO CARGO DO CENARIO, NUNCA AFROUXAR A POLICY.
+ * Dar os tres aos dois cargos e o que mantem este arquivo medindo o que sempre
+ * mediu: com o verbo concedido, quem decide a linha volta a ser o ESCOPO.
+ */
+const VERBOS_VER = 'ver_contratos,ver_vendas,ver_faturamento';
+
 async function novoEspacoComDono(
   db: PGlite,
   nome: string,
@@ -101,9 +119,9 @@ export async function montarCenario(db: PGlite): Promise<Cenario> {
   const cargoGestor = await cargo(
     'Gestor de contratos',
     'setor',
-    `${VERBOS_BASE},gerir_contratos,faturar,creditar_fatura`,
+    `${VERBOS_BASE},${VERBOS_VER},gerir_contratos,faturar,creditar_fatura`,
   );
-  const cargoBase = await cargo('Operador', 'setor', VERBOS_BASE);
+  const cargoBase = await cargo('Operador', 'setor', `${VERBOS_BASE},${VERBOS_VER}`);
 
   const vincular = (uid: string, cargoId: string, setorId: string) =>
     db.query(
@@ -993,7 +1011,7 @@ test('caso 3: a alcada e o estado — o verbo separado, a alcada multi-setor com
   // verbo nenhum": com o outro, uma implementacao que tivesse deixado a alcada
   // em `gerir_contratos` passaria verde.
   const semFaturar = await membroCom(db, c, {
-    permissoes: `${VERBOS_BASE},gerir_contratos`,
+    permissoes: `${VERBOS_BASE},${VERBOS_VER},gerir_contratos`,
     setor: c.setorA,
   });
 
@@ -1062,7 +1080,7 @@ test('caso 3: a alcada e o estado — o verbo separado, a alcada multi-setor com
 
   // (a) O VERBO SEPARADO, com ancora dos dois lados.
   const soFaturar = await membroCom(db, c, {
-    permissoes: `${VERBOS_BASE},gerir_contratos,faturar`,
+    permissoes: `${VERBOS_BASE},${VERBOS_VER},gerir_contratos,faturar`,
     setor: c.setorA,
   });
   const rA = await emitir(db, c, soFaturar, { cobrancas: [cb[1].id] });
@@ -1269,7 +1287,7 @@ test('caso 4: as DEZOITO negativas de 22023, uma por `if` com mensagem propria �
   // mesmo tempo, aferindo QUAL codigo sai. A assercao e sobre o CODIGO, nunca
   // sobre o texto — redacao muda, codigo e contrato.
   const semVerbo = await membroCom(db, c, {
-    permissoes: `${VERBOS_BASE},gerir_contratos`,
+    permissoes: `${VERBOS_BASE},${VERBOS_VER},gerir_contratos`,
     setor: c.setorA,
   });
 
@@ -1942,7 +1960,7 @@ test('caso 8: emitir_credito_de_fatura — as QUATRO pernas do efeito, a TRILHA 
   expect(eCancelada.code).toBe('42501');
   // quem tem `faturar` e nao tem `creditar_fatura` -> 42501.
   const soFaturar = await membroCom(db, c, {
-    permissoes: `${VERBOS_BASE},gerir_contratos,faturar`,
+    permissoes: `${VERBOS_BASE},${VERBOS_VER},gerir_contratos,faturar`,
     setor: c.setorA,
   });
   const eSemVerbo = await erroDe(() => creditar(db, soFaturar, fUm.id, tUm.id, 5));
@@ -2078,7 +2096,7 @@ test('caso 9: previa_de_fatura (N6) — ela CONCORDA com a emissao contra o GRAV
   );
   expect(eVazia.code).toBe('22023');
   const semVerbo = await membroCom(db, c, {
-    permissoes: `${VERBOS_BASE},gerir_contratos`,
+    permissoes: `${VERBOS_BASE},${VERBOS_VER},gerir_contratos`,
     setor: c.setorA,
   });
   const eSemVerbo = await erroDe(() =>

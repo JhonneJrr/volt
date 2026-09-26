@@ -12,12 +12,12 @@
 import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
-import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+import { VINCULO_QUE_VE_TUDO, itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 
 // Os itens da nav com `gerir_pessoas`, DERIVADOS de `itensParaNav` (T23): a
 // absorção de Pendências por Contas levou a lista de 14 para 13, e um número
 // cravado transforma cada absorção em "teste vermelho que ninguém entende".
-const ITENS_DA_NAV = itensParaNav(true).length;
+const ITENS_DA_NAV = itensParaNav(true, VINCULO_QUE_VE_TUDO).length;
 
 const EMPRESA_ID = 'empresa-nav-gaveta';
 
@@ -34,6 +34,12 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID]) }),
   );
+  // Fase Hierarquia (22/09): a barra passa a depender de `useMeuVinculo`. Este
+  // arquivo prova a Gaveta (foco, véu, rolagem), não a permissão -- o vínculo
+  // de dono mantém a barra completa.
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: 'usuario-nav-gaveta', papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
   await injetarSessaoFake(page, 'usuario-nav-gaveta');
   await page.setViewportSize({ width: 800, height: 900 });
 });

@@ -6,8 +6,9 @@ import { formatBRL } from '../../../../lib/format';
 import { traduzirErroDeContrato } from '../../../../lib/services/contratos';
 import type { Contrato, FiltroDeContrato, PacoteDeHoras } from '../../../../lib/services/contratos';
 import type { MeuVinculo } from '../../../../lib/hooks/useMeuVinculo';
-import type { Permissao } from '../../../../lib/permissoes';
+import { ROTULO_PERMISSAO, type Permissao } from '../../../../lib/permissoes';
 import type { DataISO, UUID } from '../../../../types';
+import { estadoDaCargaDeHoras } from './estadoDaCargaDeHoras';
 
 /** "Este vínculo tem o verbo `verbo`?" -- dono, ou o verbo no cargo. Conveniência de EXIBIÇÃO, nunca segurança (molde de `temVerbo`, `FichaDoContrato.tsx`). */
 function temVerbo(vinculo: MeuVinculo | null, verbo: Permissao): boolean {
@@ -127,7 +128,35 @@ export function SecaoPacoteDeHoras({
         </dl>
       )}
 
-      {consumo.data ? <BarraDeConsumo consumo={consumo.data} /> : null}
+      {temPacote
+        ? (() => {
+            const estado = estadoDaCargaDeHoras(consumo.isLoading, consumo.isError, consumo.data != null);
+            if (estado === 'carregando') {
+              return (
+                <div role="status" aria-live="polite">
+                  <span className="sr-only">Carregando o consumo de horas…</span>
+                  <div className="h-10 animate-pulse rounded-glass-sm bg-surface-sunken" />
+                </div>
+              );
+            }
+            // Achado da rerevisao (onda-de-conserto-do-fecho, A6/A7): `consumo_de_horas`
+            // ja estava atras de `ver_suporte` antes desta onda -- `gerir_contratos`
+            // sem `ver_suporte` e cargo LEGAL (a coerencia so liga
+            // `gerir_contratos => ver_contratos`). Sem este ramo a barra so
+            // desaparecia em silencio, sem sinal de que o dado nao pode ser lido.
+            if (estado === 'erro') {
+              return (
+                <p role="alert" className="text-sm text-negative">
+                  {`Não consegui carregar o consumo de horas. O cargo precisa da permissão "${ROTULO_PERMISSAO.ver_suporte}" para isso.`}
+                </p>
+              );
+            }
+            if (estado === 'dados' && consumo.data) {
+              return <BarraDeConsumo consumo={consumo.data} />;
+            }
+            return null;
+          })()
+        : null}
 
       {podeGerir && (emRascunho || emVigor) && !editando ? (
         <Button variant="ghost" onClick={abrirEdicao}>

@@ -13,6 +13,7 @@
 import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 // Congela o relógio em agosto/2026 -- as três telas ancoram no MÊS ATIVO
 // (`useMesAtivo`), que deriva de `new Date()` no primeiro render.
@@ -32,6 +33,12 @@ test.beforeEach(async ({ page }) => {
     { id: 't2', tipo: 'saida', valor: 135840, categoria_id: null, setor_id: null, conta_id: 'c1', data: '2026-08-11', efetivada: true, criado_em: new Date().toISOString() },
   ]);
   await injetarSessaoFake(page, USUARIO_MOCK);
+  //  Fase Hierarquia (Task 9/10): `/empresa/dre` e `/empresa/analises` agora
+  // exigem `ver_dre_analises` (`RotaPorModulo`), e o Painel some bloco a
+  // bloco atrás do mesmo verbo (D2) -- sem um vínculo que resolva, as duas
+  // rotas redirecionam de volta ao Painel e os testids específicos delas
+  // (`analises-veredito`, `dre-selo-variacao`) nunca aparecem. Dono vê tudo.
+  await mockarVinculoDoDono(page, USUARIO_MOCK);
   await page.setViewportSize({ width: 1280, height: 900 });
 });
 

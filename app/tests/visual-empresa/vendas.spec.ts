@@ -69,7 +69,6 @@ const OPORTUNIDADE_GANHA = {
   observacoes: null,
   motivo_perda: null,
   criado_em: '2026-09-01T11:00:00Z',
-  cliente: { nome: 'Padaria Central' },
   projeto: [],
 };
 
@@ -91,7 +90,6 @@ const PEDIDO_RASCUNHO = {
   aprovado_em: null,
   cancelado_em: null,
   criado_em: '2026-09-14T10:00:00Z',
-  cliente: { nome: 'Padaria Central' },
   projeto: [],
   itens: [
     {
@@ -126,7 +124,6 @@ const PEDIDO_APROVADO = {
   aprovado_em: '2026-09-15T09:00:00Z',
   cancelado_em: null,
   criado_em: '2026-09-10T10:00:00Z',
-  cliente: { nome: 'Padaria Central' },
   projeto: [],
   itens: [
     {
@@ -186,7 +183,6 @@ const PEDIDO_CANCELADO = {
   aprovado_em: '2026-09-05T09:00:00Z',
   cancelado_em: '2026-09-12T09:00:00Z',
   criado_em: '2026-09-04T10:00:00Z',
-  cliente: { nome: 'Padaria Central' },
   projeto: [],
   itens: [
     {
@@ -235,6 +231,12 @@ async function mockarRede(page: import('playwright/test').Page) {
   );
   await page.route('**/rest/v1/clientes*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CLIENTE]) }),
+  );
+  // Task 11b: a lista de pedidos resolve o contrato de cada linha pela VIEW
+  // `contratos_para_escolha`, e nao mais por embed. Vazia por padrao -- cada
+  // teste que precisa de contrato sobrescreve esta rota.
+  await page.route('**/rest/v1/contratos_para_escolha*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
   await page.route('**/rest/v1/oportunidades*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([OPORTUNIDADE_GANHA]) }),
@@ -308,4 +310,184 @@ test('Vendas: o pedido aprovado mostra número/total/parcelas, o rascunho fica s
   // provaria "a tela não quebra", não que a leitura de `?novo=` é o gatilho.
   await page.goto('/__preview/empresa-vendas');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+/**
+ * ANEXO 2 da Task 11 (fase Hierarquia) -- o nome do cliente SOBREVIVE a quem
+ * nao tem `ver_comercial`.
+ *
+ * O defeito que este teste impede: ate a 0071, o nome vinha por EMBED do
+ * PostgREST (`cliente:clientes(nome)` em `services/pedidos.ts`). Embed e uma
+ * leitura SEPARADA sob a RLS de quem chama, e `clientes_select` passou a exigir
+ * `ver_comercial` -- para o vendedor (que tem `ver_vendas` e NAO tem
+ * `ver_comercial`) o embed voltaria `null` e a coluna Cliente viraria "—" em
+ * silencio, sem erro nenhum na tela nem no console.
+ *
+ * Por isso as linhas de `pedidos` abaixo vem SEM a chave `cliente`: e
+ * exatamente o que o servico devolve agora. O nome sai da view
+ * `clientes_para_escolha`, liberada por `ver_vendas`.
+ */
+test('Vendas: a lista mostra o nome do cliente para um cargo SEM ver_comercial (ANEXO 2 da Task 11)', async ({
+  page,
+}) => {
+  await mockarRede(page);
+
+  // O vendedor: cargo com `ver_vendas`, SEM `ver_comercial`.
+  await page.route('**/rest/v1/espaco_membros*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { usuario_id: 'usuario-mock', papel: 'membro', cargo_id: 'cargo-vendedor', setor_id: null, ativo: true },
+      ]),
+    }),
+  );
+  await page.route('**/rest/v1/cargos*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: 'cargo-vendedor', espaco_id: 'usuario-mock', nome: 'Vendedor', nivel: 1, escopo: 'tudo', permissoes: ['ver_vendas'] },
+      ]),
+    }),
+  );
+
+  // As linhas SEM `cliente` -- o servico nao pede mais o embed.
+  const urlsDePedidos: string[] = [];
+  await page.route('**/rest/v1/pedidos*', (route) => {
+    urlsDePedidos.push(route.request().url());
+    const semEmbed = [PEDIDO_APROVADO, PEDIDO_RASCUNHO, PEDIDO_CANCELADO].map((p) => {
+      const { cliente: _ignorado, ...resto } = p as typeof p & { cliente?: unknown };
+      return resto;
+    });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(semEmbed) });
+  });
+
+  await page.goto('/__preview/empresa-vendas');
+
+  // ANCORA POSITIVA: a lista montou (o pedido aprovado, com numero).
+  const lista = page.getByTestId('pedido-1001');
+  await expect(lista).toBeVisible();
+  // E o nome do cliente esta la, resolvido pela view.
+  await expect(lista).toContainText('Padaria Central');
+
+  // E a prova de que ele NAO veio por embed: a consulta de pedidos nem pede a
+  // relacao `clientes`.
+  expect(urlsDePedidos.length).toBeGreaterThan(0);
+  for (const url of urlsDePedidos) {
+    expect(decodeURIComponent(url)).not.toContain('clientes(nome)');
+  }
+});
+
+/**
+ * Task 11b (fase Hierarquia, 23/09) -- o CONTRATO DO PEDIDO sobrevive a quem
+ * nao tem `ver_contratos`.
+ *
+ * O defeito que este teste impede: ate a 0071, o contrato vinha por EMBED
+ * (`contrato:contratos(id, numero, status)` em `services/pedidos.ts`). Embed e
+ * leitura SEPARADA sob a RLS de quem chama, e `contratos_select` passou a exigir
+ * `ver_contratos` -- para o vendedor (com `ver_vendas`) a lista voltaria VAZIA e
+ * a tela ofereceria "Gerar contrato" num pedido que JA tem contrato. A RPC
+ * recusa a duplicata (`uq_contrato_por_pedido_vivo`), entao o clique morreria
+ * com erro; quem mentia era a tela.
+ *
+ * DOIS PEDIDOS APROVADOS, e e essa a prova: o `ped-2` esta no mapa da view e
+ * mostra o numero do contrato SEM oferecer o botao; o `ped-4` NAO esta, e
+ * oferece. Uma metade so passaria com o botao vazando para toda linha (ou
+ * sumindo de todas).
+ *
+ * 🔴 O ATOR AQUI E O DONO, e nao um vendedor sem `ver_contratos` -- de
+ * proposito. Quem VE o botao "Gerar contrato" precisa de `gerir_contratos`, e o
+ * gatilho de coerencia da 0071 (BLOCO F) NAO deixa existir cargo com
+ * `gerir_contratos` e sem `ver_contratos`: montar esse cargo no mock seria
+ * provar sobre um mundo que o banco recusa. O que este teste prende e a ORIGEM
+ * (o mapa da view, com as linhas de pedido chegando SEM a chave `contrato`) e a
+ * condicao exata do botao. Que a view alcanca quem tem so `ver_vendas` esta
+ * provado no banco, em `tests/migration-0071-cadastros-views.spec.ts`.
+ */
+const PEDIDO_APROVADO_SEM_CONTRATO = {
+  ...PEDIDO_APROVADO,
+  id: 'ped-4',
+  oportunidade_id: 'opo-4',
+  numero: 1002,
+  itens: [],
+  parcelas: [],
+};
+
+const CONTRATO_DO_PEDIDO = {
+  id: 'ct-1',
+  espaco_id: 'usuario-mock',
+  pedido_id: 'ped-2',
+  numero: 500,
+  status: 'vigente',
+};
+
+test('Vendas: a linha resolve o contrato do pedido pela view, e o botao so aparece sem contrato (Task 11b)', async ({
+  page,
+}) => {
+  await mockarRede(page);
+
+  //  A VIEW responde pelo mapa: um contrato vivo, do `ped-2` e de mais nenhum --
+  // mas SO depois que o teste soltar o portao. A janela de carregamento e o
+  // segundo defeito que esta tarefa fecha: mapa vazio e mapa AINDA NAO CARREGADO
+  // tem a mesma cara, e sem `isPending` a tela ofereceria "Gerar contrato" ali.
+  let liberarAView = (): void => {};
+  const portao = new Promise<void>((resolver) => {
+    liberarAView = resolver;
+  });
+  await page.route('**/rest/v1/contratos_para_escolha*', async (route) => {
+    await portao;
+    await route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify([CONTRATO_DO_PEDIDO]),
+    });
+  });
+
+  // As linhas de pedidos SEM a chave `contrato` -- e o que o servico devolve agora.
+  const urlsDePedidos: string[] = [];
+  await page.route('**/rest/v1/pedidos*', (route) => {
+    urlsDePedidos.push(route.request().url());
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([PEDIDO_APROVADO, PEDIDO_APROVADO_SEM_CONTRATO, PEDIDO_CANCELADO]),
+    });
+  });
+
+  await page.goto('/__preview/empresa-vendas');
+
+  // ANCORA POSITIVA: as DUAS linhas aprovadas montaram -- antes mesmo de a view
+  // responder, porque a lista de pedidos e outra consulta.
+  const comContrato = page.getByTestId('pedido-1001');
+  const semContrato = page.getByTestId('pedido-1002');
+  await expect(comContrato).toBeVisible();
+  await expect(semContrato).toBeVisible();
+
+  //  A JANELA DE CARREGAMENTO, com o portao ainda fechado: o traco aparece nas
+  // DUAS linhas (ancora positiva de que a tela esta no estado "nao sei"), e
+  // NENHUMA oferece "Gerar contrato".
+  await expect(comContrato.getByTestId('contrato-do-pedido-carregando-1001')).toBeVisible();
+  await expect(semContrato.getByTestId('contrato-do-pedido-carregando-1002')).toBeVisible();
+  await expect(comContrato.getByRole('button', { name: 'Gerar contrato' })).toHaveCount(0);
+  await expect(semContrato.getByRole('button', { name: 'Gerar contrato' })).toHaveCount(0);
+
+  liberarAView();
+
+  // O pedido que JA tem contrato mostra o numero e NAO oferece "Gerar contrato".
+  await expect(comContrato.getByTestId('contrato-do-pedido-1001')).toContainText('Contrato #500');
+  await expect(comContrato.getByRole('button', { name: 'Gerar contrato' })).toHaveCount(0);
+
+  // E o que NAO esta no mapa continua oferecendo -- a metade que amarra a
+  // condicao ao mapa, e nao a "o botao sumiu de todo mundo".
+  await expect(semContrato.getByRole('button', { name: 'Gerar contrato' })).toBeVisible();
+  await expect(semContrato.getByTestId('contrato-do-pedido-1002')).toHaveCount(0);
+  // E o traco de carregamento saiu das duas -- a janela fechou de verdade.
+  await expect(comContrato.getByTestId('contrato-do-pedido-carregando-1001')).toHaveCount(0);
+  await expect(semContrato.getByTestId('contrato-do-pedido-carregando-1002')).toHaveCount(0);
+
+  // E a prova de que o contrato NAO veio por embed: a consulta de pedidos nem
+  // pede a relacao `contratos`.
+  expect(urlsDePedidos.length).toBeGreaterThan(0);
+  for (const url of urlsDePedidos) {
+    expect(decodeURIComponent(url)).not.toContain('contratos(');
+  }
 });

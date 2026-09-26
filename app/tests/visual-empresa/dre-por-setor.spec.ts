@@ -19,8 +19,10 @@
 import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const EMPRESA_ID = 'empresa-dre-por-setor';
+const USUARIO_MOCK = 'usuario-dre-por-setor';
 
 // Os mocks abaixo são datados de agosto/2026 e o rótulo "mês anterior" que
 // alguns testes conferem ("julho") vem da matemática de datas sobre o
@@ -68,7 +70,13 @@ test.beforeEach(async ({ page }) => {
     { id: 'd6', tipo: 'saida', valor: 3000, categoria_id: 'cat-treinamento', setor_id: 's-financeiro', conta_id: 'c1', data: '2026-08-15', efetivada: true, criado_em: new Date().toISOString() },
     { id: 'd7', tipo: 'saida', valor: 2000, categoria_id: 'cat-consultoria-despesa', setor_id: null, conta_id: 'c1', data: '2026-08-16', efetivada: true, criado_em: new Date().toISOString() },
   ]);
-  await injetarSessaoFake(page, 'usuario-dre-por-setor');
+  //  Fase Hierarquia (Task 9): `/empresa/dre` passou a exigir `ver_dre_analises`
+  //  pela rota (`RotaPorModulo`). Sem este mock, `espaco_membros`/`cargos` caem
+  //  no catch-all acima (`[]`), o vinculo resolve fail-closed e a tela inteira
+  //  redireciona pro Painel -- nada a ver com o que estes testes afirmam. Dono
+  //  ve tudo (`podeVerModulo` curto-circuita em `dono`).
+  await mockarVinculoDoDono(page, USUARIO_MOCK);
+  await injetarSessaoFake(page, USUARIO_MOCK);
   await page.setViewportSize({ width: 1280, height: 900 });
 });
 

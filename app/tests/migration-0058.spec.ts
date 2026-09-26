@@ -47,7 +47,12 @@ type Cenario = {
   conta: string;
 };
 
-const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio';
+//  `ver_contratos` ENTROU NA 0071 (fase Hierarquia, 22/09): sem ele o cargo nao
+// recebe a linha de `contratos` nem a das tres filhas, que delegam ao pai -- e
+// `insert ... returning` tambem passa pela policy de SELECT, entao ate semear o
+// cenario para. Um cargo com `gerir_contratos` TEM de ter `ver_contratos` de
+// qualquer forma: e a regra de coerencia da fase.
+const VERBOS_BASE = 'lancar,anexar_nota,editar_proprio,ver_contratos';
 
 async function novoEspacoComDono(
   db: PGlite,
@@ -96,7 +101,13 @@ async function montarCenario(db: PGlite): Promise<Cenario> {
   // O GERENTE TEM `aprovar_desconto` E NAO TEM `gerir_contratos` — e este
   // cenario, e nao "vendedor sem verbo nenhum", que prova a divergencia de
   // verbo do caso 2.
-  const cargoGerente = await cargo('Gerente', 'setor', `${VERBOS_BASE},aprovar_desconto`);
+  //  `ver_vendas` VEM COLADO EM `aprovar_desconto` desde a 0071: o gatilho de
+  // coerencia (BLOCO F) recusa com 22023 um cargo com a acao e sem o `ver` do
+  // modulo dela. Ele NAO enfraquece o cenario -- o que este caso prova e a falta
+  // de `gerir_contratos`, e essa continua intacta.
+  const cargoGerente = await cargo(
+    'Gerente', 'setor', `${VERBOS_BASE},aprovar_desconto,ver_vendas`,
+  );
   const cargoGestor = await cargo('Gestor de contratos', 'setor', `${VERBOS_BASE},gerir_contratos`);
 
   const vincular = (uid: string, cargoId: string, setorId: string) =>

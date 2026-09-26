@@ -62,6 +62,9 @@ import type { UUID } from '../../types';
 /** Base da chave dos clientes de um espaco. */
 export const CHAVE_CLIENTES = ['clientes'] as const;
 
+/** Base da chave da lista de ESCOLHA de clientes (view `clientes_para_escolha`). */
+export const CHAVE_CLIENTES_PARA_ESCOLHA = [...CHAVE_CLIENTES, 'para-escolha'] as const;
+
 /** Base da chave das oportunidades de um espaco. */
 export const CHAVE_OPORTUNIDADES = ['oportunidades'] as const;
 
@@ -155,9 +158,6 @@ function crudDeOportunidades(espacoId: string | null) {
         observacoes: novo.observacoes ?? null,
         motivo_perda: novo.motivo_perda ?? null,
         criado_em: new Date().toISOString(),
-        // O nome do cliente so o servidor resolve (e um join). A tabela mostra
-        // "—" por um instante e o `onSettled` revalida.
-        cliente: null,
       }),
     },
     {

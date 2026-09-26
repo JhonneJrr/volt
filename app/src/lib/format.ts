@@ -182,6 +182,9 @@ export function hojeBrasilISO(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 }
 
+/** O formato que `periodoDoMes`/`periodoDoMesCorrente` devolvem -- nomeado (Task 10, fase Hierarquia) para os blocos do Painel que o recebem como prop (`components/painel/`). */
+export type PeriodoDoMes = { dataInicio: string; dataFim: string; rotulo: string };
+
 /**
  * Primeiro e último dia de UM mês (`mes` 1-12), em `YYYY-MM-DD` local (nunca
  * UTC — a mesma armadilha que `hojeLocalISO`, acima, existe para evitar),
@@ -189,7 +192,7 @@ export function hojeBrasilISO(): string {
  * na Task 2 (`MesAtivoEmpresa.tsx` precisa navegar para meses que não são
  * "hoje" — anterior/próximo).
  */
-export function periodoDoMes(ano: number, mes: number): { dataInicio: string; dataFim: string; rotulo: string } {
+export function periodoDoMes(ano: number, mes: number): PeriodoDoMes {
   const pad = (n: number) => String(n).padStart(2, '0');
   const ultimoDia = new Date(ano, mes, 0).getDate();
   const nomeMes = new Date(ano, mes - 1, 1).toLocaleDateString('pt-BR', { month: 'long' });

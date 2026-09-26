@@ -12,7 +12,7 @@ import {
   totalCent,
 } from '../../../lib/vendas';
 import { formatBRL, formatData, hojeBrasilISO, numeroParaMascara, parseQuantidade, parseValorBRL } from '../../../lib/format';
-import type { Cliente } from '../../../lib/services/clientes';
+import type { ClienteParaEscolha } from '../../../types';
 import type { EntradaDeItem, EntradaDePedido, Pedido } from '../../../lib/services/pedidos';
 import type { Setor } from '../../../lib/services/hierarquia';
 import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
@@ -127,7 +127,8 @@ export function AddPedidoDialog({
   registroEmEdicao?: Pedido | null;
   /** Preenche e TRAVA cliente/oportunidade -- o fluxo "Gerar pedido" (T9). `null` fora dele. */
   origemOportunidade?: { oportunidadeId: UUID; clienteId: UUID; clienteNome: string } | null;
-  clientes: readonly Cliente[];
+  /** A lista vem da VIEW (fase Hierarquia): medido, este `<select>` le so `id` e `nome`. */
+  clientes: readonly ClienteParaEscolha[];
   contas: readonly { id: UUID; nome: string }[];
   setores: readonly Setor[];
   vinculo: MeuVinculo | null;
@@ -150,8 +151,11 @@ export function AddPedidoDialog({
   // Travado nos dois modos (achado C2): em criação vem de `origemOportunidade`,
   // em edição vem do próprio registro -- nunca um `<select>` que deixaria
   // divergir do cliente da oportunidade vinculada (guarda 6a de `aprovar_pedido`).
+  //  ANEXO 2 da Task 11: o nome sai da lista de escolha que este dialogo ja
+  //  recebe -- o embed `cliente:clientes(nome)` do servico de pedidos saiu,
+  //  porque voltaria `null` para um cargo com `ver_vendas` e sem `ver_comercial`.
   const clienteTravadoNome = editando
-    ? (registroEmEdicao?.cliente?.nome ?? '—')
+    ? (clientes.find((c) => c.id === registroEmEdicao?.cliente_id)?.nome ?? '—')
     : (origemOportunidade?.clienteNome ?? null);
   // Não tem escopo `tudo` -> só o próprio setor é aceito pelo banco (D5). O
   // campo nasce travado nessa hora -- nunca oferecendo o que seria recusado.

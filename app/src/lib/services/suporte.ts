@@ -13,11 +13,17 @@ import type { DataHoraISO, DataISO, UUID } from '../../types';
  * `status_efetivo`. Toda escrita é RPC `security definer`; nenhuma tabela desta
  * fase aceita insert/update direto (seladas, 42501).
  *
- * 🔴 EMBED PARA-UM É OBJETO (`CLAUDE.md`): `cliente`, `setor` e `contato` são
- * lidos como `linha.cliente?.nome`, sem `[0]`. E `chamados` tem DUAS FKs para
+ * 🔴 EMBED PARA-UM É OBJETO (`CLAUDE.md`): `setor` e `contato` são lidos como
+ * `linha.setor?.nome`, sem `[0]`. E `chamados` tem DUAS FKs para
  * `cliente_contatos` (`contato_id` e `homologado_por_contato_id`): o embed do
  * solicitante precisa de `!fk_chamado_contato`, ou o PostgREST devolve
  * PGRST201 (relação ambígua).
+ *
+ * 🔴 O EMBED DE CLIENTE SAIU (ANEXO 2 da Task 11, 22/09) -- ele é leitura
+ * SEPARADA sob a RLS de quem chama, e desde a 0071 `clientes_select` exige
+ * `ver_comercial`: para um cargo de Suporte sem aquele verbo o nome sumiria da
+ * fila e da ficha, em silêncio. A tela resolve pela view
+ * `clientes_para_escolha` (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
  */
 
 export type TipoInteracao =
@@ -31,7 +37,8 @@ export interface ChamadoDaFila {
   criado_em: DataHoraISO; primeira_resposta_vence_em: DataHoraISO; primeira_resposta_em: DataHoraISO | null;
   resolucao_vence_em: DataHoraISO; resolvido_em: DataHoraISO | null; pausado_desde: DataHoraISO | null;
   sla_resposta: EstadoDeSla | null; sla_resolucao: EstadoDeSla | null;
-  cliente: { nome: string } | null; setor: { nome: string } | null;
+  // campo cliente removido -- ver ANEXO 2 da Task 11
+  setor: { nome: string } | null;
 }
 
 export interface ChamadoCompleto extends ChamadoDaFila {
@@ -121,10 +128,10 @@ export interface ConfiguracaoDoSuporte {
 }
 
 const COLUNAS_FILA =
-  'id, numero, titulo, status, status_efetivo, prioridade, nivel, responsavel_id, setor_id, cliente_id, contrato_id, contato_id, origem, categoria, criado_em, primeira_resposta_vence_em, primeira_resposta_em, resolucao_vence_em, resolvido_em, pausado_desde, sla_resposta, sla_resolucao, cliente:clientes(nome), setor:setores(nome)';
+  'id, numero, titulo, status, status_efetivo, prioridade, nivel, responsavel_id, setor_id, cliente_id, contrato_id, contato_id, origem, categoria, criado_em, primeira_resposta_vence_em, primeira_resposta_em, resolucao_vence_em, resolvido_em, pausado_desde, sla_resposta, sla_resolucao, setor:setores(nome)';
 
 const COLUNAS_FICHA =
-  'id, numero, titulo, status, status_efetivo, prioridade, nivel, responsavel_id, setor_id, cliente_id, contrato_id, contato_id, origem, categoria, criado_em, primeira_resposta_vence_em, primeira_resposta_em, resolucao_vence_em, resolvido_em, pausado_desde, sla_resposta, sla_resolucao, descricao, solucao, homologado_em, encerrado_em, continuacao_de_id, faturavel, pausa_acumulada_min, sla_snapshot, cliente:clientes(nome), setor:setores(nome), contato:cliente_contatos!fk_chamado_contato(nome, email, telefone)';
+  'id, numero, titulo, status, status_efetivo, prioridade, nivel, responsavel_id, setor_id, cliente_id, contrato_id, contato_id, origem, categoria, criado_em, primeira_resposta_vence_em, primeira_resposta_em, resolucao_vence_em, resolvido_em, pausado_desde, sla_resposta, sla_resolucao, descricao, solucao, homologado_em, encerrado_em, continuacao_de_id, faturavel, pausa_acumulada_min, sla_snapshot, setor:setores(nome), contato:cliente_contatos!fk_chamado_contato(nome, email, telefone)';
 
 /** A fila (§9.1) -- "vence primeiro" é a ordenação PADRÃO e ÚNICA desta fase. */
 export async function listarFila(espacoId: UUID, filtro: FiltroDaFila): Promise<ChamadoDaFila[]> {

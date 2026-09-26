@@ -72,6 +72,17 @@ import type { DataHoraISO, DataISO, UUID } from '../../types';
 
 export const CHAVE_CONTRATOS = ['contratos'] as const;
 
+/**
+ * A chave da LISTA DE ESCOLHA de contratos (Task 11b), no molde de
+ * `CHAVE_CLIENTES_PARA_ESCOLHA` (`useComercial.ts:66`).
+ *
+ * 🔴 ELA NAO CAI NO PREFIXO `[...CHAVE_CONTRATOS, espacoId]`: o casamento do
+ * react-query e por POSICAO, e `espacoId` no lugar de `'para-escolha'` nao bate.
+ * Toda mutacao de contrato precisa invalidar esta chave TAMBEM, e e por isso que
+ * ela e exportada em vez de escrita a mao em cada arquivo.
+ */
+export const CHAVE_CONTRATOS_PARA_ESCOLHA = [...CHAVE_CONTRATOS, 'para-escolha'] as const;
+
 export function useContratos(espacoId: UUID | null, situacao: FiltroDeContrato) {
   return useQuery({
     queryKey: [...CHAVE_CONTRATOS, espacoId, situacao],
@@ -141,6 +152,12 @@ function invalidarContratosEPedidos(
   // Prefixo, sem a situacao: invalida TODOS os recortes (D3) de uma vez.
   queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS, espacoId] });
   queryClient.invalidateQueries({ queryKey: [...CHAVE_PEDIDOS, espacoId] });
+  //  A LISTA DE ESCOLHA (Task 11b) NAO CAI NO PREFIXO ACIMA (ver o docblock de
+  // `CHAVE_CONTRATOS_PARA_ESCOLHA`). Sem esta linha, cancelar ou APAGAR um
+  // contrato deixaria a lista de pedidos sem oferecer "Gerar contrato" de novo
+  // ate um refetch por outro motivo -- e o rascunho apagado sumiria da tela de
+  // Contratos enquanto o pedido dele continuava dizendo que tem contrato.
+  queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS_PARA_ESCOLHA, espacoId] });
 }
 
 /** A fabrica roda a cada render -- barato, mesmo padrao de `useVendas.ts:73`. */
@@ -148,6 +165,11 @@ function crudDeContratos(espacoId: UUID | null, situacao: FiltroDeContrato) {
   return criarHooksCrud<Contrato, EntradaDeContrato, AlteracaoDeContrato>(
     {
       baseKey: [...CHAVE_CONTRATOS, espacoId, situacao],
+      //  A LISTA DE ESCOLHA (Task 11b) e leitura DERIVADA desta tabela e mora
+      // FORA do `baseKey` (casamento por posicao). Sem ela aqui, apagar o
+      // rascunho nascido de um pedido deixaria "Gerar contrato" escondido ate o
+      // cache vencer -- e o mesmo vale para criar e editar, que mudam `status`.
+      chavesDerivadas: [[...CHAVE_CONTRATOS_PARA_ESCOLHA, espacoId]],
       criar: (novo) => criarContrato(exigirEspaco(espacoId) as UUID, novo),
       atualizar: (id, alteracoes) => atualizarContrato(id, alteracoes),
       remover: (id) => apagarContrato(id),
@@ -196,9 +218,8 @@ function crudDeContratos(espacoId: UUID | null, situacao: FiltroDeContrato) {
         aviso_encerramento_por: null,
         criado_por: null,
         criado_em: new Date().toISOString() as DataHoraISO,
-        // O nome de cliente/setor so o servidor resolve (join) -- mesmo
-        // molde de `useVendas.ts:101-104`.
-        cliente: null,
+        // O nome do SETOR so o servidor resolve (join). O do CLIENTE nao vem
+        // mais por embed (ANEXO 2 da Task 11) -- a tela o resolve pela view.
         setor: null,
         // Contrato novo, avulso: nenhuma cobranca gerada ainda -- o count
         // embutido (fase 2) e um array vazio, nunca `undefined`.

@@ -8,8 +8,7 @@ import { useHorasAFaturar } from '../../../lib/hooks/useSuporte';
 import { traduzirErroDeFatura, type CobrancaFaturavel, type ResultadoPrevia } from '../../../lib/services/faturamento';
 import { formatarMinutos } from '../../../lib/suporte';
 import { formatBRL, parseValorBRL } from '../../../lib/format';
-import type { Conta } from '../../../types/conta';
-import type { DataISO, UUID } from '../../../types';
+import type { ContaParaEscolha, DataISO, UUID } from '../../../types';
 
 /**
  * O diálogo de emissão (§10.1/§10.2, T8) -- carrega a OUSADIA da fase inteira.
@@ -68,7 +67,9 @@ export function DialogoEmitirFatura({
   clienteNome: string;
   /** As cobranças JÁ selecionadas no bloco 2, deste cliente -- fixas na abertura. */
   cobrancas: readonly CobrancaFaturavel[];
-  contas: readonly Conta[];
+  /** A lista vem da VIEW (fase Hierarquia): medido, este dialogo le so
+   *  `contas.length`, `contas[0]?.id` e, no `<select>`, `id` e `nome`. */
+  contas: readonly ContaParaEscolha[];
   vencimentoPadrao: DataISO;
 }) {
   const formId = useId();

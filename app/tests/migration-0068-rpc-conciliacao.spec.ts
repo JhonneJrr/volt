@@ -145,6 +145,11 @@ test('12.4: fechar_conciliacao EXIGE escopo tudo, igual a abertura', async () =>
   const c = await cenarioDeConciliacao(db);
   // O operador ganha `conciliar_banco` mas segue com escopo de SETOR: e o
   // recorte, nao o verbo, que o impede de assinar um fechamento.
+  //  `ver_contas` VEM JUNTO desde a 0071: `conciliar_banco` e acao do modulo
+  // Contas, e o gatilho de coerencia (BLOCO F) recusa com 22023 o cargo que tem
+  // a acao sem o `ver` dela. Ele NAO enfraquece o caso -- o que barra o operador
+  // aqui e o ESCOPO `setor`, e esse continua o mesmo.
+  await concederVerbo(db, c.cargo, 'ver_contas');
   await concederVerbo(db, c.cargo, 'conciliar_banco');
 
   // ANCORA POSITIVA: o dono abre sem obstaculo.
@@ -307,13 +312,19 @@ test('0068: as tres funcoes do bloco 6 tem UMA assinatura, sao `security definer
   //  `create or replace` com lista de tipos diferente cria SOBRECARGA VIVA em
   // vez de substituir -- e a chamada do PostgREST escolheria qualquer uma das
   // duas. Por isso a contagem.
+  //  `saldo_efetivado_da_conta` FOI REPUBLICADA PELA 0071 (BLOCO D) e por isso
+  // carrega o marcador `-- 0071 `, nao mais o `-- 0068 `. As outras duas nao
+  // foram tocadas e continuam na 0068 -- e essa DIFERENCA e o que se afere: as
+  // tres `marcada` iguais a `true` dariam verde ate se a republicacao nao
+  // tivesse acontecido.
   const { rows } = await db.query<{
-    proname: string; n: number; definer: boolean; marcada: boolean;
+    proname: string; n: number; definer: boolean; m68: boolean; m71: boolean;
   }>(
     `select p.proname,
             count(*)::int            as n,
             bool_and(p.prosecdef)    as definer,
-            bool_and(p.prosrc like '%-- 0068 %') as marcada
+            bool_and(p.prosrc like '%-- 0068 %') as m68,
+            bool_and(p.prosrc like '%-- 0071 %') as m71
        from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
       where ns.nspname = 'public'
         and p.proname in ('abrir_conciliacao', 'fechar_conciliacao',
@@ -322,9 +333,9 @@ test('0068: as tres funcoes do bloco 6 tem UMA assinatura, sao `security definer
       order by p.proname`,
   );
   expect(rows).toEqual([
-    { proname: 'abrir_conciliacao', n: 1, definer: true, marcada: true },
-    { proname: 'fechar_conciliacao', n: 1, definer: true, marcada: true },
-    { proname: 'saldo_efetivado_da_conta', n: 1, definer: true, marcada: true },
+    { proname: 'abrir_conciliacao', n: 1, definer: true, m68: true, m71: false },
+    { proname: 'fechar_conciliacao', n: 1, definer: true, m68: true, m71: false },
+    { proname: 'saldo_efetivado_da_conta', n: 1, definer: true, m68: false, m71: true },
   ]);
 
   //  ANCORA QUE DISTINGUE, em dois eixos: `saldo_do_titulo` (0067, bloco 2) e

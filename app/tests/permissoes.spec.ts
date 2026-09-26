@@ -154,6 +154,14 @@ const DECLARACOES = [
   // de mentira (a exceção declarada viraria falsa), e todo verbo futuro
   // passaria no primeiro teste só por estar nesta lista.
   join('supabase', 'migrations', '0050_cargo_admin_protegido.sql'),
+  // A 0070 (fase Hierarquia, 22/09) e a MESMA familia da 0030 e da 0042: ela so
+  // acrescenta os oito `ver_<modulo>` ao enum, um `alter type` por verbo, e o
+  // 55P04 a obriga a ser isso e mais nada. Declaracao, nao aplicacao -- nenhuma
+  // linha dela pergunta se um cargo TEM o verbo. O ponto de aplicacao dos oito
+  // e a 0071 (policies, views, RPCs, gatilho e a concessao em massa), que
+  // continua DENTRO do corpus e e o que tira os oito de `MOTOR_PENDENTE` na
+  // Task 7.
+  join('supabase', 'migrations', '0070_verbos_ver_modulo.sql'),
   join('app', 'src', 'lib', 'permissoes.ts'),
 ];
 
@@ -242,6 +250,31 @@ const MOTOR_PENDENTE: Record<string, string> = {
   // exige o verbo (mais nível estrito e subconjunto de verbos) nas três
   // policies de escrita de `cargos`. Foi o teste logo abaixo ("a exceção
   // declarada continua sendo verdade") que exigiu a remoção.
+
+  // Os OITO `ver_<modulo>` SAIRAM daqui na Task 7 da fase Hierarquia: a 0071
+  // os consulta nas policies de SELECT, nas duas views de escolha, nas sete
+  // RPCs e no gatilho de coerencia. Foi o teste logo abaixo ("a excecao
+  // declarada continua sendo verdade") que exigiu a remocao -- e para isso que
+  // ele existe.
+  //
+  // `ver_dre_analises` SAIU JUNTO, e o caso dele e o unico que nao e obvio: ele
+  // nao tem tabela propria (nao ha `dre` nem `analises`) e nao entra em policy
+  // nem no gatilho. O ponto de aplicacao dele na 0071 e OUTRO, e e codigo
+  // executavel: a CONCESSAO EM MASSA do BLOCO E
+  // (`permissoes || array['ver_dre_analises']`) e a assercao E2 do BLOCO G.
+  // O varredor o encontra ali -- por isso ele NAO pode entrar em
+  // INERTE_POR_DECISAO nem voltar para esta lista: o teste "todo verbo tem
+  // ponto de aplicacao" ja passa, e o teste "a excecao declarada continua sendo
+  // verdade" REPROVARIA a declaracao.
+  //
+  // O MOTOR DE VERDADE DELE E NAVEGACAO, NO CLIENTE: a aba (itensParaNav), a
+  // rota (RotaPorModulo) e os blocos de tendencia do Painel. `transacoes` -- a
+  // tabela que DRE e Analises somam -- CONTINUA recortada so por escopo, e nao
+  // pelo verbo. Consequencia real: quem nao tem `ver_dre_analises` ainda
+  // consegue somar a DRE pela API, lendo `transacoes` direto. Isso e a divida
+  // 269 do ROADMAP-EMPRESA, registrada no fecho da fase -- nao uma excecao
+  // declarada, porque nao e ausencia de mecanismo: e alcance limitado de um
+  // mecanismo que existe.
 };
 
 const DECLARADOS: Record<string, string> = { ...INERTE_POR_DECISAO, ...MOTOR_PENDENTE };

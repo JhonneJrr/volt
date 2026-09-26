@@ -364,6 +364,21 @@ async function mockarTransacoesDoPainel(page: import('playwright/test').Page, it
   });
 }
 
+// Fase Hierarquia (Task 10, D2): o Painel some BLOCO A BLOCO atrás do vínculo
+// de quem olha (`useMeuVinculo`) -- sem `espaco_membros`/`cargos`/`setores`
+// mockados, as três consultas do hook ficam sem rota (o `beforeEach` do
+// arquivo já bloqueia REST não mockado), o vínculo nunca resolve
+// (fail-closed) e TODO bloco atrás de `ver_contas`/`ver_dre_analises`/
+// `usar_consultor` some -- inclusive a agenda, o rio e a fita, que os testes
+// abaixo dependem. `mockarVinculoDoDono` cobre `espaco_membros`/`cargos`; o
+// dono vê tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`), mas
+// `setores` fica de fora dela (mesmo recorte de `montarBloco2`, acima) e
+// precisa do próprio mock aqui.
+async function mockarVinculoDoPainel(page: import('playwright/test').Page) {
+  await mockarVinculoDoDono(page);
+  await interceptarRest(page, 'setores', []);
+}
+
 /** `useInsightProativo` (card do Consultor) depende de mais 4 rotas — vazias
  *  aqui é o suficiente para resolver rápido e sem insight (o card cai no
  *  convite "Pergunte ao Consultor", que é o próprio caso testado abaixo). */
@@ -377,6 +392,7 @@ async function mockarDependenciasDoConsultor(page: import('playwright/test').Pag
 
 test('Painel: hero, agenda de vencimentos e consultor mostram os dados certos (12.5)', async ({ page }) => {
   await page.clock.setFixedTime(HOJE_DO_MOCK);
+  await mockarVinculoDoPainel(page);
   await mockarTransacoesDoPainel(page);
   await mockarDependenciasDoConsultor(page);
 
@@ -468,6 +484,7 @@ test('Painel: enquanto a janela de 6 meses carrega, rio e fita mostram carregand
   page,
 }) => {
   await page.clock.setFixedTime(HOJE_DO_MOCK);
+  await mockarVinculoDoPainel(page);
   await mockarDependenciasDoConsultor(page);
   //  T16: a Agenda lê a view -- os pendentes do mesmo dataset, sem baixa.
   await interceptarTitulosEmAberto(page, titulosDoPainel(TRANSACOES_DO_PAINEL));
@@ -527,6 +544,7 @@ test('Painel: enquanto a janela de 6 meses carrega, rio e fita mostram carregand
 // não em "Nenhum título".
 test('Painel em erro de carga: hero e agenda não mostram dado fabricado (12.5)', async ({ page }) => {
   await page.clock.setFixedTime(HOJE_DO_MOCK);
+  await mockarVinculoDoPainel(page);
   await page.route('**/rest/v1/transacoes*', async (route) => {
     await route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' });
   });
@@ -590,6 +608,7 @@ test.describe('Painel, movimento reduzido', () => {
 
   test('a fita não duplica itens nem anima, e o rio não tem correnteza (12.5/13.1)', async ({ page }) => {
     await page.clock.setFixedTime(HOJE_DO_MOCK);
+    await mockarVinculoDoPainel(page);
     await mockarTransacoesDoPainel(page);
     await mockarDependenciasDoConsultor(page);
 

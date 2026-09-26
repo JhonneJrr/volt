@@ -131,13 +131,31 @@ export async function montarCenario(db: PGlite): Promise<Cenario> {
     cliente: await novoCliente(db, espaco, 'Padaria Central'),
     cliente2: await novoCliente(db, espaco, 'Mercearia do Bairro'),
     conta: cta[0].id,
-    atendenteA: await usuarioComCargo(db, espaco, 'Atendente A', 'setor', `${VERBOS_BASE},atender_chamados`, setorA),
-    atendenteB: await usuarioComCargo(db, espaco, 'Atendente B', 'setor', `${VERBOS_BASE},atender_chamados`, setorB),
-    proprio: await usuarioComCargo(db, espaco, 'Estagiario', 'proprios', `${VERBOS_BASE},atender_chamados`, setorA),
-    comercial: await usuarioComCargo(db, espaco, 'Comercial', 'setor', `${VERBOS_BASE},gerir_clientes`, setorA),
+    //  `ver_suporte` E A PORTA DE LEITURA DESDE A 0071: `chamados_select` ganhou
+    // uma perna `espacos_onde_posso('ver_suporte')` ANTES do parentese de
+    // escopo. Sem o verbo aqui, C22/C25/C26/C27/C39 leriam zero chamado e o
+    // RECORTE POR SETOR que eles provam ficaria mascarado pela falta do verbo.
+    // 🔴 O conserto e dar o verbo ao cargo do cenario, NUNCA afrouxar a policy.
+    //  O `comercial` FICA SEM ELE de proposito: ele so aparece como negativa de
+    // verbo de ESCRITA (C28/C28b, `atender_chamados`) e nunca le chamado.
+    //  🔴 `ver_comercial` e `ver_contratos` CHEGARAM COM O GATILHO DE COERENCIA
+    // da 0071 (BLOCO F), e nao com uma policy: `gerir_clientes` e acao do modulo
+    // Comercial e `gerir_contratos` e acao de Contratos, e desde a 0071 cargo com
+    // a acao e sem o `ver` do modulo dela NAO EXISTE (22023 no insert). Eles nao
+    // afrouxam negativa nenhuma daqui -- nenhuma delas e sobre ler cliente ou
+    // contrato.
+    atendenteA: await usuarioComCargo(db, espaco, 'Atendente A', 'setor', `${VERBOS_BASE},atender_chamados,ver_suporte`, setorA),
+    atendenteB: await usuarioComCargo(db, espaco, 'Atendente B', 'setor', `${VERBOS_BASE},atender_chamados,ver_suporte`, setorB),
+    proprio: await usuarioComCargo(db, espaco, 'Estagiario', 'proprios', `${VERBOS_BASE},atender_chamados,ver_suporte`, setorA),
+    comercial: await usuarioComCargo(db, espaco, 'Comercial', 'setor', `${VERBOS_BASE},gerir_clientes,ver_comercial`, setorA),
+    //  `ver_faturamento` ENTROU NA 0071 (BLOCO D): `horas_a_faturar` passou a
+    // cobrar o verbo do modulo Faturamento ANTES da alcada `faturar`. O cargo do
+    // gestor ja tinha `faturar`, e no mapa de modulos `faturar` mora DENTRO de
+    // Faturamento -- o cargo coerente e o que tem os dois. Conserto pelo cargo do
+    // cenario, nunca afrouxando a guarda.
     gestor: await usuarioComCargo(
       db, espaco, 'Gestor de suporte', 'tudo',
-      `${VERBOS_BASE},atender_chamados,gerir_suporte,gerir_contratos,faturar`, null,
+      `${VERBOS_BASE},atender_chamados,gerir_suporte,gerir_contratos,faturar,ver_suporte,ver_faturamento,ver_contratos`, null,
     ),
   };
 }
@@ -1491,9 +1509,9 @@ test('C36: reabrir e REFECHAR o mesmo periodo -- UMA linha, TRES eventos, a corr
 test('C37: reabrir exige gerir_suporte E gerir_contratos, e recusa quando ha periodo POSTERIOR fechado', async () => {
   const db = await banco();
   const c = await montarCenario(db);
-  const soContratos = await usuarioComCargo(db, c.espaco, 'So contratos', 'tudo', 'lancar,gerir_contratos,atender_chamados', null);
+  const soContratos = await usuarioComCargo(db, c.espaco, 'So contratos', 'tudo', 'lancar,gerir_contratos,ver_contratos,atender_chamados,ver_suporte', null);
   //  A OUTRA perna do AND (revisao M9): gerir_suporte sem gerir_contratos tambem nao reabre.
-  const soSuporte = await usuarioComCargo(db, c.espaco, 'So suporte', 'tudo', 'lancar,gerir_suporte,atender_chamados', null);
+  const soSuporte = await usuarioComCargo(db, c.espaco, 'So suporte', 'tudo', 'lancar,gerir_suporte,atender_chamados,ver_suporte', null);
   const contrato = await contratoComPacote(db, c, { numero: 1, franquia: 10, teto: 0, validade: null, valorHora: 150 });
   const id = await abrir(db, c, c.gestor, { contrato, setor: null });
   const [p1, p2] = [await inicioDoPeriodo(db, 1), await inicioDoPeriodo(db, 2)];
@@ -1605,6 +1623,18 @@ test('C39b: horas_a_faturar lista o excedente fechado e o atendimento sem contra
   expect(r.excedentes).toEqual([expect.objectContaining({ fechamento_id: f1, valor_excedente: 150 })]);
   expect(r.atendimentos).toEqual([expect.objectContaining({ chamado_id: avulso, minutos: 90, apontamento_ids: [a1] })]);
   //  Vermelha se a alcada `faturar` sumir. Ancora: o gestor leu acima.
+  //  O ATENDENTE GANHA `ver_faturamento` AQUI, e e o que mantem esta assercao
+  // sobre a ALCADA. Desde a 0071 (BLOCO D) `horas_a_faturar` cobra o verbo do
+  // modulo ANTES da alcada; sem o verbo, o 42501 que ele levaria seria o da
+  // guarda nova e este caso pararia de provar `faturar`. Com o verbo e sem a
+  // alcada, o unico erro possivel e o de alcada -- e a mensagem o diz.
+  await db.query(
+    `update public.cargos
+        set permissoes = permissoes || '{ver_faturamento}'::public.permissao_cargo[]
+      where id = (select cargo_id from public.espaco_membros
+                   where usuario_id = $1 and espaco_id = $2)`,
+    [c.atendenteA, c.espaco],
+  );
   const e = await comoUsuario(db, c.atendenteA, () => erroDe(() => db.query(`select public.horas_a_faturar($1)`, [c.espaco])));
   expect([e.code, e.message]).toEqual(['42501', 'você não tem alçada para emitir faturas nesta empresa']);
 });

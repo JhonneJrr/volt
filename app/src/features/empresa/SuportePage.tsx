@@ -5,7 +5,7 @@ import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
 import { RelogioDeSla } from './components/suporte/RelogioDeSla';
 import { DialogoAbrirChamado } from './components/suporte/DialogoAbrirChamado';
 import { FichaDoChamado } from './components/suporte/FichaDoChamado';
-import { ehTabelaAusente, useFilaDeChamados, useMembros, useMeuVinculo, usePegarProximo, useSetores } from '../../lib/hooks';
+import { ehTabelaAusente, useFilaDeChamados, useMembros, useMeuVinculo, useNomesDeClientes, usePegarProximo, useSetores } from '../../lib/hooks';
 import {
   ROTULO_ESTADO_SLA, ROTULO_PRIORIDADE, ROTULO_STATUS_CHAMADO,
   type EstadoDeSla, type PrioridadeChamado, type StatusChamado,
@@ -49,6 +49,10 @@ const ABERTOS: StatusChamado[] = ['novo', 'em_atendimento', 'aguardando_cliente'
 export function SuportePage() {
   const { espacoId, usuarioId } = useEspacoAtivo();
   const { vinculo } = useMeuVinculo();
+  //  ANEXO 2 da Task 11: o nome do cliente vinha por embed do PostgREST
+  //  (`cliente:clientes(nome)`), que voltaria `null` para quem tem o verbo
+  //  deste modulo e nao tem `ver_comercial`. Vem da view `clientes_para_escolha`.
+  const nomesDeClientes = useNomesDeClientes(espacoId);
   const setores = useSetores(espacoId);
   const membros = useMembros(espacoId);
   // `chamadoAberto` (por `?chamado=<id>`) abre a ficha (T11).
@@ -215,7 +219,7 @@ export function SuportePage() {
                   <div className="flex min-w-40 flex-1 flex-col gap-0.5">
                     <span className="font-semibold text-text-primary">{ch.titulo}</span>
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-secondary">
-                      <span>{ch.cliente?.nome ?? '—'}</span>
+                      <span>{nomesDeClientes.get(ch.cliente_id) ?? '—'}</span>
                       <span aria-hidden className="text-text-muted">·</span>
                       <span>{ROTULO_PRIORIDADE[ch.prioridade]}</span>
                       <span aria-hidden className="text-text-muted">·</span>

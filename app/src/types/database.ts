@@ -25,6 +25,7 @@ import type { AtualizarTransacao, NovaTransacao, Transacao } from './transacao';
 import type { LinhaBaixa, LinhaConciliacao, LinhaTituloEmAberto } from './titulo';
 import type { Fornecedor, FornecedorInput } from './fornecedor';
 import type { LinhaFaturaDeCartao } from './faturaDeCartao';
+import type { ClienteParaEscolha, ContaParaEscolha, ContratoParaEscolha } from './escolha';
 // A união dos verbos e a dos escopos vêm de `lib/permissoes.ts` — a MESMA lista
 // que a tela lê. Repetir os literais aqui criaria uma segunda declaração do
 // vocabulário, e `app/tests/permissoes.spec.ts` deixaria de saber distinguir
@@ -1636,12 +1637,16 @@ export interface Database {
       // ── Contratos fase 1 (0057) ────────────────────────────────────────────
       // LER é por espaço (`espacos_meus()`); ESCREVER o rascunho avulso passa
       // pela policy `contratos_insert`/`contratos_update`/`contratos_delete` —
-      // a trilha e o aviso de encerramento só mudam por RPC. `fk_contrato_cliente`
-      // e `fk_contrato_setor` são o que permitem os selects aninhados
-      // `cliente:clientes(nome)` e `setor:setores(nome)` em
-      // `services/contratos.ts`; `fk_contrato_pedido` é o que permite o select
-      // REVERSO `contrato:contratos(id, numero, status)` a partir de `pedidos`
-      // (T4, `services/pedidos.ts`).
+      // a trilha e o aviso de encerramento só mudam por RPC. `fk_contrato_setor`
+      // é o que permite o select aninhado
+      // `setor:setores(nome)` em `services/contratos.ts`; `fk_contrato_cliente`
+      // sustenta o vínculo no banco, mas o embed `cliente:clientes(nome)` que
+      // ela permitia SAIU no ANEXO 2 da Task 11 — a tela resolve o nome pela
+      // view `clientes_para_escolha`. `fk_contrato_pedido` permitia o select REVERSO
+      // `contrato:contratos(id, numero, status)` a partir de `pedidos` (T4) --
+      // esse embed SAIU na Task 11b (a lista usa a view `contratos_para_escolha`
+      // com um mapa `pedido_id -> contrato`), mas a FK continua declarada aqui
+      // porque é ela que sustenta o vínculo no banco.
       contratos: {
         Row: LinhaContrato;
         Insert: NovoContrato;
@@ -1966,6 +1971,19 @@ export interface Database {
       // 0068 bloco 8C -- o título com o SALDO ao lado. `security_invoker`: a
       // RLS de `transacoes` vale para quem lê. Só-leitura (grant de select).
       titulos_em_aberto: { Row: ComoLinha<LinhaTituloEmAberto>; Relationships: [] };
+      // 0071 bloco C -- as duas LISTAS DE ESCOLHA (D6). NAO sao
+      // `security_invoker`: o `where` proprio da view e o portao, e ele exige
+      // ser membro do espaco E ter algum verbo que consome aquele cadastro.
+      // `Relationships: []` de proposito: nenhum embed do PostgREST as aponta
+      // -- ver o ANEXO 2 da Task 11, onde a decisao foi resolver o nome do
+      // cliente NO CLIENTE (mapa id -> nome), e nao por embed de view.
+      contas_para_escolha: { Row: ComoLinha<ContaParaEscolha>; Relationships: [] };
+      clientes_para_escolha: { Row: ComoLinha<ClienteParaEscolha>; Relationships: [] };
+      // 0071 bloco C, Task 11b -- a TERCEIRA lista de escolha. Mesma doutrina
+      // das duas acima; `Relationships: []` pelo mesmo motivo: a lista de
+      // pedidos resolve o contrato por um MAPA `pedido_id -> contrato`
+      // (`useContratosPorPedido`), e nao por embed.
+      contratos_para_escolha: { Row: ComoLinha<ContratoParaEscolha>; Relationships: [] };
       // 0064 -- a FILA. `security_invoker`: a RLS de `chamados` vale para quem lê.
       chamados_com_sla: {
         Row: LinhaChamado & {

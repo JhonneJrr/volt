@@ -10,6 +10,8 @@
  * do `<Link>`.
  */
 import { expect, test } from 'playwright/test';
+import { paths } from '../../src/routes/paths';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
@@ -31,11 +33,21 @@ test.beforeEach(async ({ page }) => {
     { id: 't2', tipo: 'saida', valor: 1000, setor_id: 's2', data: '2026-08-11', criado_em: new Date().toISOString() },
   ]);
   await injetarSessaoFake(page, 'usuario-gasto-setor-grafico');
+  // Fase Hierarquia (Task 10, D2): os blocos do Painel passaram a depender do
+  // vínculo (`useMeuVinculo`) -- sem este mock, `espaco_membros`/`cargos`
+  // ficam sem rota, o vínculo nunca resolve (fail-closed) e o bloco "Gasto por
+  // setor" (atrás de `ver_dre_analises`, `veTendencia` em `PainelPage.tsx`)
+  // some. Dono vê tudo (`podeVerModulo` curto-circuita em `papel === 'dono'`).
+  await mockarVinculoDoDono(page, 'usuario-gasto-setor-grafico');
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 
 test('o painel "por setor" mostra um gráfico de barras com tooltip, não divs de largura fixa', async ({ page }) => {
-  await page.goto('/empresa/painel');
+  // `/empresa/painel` era rota MORTA -- `paths.empresaPainel` é `/empresa`
+  // desde antes desta fase (medido: `paths.ts` não muda entre `origin/master`
+  // e este worktree). Defeito pré-existente do spec, achado na Task 10 (fase
+  // Hierarquia) e consertado aqui (T13) -- ver dívida no fecho.
+  await page.goto(paths.empresaPainel);
   const painel = page.getByTestId('gasto-por-setor');
   await expect(painel).toBeVisible();
 
@@ -52,7 +64,7 @@ test('o painel "por setor" mostra um gráfico de barras com tooltip, não divs d
 });
 
 test('clicar no gráfico navega para a DRE (o card continua um link)', async ({ page }) => {
-  await page.goto('/empresa/painel');
+  await page.goto(paths.empresaPainel);
   const painel = page.getByTestId('gasto-por-setor');
   const barra = painel.locator('svg .recharts-bar-rectangle').first();
   await barra.click();

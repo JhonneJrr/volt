@@ -45,8 +45,9 @@ const CARGO_ASSISTENTE = {
 
 test.beforeEach(async ({ page }) => {
   // `prefers-reduced-motion` -- `PainelHierarquia.tsx` desliga a transição de
-  // entrada (`motion-reduce:transition-none`) com isto ligado, então o
-  // painel já nasce na posição final (sem `translate-x-full` residual). Sem
+  // entrada (`motion-reduce:transition-none`) com isto ligado, então a
+  // folha do cargo já nasce na posição final (sem `translate-y-full`
+  // residual — spec 2026-09-24-tela-de-cargo-folha §4.4). Sem
   // isto, medir a caixa logo depois de abrir (via `page.evaluate`, que NÃO
   // espera a animação como os métodos de `Locator` esperam) mede o painel a
   // meio caminho de fora da tela -- é exatamente o que `medirAlvosTocaveis`
@@ -120,9 +121,9 @@ test('abrir a placa do cargo abre o painel do cargo certo', async ({ page }) => 
 test('a matriz de permissoes aparece -- EditorDeCargo inteiro, nao uma casca vazia', async ({ page }) => {
   await comoDono(page);
   const painel = await abrirPainelDoCargo(page, 'Gerente');
-  // Os três radios de escopo (fieldset "O que ela vê") e pelo menos um
-  // checkbox de permissão (fieldset "O que ela pode fazer") -- prova de que
-  // o componente de 351 linhas está inteiro aqui, não recortado.
+  // Os três radios de escopo (dentro da linha de Lançamentos, grupo "O que
+  // ela vê") e pelo menos um checkbox de permissão (matriz "O que ela pode
+  // fazer") -- prova de que o editor está inteiro aqui, não recortado.
   await expect(painel.getByRole('radio', { name: 'Vê os lançamentos de toda a empresa' })).toBeVisible();
   await expect(painel.getByRole('radio', { name: 'Vê só os lançamentos do setor dela', exact: true })).toBeChecked();
   await expect(painel.getByRole('checkbox', { name: 'Lançar despesa e receita' })).toBeChecked();
@@ -317,8 +318,11 @@ test('um gerente delegado abre o PROPRIO cargo e ve so leitura -- sem Salvar, Du
   await expect(painel.getByRole('button', { name: 'Duplicar' })).toHaveCount(0);
   await expect(painel.getByRole('button', { name: 'Apagar cargo' })).toHaveCount(0);
   // A leitura ainda mostra o que o cargo PODE -- só não deixa mexer.
-  await expect(painel.getByText('Vê só os lançamentos do setor dela')).toBeVisible();
-  await expect(painel.getByText('Criar e apagar cargos abaixo do dela')).toBeVisible();
+  // `exact: true` porque a Task 5 pôs `FaixaDeResumo` no topo desta mesma
+  // tela, e a frase dela repete estas duas expressões dentro de uma sentença
+  // maior -- sem `exact`, `getByText` bate nos DOIS lugares (strict mode).
+  await expect(painel.getByText('Vê só os lançamentos do setor dela', { exact: true })).toBeVisible();
+  await expect(painel.getByText('Criar e apagar cargos abaixo do dela', { exact: true })).toBeVisible();
 });
 
 /** Contraste com o teste acima: o MESMO delegado edita um cargo ABAIXO do

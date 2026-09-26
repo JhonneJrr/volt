@@ -5,7 +5,7 @@ import { Dialog } from '../../gastos/components/Dialog';
 import { normalizarDiaDeVencimento, rotuloDePeriodicidade } from '../../../lib/contratos';
 import { parseValorBRL } from '../../../lib/format';
 import type { EntradaDeContrato, Periodicidade } from '../../../lib/services/contratos';
-import type { Cliente } from '../../../lib/services/clientes';
+import type { ClienteParaEscolha } from '../../../types';
 import type { Setor } from '../../../lib/services/hierarquia';
 import type { MeuVinculo } from '../../../lib/hooks/useMeuVinculo';
 
@@ -80,7 +80,8 @@ export function AddContratoDialog({
   open: boolean;
   onClose: () => void;
   onSalvar: (entrada: EntradaDeContrato) => void;
-  clientes: readonly Cliente[];
+  /** A lista vem da VIEW (fase Hierarquia): medido, este `<select>` le so `id` e `nome`. */
+  clientes: readonly ClienteParaEscolha[];
   setores: readonly Setor[];
   vinculo: MeuVinculo | null;
   erro?: string | null;

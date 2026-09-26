@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import type { PontoMensal } from '../../../../lib/agregacao';
+import { montarSerieDoRio, type PontoMensal } from '../../../../lib/agregacao';
 import { formatBRL, formatBRLCompacto } from '../../../../lib/format';
 import { ChartTooltipRow, ChartTooltipShell } from '../../../../components/charts/ChartTooltip';
 
@@ -74,19 +74,7 @@ export function RioFluxo({ serie, projecao }: RioFluxoProps) {
 
   // AUSENTE `projecao` => `serieRender` É o mesmo array `serie` de sempre --
   // nenhuma linha abaixo muda de valor, é o que garante o SVG idêntico.
-  const ultimoReal = serie.at(-1);
-  const serieRender: PontoMensal[] =
-    projecao && ultimoReal
-      ? [
-          ...serie,
-          {
-            mesRef: `${ultimoReal.mesRef}-projecao`,
-            rotulo: ultimoReal.rotulo,
-            entradas: projecao.entradas,
-            saidas: projecao.saidas,
-          },
-        ]
-      : serie;
+  const serieRender: PontoMensal[] = montarSerieDoRio(serie, projecao ?? null);
   const emProjecao = serieRender !== serie;
   const idxProjecao = serieRender.length - 1;
 

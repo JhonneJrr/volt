@@ -8,7 +8,7 @@
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real.
  */
 import { expect, test } from 'playwright/test';
-import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+import { VINCULO_QUE_VE_TUDO, itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
@@ -16,11 +16,12 @@ const EMPRESA_ID = 'empresa-nav-retratil';
 const CHAVE = 'volt.nav.empresa.recolhida';
 
 // `/empresa/*` monta a nav com `gerir_pessoas` -- o mesmo predicado que
-// `itensParaNav(true)` recebe (ver `beforeEach` abaixo). Derivar daqui em vez
-// de cravar o número: a fase Contas funde Pendências em Contas e o número cai
-// de 14 para 13, e um número cravado transforma isso em "teste vermelho que
-// ninguém entende" (T20, rede da absorção, ponto d).
-const ESPERADOS = itensParaNav(true).length;
+// `itensParaNav(true, VINCULO_QUE_VE_TUDO)` recebe (ver `beforeEach` abaixo,
+// que mocka `espaco_membros` como dono). Derivar daqui em vez de cravar o
+// número: a fase Contas funde Pendências em Contas e o número cai de 14 para
+// 13, e um número cravado transforma isso em "teste vermelho que ninguém
+// entende" (T20, rede da absorção, ponto d).
+const ESPERADOS = itensParaNav(true, VINCULO_QUE_VE_TUDO).length;
 
 /** O item usado como cobaia de rótulo/foco. Desde a T23 é 'Contas' (Pendências
  *  foi absorvida) — `rede-da-absorcao.spec.ts` recusa um rótulo que
@@ -57,6 +58,12 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID]) }),
   );
+  // Fase Hierarquia (22/09): a barra passa a depender de `useMeuVinculo`. Este
+  // arquivo prova a CASCA (largura, foco), não a permissão -- o vínculo de
+  // dono (`VINCULO_QUE_VE_TUDO` do lado do teste) mantém a barra completa.
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: 'usuario-nav-retratil', papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
   await injetarSessaoFake(page, 'usuario-nav-retratil');
   await page.setViewportSize({ width: 1280, height: 800 });
 });
@@ -158,7 +165,7 @@ test('foco de teclado num item da Trilha revela o tooltip com o nome', async ({ 
   // faz. O foco está no botão "Expandir navegação" (acabou de ser clicado); N
   // `Tab`s chegam no item medido, onde N é a posição dele em `itensParaNav`
   // (1-based).
-  const passos = itensParaNav(true).findIndex((i) => i.rotulo === ITEM_DO_FOCO) + 1;
+  const passos = itensParaNav(true, VINCULO_QUE_VE_TUDO).findIndex((i) => i.rotulo === ITEM_DO_FOCO) + 1;
   expect(passos).toBeGreaterThan(0); // âncora positiva: o item existe na nav
   for (let i = 0; i < passos; i += 1) await page.keyboard.press('Tab');
   await expect(page.locator('[data-nav-empresa]').getByRole('link', { name: ITEM_DO_FOCO })).toBeFocused();

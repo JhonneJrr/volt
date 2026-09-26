@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { lazy } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from './AppLayout';
@@ -14,6 +15,9 @@ import { LoginPage, OnboardingPage, TrocarSenhaPage } from '../features/auth';
 import { AppShellEmpresa, CadastroEmpresaPage, LoginEmpresaPage } from '../features/empresa';
 import { ContextoEspacoAtivo, useEspacoAtivo } from '../lib/espacoAtivoContexto';
 import { useEspacosOndeGerencio, useModo } from '../lib/hooks';
+import { useMeuVinculo } from '../lib/hooks/useMeuVinculo';
+import { decidirRotaPorModulo } from '../lib/decidirRotaPorModulo';
+import type { ModuloId, Permissao } from '../lib/permissoes';
 // Duas páginas lazy declaradas FORA daqui — a razão está escrita em cada
 // arquivo: declarar mais uma `lazy()` diretamente neste módulo custaria um
 // aviso novo de `react(only-export-components)` (baseline 34), e o barril
@@ -144,6 +148,71 @@ function RotaHierarquia() {
   if (!podeGerirPessoas) return <Navigate to={paths.empresaPainel} replace />;
 
   return <HierarquiaPage />;
+}
+
+/**
+ * A guarda genérica de módulo (fase Hierarquia, 22/09) — a metade "rota" da
+ * mesma decisão que `itensParaNav` aplica na barra: sem o verbo de leitura do
+ * módulo, a rota não abre.
+ *
+ * ── Continua sendo navegação, não segurança ────────────────────────────────
+ * Quem barra de verdade é o RLS da 0071 (mesma ressalva de `router.tsx:90-91`).
+ * Esta guarda existe para a pessoa não chegar a uma tela vazia por URL salva ou
+ * aba antiga — e para a tela não disparar a própria rede antes do veredito.
+ *
+ * `useMeuVinculo()` é o MESMO hook que `AppShellEmpresa` consulta para a nav —
+ * nunca uma segunda consulta que pudesse divergir sobre a mesma pessoa.
+ *
+ * Enquanto o vínculo está em voo, esta guarda não decide nada: a página só monta
+ * DEPOIS do veredito — nem por um instante ela dispara a própria rede sem a
+ * permissão confirmada. Erro é fail-closed: manda para o Painel, que é visível
+ * para todo membro (D2).
+ *
+ * 🔴 EM VOO ELA DESENHA UM ESQUELETO, NUNCA `null`. A spec §6.3 é explícita
+ * ("enquanto o vínculo carrega, mostra o esqueleto"), e o motivo é de produto:
+ * `null` é a tela EM BRANCO — a pessoa clica na aba, a casca fica, o miolo some,
+ * e não há sinal nenhum de que algo está acontecendo. São doze rotas, todas com
+ * a mesma latência de vínculo.
+ *
+ * ⚠️ MEDIDO em 22/09: `RotaHierarquia` (acima) faz `return null` em voo. O
+ * molde dela vale para o resto (mesmo hook, mesmo fail-closed, mesmo destino de
+ * erro), mas NÃO para este ponto — a spec pede esqueleto e ele nasce aqui.
+ * `RotaHierarquia` **não é alterada nesta fase**: é uma rota só, fora do
+ * escopo desta tarefa, e uniformizá-la é candidata a dívida, não a efeito
+ * colateral. **Divergência registrada.**
+ *
+ * A decisão em si mora em `decidirRotaPorModulo` (`lib/decidirRotaPorModulo.ts`)
+ * — função pura, sem React, provada em Node (projeto `unit`); este componente
+ * só lê o hook e desenha o que a função decidiu. Um guard, um lugar que decide.
+ *
+ * `exigeTambem` é o verbo de AÇÃO extra — hoje só `/empresa/perfil/suporte`, que
+ * é a tela de configuração do Suporte e pede `gerir_suporte` além de ver a aba.
+ */
+function EsqueletoDeRota() {
+  return (
+    <div className="flex flex-col gap-4 p-6 lg:p-8" data-esqueleto-de-rota aria-hidden>
+      <div className="h-7 w-48 animate-pulse rounded-glass-sm bg-surface-hover" />
+      <div className="h-4 w-72 animate-pulse rounded-glass-sm bg-surface-hover" />
+      <div className="h-40 w-full animate-pulse rounded-glass bg-surface-hover" />
+    </div>
+  );
+}
+
+function RotaPorModulo({
+  modulo,
+  exigeTambem,
+  children,
+}: {
+  modulo: ModuloId;
+  exigeTambem?: Permissao;
+  children: ReactNode;
+}) {
+  const { vinculo, isPending, isError } = useMeuVinculo();
+  const decisao = decidirRotaPorModulo(vinculo, isPending, isError, modulo, exigeTambem);
+
+  if (decisao === 'esqueleto') return <EsqueletoDeRota />;
+  if (decisao === 'redireciona') return <Navigate to={paths.empresaPainel} replace />;
+  return <>{children}</>;
 }
 
 export const router = createBrowserRouter([
@@ -687,29 +756,50 @@ export const router = createBrowserRouter([
             element: <RedirecionarPreservandoAba para={paths.empresaContas} abaPadrao="pagar" />,
           },
           // Contas — a tela ÚNICA do Financeiro (fase Contas, 12.1–12.5).
-          { path: paths.empresaContas, element: <ContasPage /> },
+          // Fase Hierarquia (22/09): as doze rotas abaixo, marcadas com
+          // `RotaPorModulo`, passam a exigir o verbo `ver_<modulo>` do
+          // vínculo — a metade "rota" da mesma régua que `itensParaNav` já
+          // aplica na barra (Task 8). Os quatro redirects de deep link antigo
+          // acima, o Painel, Lançamentos, Perfil e a Hierarquia FICAM SEM
+          // guarda de propósito (ver o docblock de `RotaPorModulo`).
+          { path: paths.empresaContas, element: <RotaPorModulo modulo="contas"><ContasPage /></RotaPorModulo> },
           // Comercial (fase 1 de Comercial, 03/09) — a 10ª aba: carteira de
           // clientes e funil de oportunidades, o setor 4 do mapa.
-          { path: paths.empresaComercial, element: <ComercialPage /> },
+          {
+            path: paths.empresaComercial,
+            element: <RotaPorModulo modulo="comercial"><ComercialPage /></RotaPorModulo>,
+          },
           // Vendas (fase 1 de Vendas, 04/09) — a 11ª aba: pedido de venda com
           // itens, desconto sob alçada e conta a receber por parcela, o setor
           // 5 do mapa.
-          { path: paths.empresaVendas, element: <VendasPage /> },
+          { path: paths.empresaVendas, element: <RotaPorModulo modulo="vendas"><VendasPage /></RotaPorModulo> },
           // Contratos (fase 1 de Contratos) — a 12ª aba: lista de contratos com
           // recorte em andamento/encerrados e selos derivados, o setor 6 do mapa.
-          { path: paths.empresaContratos, element: <ContratosPage /> },
+          {
+            path: paths.empresaContratos,
+            element: <RotaPorModulo modulo="contratos"><ContratosPage /></RotaPorModulo>,
+          },
           // Faturamento (fase Faturamento) -- a 13ª aba: apuração do período
           // por vencimento, agrupada por cliente, com o diálogo de emissão
           // que traz a prévia antes de confirmar, o setor 10 do mapa.
-          { path: paths.empresaFaturamento, element: <FaturamentoPage /> },
+          {
+            path: paths.empresaFaturamento,
+            element: <RotaPorModulo modulo="faturamento"><FaturamentoPage /></RotaPorModulo>,
+          },
           // Suporte (fase Suporte) — a 14ª aba: a fila de chamados, com os
           // dois relógios de SLA por linha, o setor 8 do mapa.
-          { path: paths.empresaSuporte, element: <SuportePage /> },
-          { path: paths.empresaDre, element: <DrePage /> },
+          { path: paths.empresaSuporte, element: <RotaPorModulo modulo="suporte"><SuportePage /></RotaPorModulo> },
+          { path: paths.empresaDre, element: <RotaPorModulo modulo="dre_analises"><DrePage /></RotaPorModulo> },
           // Análises (Task 16) — janela de tendência (3/6/12 meses), entre
           // DRE e Orçamento (apurar → analisar → planejar na navegação).
-          { path: paths.empresaAnalises, element: <AnalisesEmpresaPage /> },
-          { path: paths.empresaOrcamento, element: <OrcamentoPage /> },
+          {
+            path: paths.empresaAnalises,
+            element: <RotaPorModulo modulo="dre_analises"><AnalisesEmpresaPage /></RotaPorModulo>,
+          },
+          {
+            path: paths.empresaOrcamento,
+            element: <RotaPorModulo modulo="orcamento"><OrcamentoPage /></RotaPorModulo>,
+          },
           // Consultor (Task 18): a MESMA `ConsultorPage` do app pessoal — nenhuma
           // tela nova. Ela já é ciente de espaço (`useConsultor` chama
           // `useEspacoAtivo()` e manda `espaco_id` no corpo da chamada à Edge
@@ -717,7 +807,14 @@ export const router = createBrowserRouter([
           // microprocessos `1.5` (análise de resultado mensal) e `2.5` (forecast
           // e previsibilidade) do `docs/MAPA-DE-PROCESSOS.md` (Ruling 15) —
           // substitui o placeholder `EstadoEmConstrucao` que a Task 12 pôs aqui.
-          { path: paths.empresaConsultor, element: <ConsultorPage naCascaDeEmpresa /> },
+          {
+            path: paths.empresaConsultor,
+            element: (
+              <RotaPorModulo modulo="consultor">
+                <ConsultorPage naCascaDeEmpresa />
+              </RotaPorModulo>
+            ),
+          },
           { path: paths.empresaPessoas, element: <RotaHierarquia /> },
           // Perfil (fase Perfil, 02/09) — a pessoa olhando para si; chega
           // pelo menu do avatar, não pela nav.
@@ -725,9 +822,16 @@ export const router = createBrowserRouter([
           // Fiscal (fase Fiscal, microprocesso 11.1, T10) — sub-rota de
           // Perfil, alcançada por um cartão em `/empresa/perfil`, NÃO pela
           // nav: parametrização fiscal é ato do contador, não rotina diária.
-          { path: paths.empresaPerfilFiscal, element: <FiscalPage /> },
+          { path: paths.empresaPerfilFiscal, element: <RotaPorModulo modulo="fiscal"><FiscalPage /></RotaPorModulo> },
           // Suporte (fase Suporte, microprocesso 8.2, T9) — sub-rota de Perfil, molde de Fiscal.
-          { path: paths.empresaPerfilSuporte, element: <SuporteConfigPage /> },
+          {
+            path: paths.empresaPerfilSuporte,
+            element: (
+              <RotaPorModulo modulo="suporte" exigeTambem="gerir_suporte">
+                <SuporteConfigPage />
+              </RotaPorModulo>
+            ),
+          },
         ],
       },
     ],

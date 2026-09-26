@@ -10,9 +10,12 @@ import type { DataHoraISO, DataISO, UUID } from '../../types';
  * Mesma politica de `clientes.ts`: ler e de qualquer membro, escrever e so do
  * dono, e NENHUMA checagem de permissao acontece aqui.
  *
- * O NOME DO CLIENTE vem pelo SELECT ANINHADO do PostgREST
- * (`cliente:clientes(nome)`), que so e possivel porque a FK composta da 0052
- * existe. E leitura, nao escrita: `payload()` nunca manda `cliente` de volta.
+ * 🔴 O NOME DO CLIENTE NAO VEM MAIS POR EMBED (ANEXO 2 da Task 11, 22/09). O
+ * `cliente:clientes(nome)` saiu daqui: embed e leitura SEPARADA sob a RLS de
+ * quem chama, e desde a 0071 `clientes_select` exige `ver_comercial` -- para um
+ * cargo sem aquele verbo ele voltaria `null` e o nome sumiria da lista, em
+ * silencio. A tela resolve o nome pela view `clientes_para_escolha`
+ * (`useNomesDeClientes`, `lib/hooks/useEscolhas.ts`).
  */
 
 export interface Oportunidade {
@@ -31,12 +34,7 @@ export interface Oportunidade {
   observacoes: string | null;
   motivo_perda: string | null;
   criado_em: DataHoraISO;
-  /**
-   * Join do PostgREST. `null` na LINHA OTIMISTA (o hook nao tem como resolver o
-   * nome antes do servidor responder) -- a tabela mostra "—" por um instante e
-   * o `onSettled` de `criarHooksCrud` revalida. Borda conhecida e aceita.
-   */
-  cliente: { nome: string } | null;
+  // ANEXO 2 da Task 11 (fase Hierarquia, 22/09): sem o embed `cliente:clientes(nome)` -- ver o docblock do arquivo, acima.
 }
 
 export interface EntradaDeOportunidade {
@@ -56,7 +54,7 @@ export interface EntradaDeOportunidade {
 export type AlteracaoDeOportunidade = Partial<EntradaDeOportunidade>;
 
 const COLUNAS =
-  'id, espaco_id, cliente_id, titulo, estagio, valor_estimado, data_prevista, data_fechamento, responsavel_id, observacoes, motivo_perda, criado_em, cliente:clientes(nome)';
+  'id, espaco_id, cliente_id, titulo, estagio, valor_estimado, data_prevista, data_fechamento, responsavel_id, observacoes, motivo_perda, criado_em';
 
 /** Mais recente primeiro. Quem AGRUPA por estagio e `agruparPorEstagio`, na tela. */
 export async function listarOportunidades(espacoId: UUID): Promise<Oportunidade[]> {

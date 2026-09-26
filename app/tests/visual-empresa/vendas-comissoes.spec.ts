@@ -144,6 +144,10 @@ async function mockarRede(page: import('playwright/test').Page) {
     'transacoes',
     'pedido_itens',
     'pedido_parcelas',
+    // Task 11b: a lista de pedidos resolve o contrato de cada linha por esta
+    // view. Sem o mock, a consulta ficaria pendente e a coluna de acao mostraria
+    // o traco de carregamento para sempre.
+    'contratos_para_escolha',
   ]) {
     await page.route(`**/rest/v1/${tabela}*`, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),

@@ -5,12 +5,22 @@ import { baseOtimistaEspaco, criarHooksCrud, exigirEspaco } from './crud';
 import { useEspacoAtivo } from '../espacoAtivoContexto';
 import type { AtualizarConta, Conta, NovaConta } from '../../types';
 
-/** Lista as contas da Carteira (saldo geral e por conta derivam daqui + transações). */
-export function useContas() {
+/**
+ * Lista as contas da Carteira (saldo geral e por conta derivam daqui + transações).
+ *
+ * A opção `enabled` é ADITIVA (fase Hierarquia, 22/09): sem argumento, o
+ * comportamento é o de sempre, letra por letra. Quem a passa é o
+ * `useGastosData` com `contas: 'para-escolha'`, que precisa desligar esta
+ * consulta sem deixar de chamar o hook (ordem dos hooks do React).
+ */
+export function useContas(opcoes: { enabled?: boolean } = {}) {
+  const { enabled = true } = opcoes;
   const { espacoId } = useEspacoAtivo();
   return useQuery({
     queryKey: queryKeys.contas.lista(espacoId),
-    enabled: espacoId !== null,
+    // `enabled` do chamador ENTRA JUNTO da guarda de espaço, nunca no lugar
+    // dela: o espaço nulo continua desligando a consulta dos dois jeitos.
+    enabled: espacoId !== null && enabled,
     queryFn: () => listarContas(exigirEspaco(espacoId)),
   });
 }

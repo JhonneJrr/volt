@@ -17,7 +17,7 @@ import {
 import { traduzirErroDeContrato } from '../services/contratos';
 import { criarHooksCrud, exigirEspaco } from './crud';
 import { CHAVE_PROJETOS } from './useProjetos';
-import { CHAVE_CONTRATOS } from './useContratos';
+import { CHAVE_CONTRATOS, CHAVE_CONTRATOS_PARA_ESCOLHA } from './useContratos';
 import { avisar } from '../avisos';
 import { queryKeys } from '../query-keys';
 import type { UUID } from '../../types';
@@ -102,10 +102,6 @@ function crudDePedidos(espacoId: string | null) {
         aprovado_em: null,
         cancelado_em: null,
         criado_em: new Date().toISOString(),
-        // O nome do cliente so o servidor resolve (e um join). A tabela mostra
-        // "—" por um instante e o `onSettled` revalida -- mesmo molde de
-        // `useComercial.ts:131-133`.
-        cliente: null,
         itens: itens.map((item) => ({
           id: crypto.randomUUID(),
           espaco_id: espacoId ?? '',
@@ -227,7 +223,8 @@ export function useAbrirProjetoDoPedido(espacoId: UUID | null) {
  * (`criar_contrato_do_pedido`, T4). SEM `onMutate`, mesmo motivo das outras
  * RPCs de contrato (`useContratos.ts`): mostrar "gerado" e reverter depois
  * que o banco recusou por alcada seria MENTIR SOBRE AUTORIZACAO. Invalida
- * PEDIDOS (o aninhado `contrato` mudou) E CONTRATOS (uma linha nova nasceu).
+ * PEDIDOS E CONTRATOS (uma linha nova nasceu) -- e a LISTA DE ESCOLHA de
+ * contratos, que desde a Task 11b e quem diz se o pedido ja tem contrato.
  * Clique duplo e noop na RPC -- devolve o MESMO id, e as duas chaves sao
  * invalidadas do mesmo jeito. Erro por `traduzirErroDeContrato`, nao por
  * `mensagemDoBanco` -- mesma razao do resto da familia de contratos.
@@ -239,6 +236,11 @@ export function useCriarContratoDoPedido(espacoId: UUID | null) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [...CHAVE_PEDIDOS, espacoId] });
       queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS, espacoId] });
+      //  A LISTA DE ESCOLHA (Task 11b) e quem diz a tela que ESTE pedido ja tem
+      // contrato, e a chave dela nao cai no prefixo acima (ver o docblock de
+      // `CHAVE_CONTRATOS_PARA_ESCOLHA`). Sem esta linha o botao "Gerar contrato"
+      // continuaria oferecido depois de o contrato nascer.
+      queryClient.invalidateQueries({ queryKey: [...CHAVE_CONTRATOS_PARA_ESCOLHA, espacoId] });
       avisar.sucesso('Contrato gerado');
     },
     onError: (erro) => avisar.erro(traduzirErroDeContrato(erro)),

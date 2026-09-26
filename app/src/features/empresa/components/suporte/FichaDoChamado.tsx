@@ -6,6 +6,7 @@ import { BarraDeConsumo } from './BarraDeConsumo';
 import {
   useAbrirContinuacao, useAcaoNoChamado, useApontamentos, useApontar, useChamado, useConfiguracaoDoSuporte,
   useConsumoDeHoras, useContatosDoCliente, useExcluirApontamento, useInteracoes, useMembros, useMeuVinculo,
+  useNomesDeClientes,
 } from '../../../../lib/hooks';
 import {
   ROTULO_ORIGEM, ROTULO_PRIORIDADE, ROTULO_STATUS_CHAMADO, formatarMinutos, somarMinutos, transicoesPermitidas,
@@ -73,6 +74,10 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
   const chamado = useChamado(chamadoId);
   const interacoes = useInteracoes(chamadoId);
   const apontamentos = useApontamentos(chamadoId);
+  //  ANEXO 2 da Task 11: o nome do cliente vinha por embed do PostgREST
+  //  (`cliente:clientes(nome)`), que voltaria `null` para quem tem o verbo
+  //  deste modulo e nao tem `ver_comercial`. Vem da view `clientes_para_escolha`.
+  const nomesDeClientes = useNomesDeClientes(espacoId);
   const config = useConfiguracaoDoSuporte(espacoId);
   const acao = useAcaoNoChamado();
   const apontarM = useApontar();
@@ -192,7 +197,7 @@ export function FichaDoChamado({ chamadoId }: { chamadoId: string }) {
           <span aria-hidden className="text-text-muted">·</span>
           <span>Responsável: {nomeDoResponsavel(ch.responsavel_id)}</span>
           <span aria-hidden className="text-text-muted">·</span>
-          <span>{ch.cliente?.nome ?? '—'}</span>
+          <span>{nomesDeClientes.get(ch.cliente_id) ?? '—'}</span>
           <span aria-hidden className="text-text-muted">·</span>
           <span>{ch.contato?.nome ?? 'Sem contato'}</span>
         </p>

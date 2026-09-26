@@ -4,7 +4,8 @@ import { Button, CLASSE_SELECT_VIDRO, Input, InputMoeda } from '../../../../comp
 import { Dialog } from '../../../gastos/components/Dialog';
 import { formatBRL, numeroParaMascara, parseValorBRL } from '../../../../lib/format';
 import { motivoDeTituloDeCartao } from '../../../../lib/regrasDeTitulo';
-import { useContas, useHojeDoEspaco } from '../../../../lib/hooks';
+import { useContasParaEscolha, useHojeDoEspaco } from '../../../../lib/hooks';
+import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
 import type { BaixaInput, TituloEmAberto } from '../../../../types';
 
 /**
@@ -72,7 +73,11 @@ export function DialogoDeBaixa({
   const idMulta = useId();
   const idDesconto = useId();
 
-  const contas = useContas();
+  //  Fase Hierarquia (22/09): a lista de escolha vem da VIEW
+  //  `contas_para_escolha`, nao da tabela. Este dialogo so APONTA a conta --
+  //  quem tem `baixar_titulo` e nao tem `ver_contas` precisa dele funcionando.
+  const { espacoId } = useEspacoAtivo();
+  const contas = useContasParaEscolha(espacoId);
   const { hoje, isError: hojeFalhou } = useHojeDoEspaco();
   //  I3 (rodada 1): CARTÃO NÃO É DESTINO de baixa. Cartão é passivo: o
   //  dinheiro que paga ou recebe um título anda numa conta de caixa. A fatura

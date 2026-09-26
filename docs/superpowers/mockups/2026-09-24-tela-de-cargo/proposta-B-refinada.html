@@ -1,0 +1,2359 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Volt Empresa — Permissões de Cargos (Proposta B: Linha por Módulo)</title>
+  <style>
+    /* ==========================================================================
+       TOKENS OFICIAIS DO VOLT EMPRESA · TEMA CLARO · TERMINAL FINANCEIRO
+       ========================================================================== */
+    :root {
+      --bg-page: #eef1f7;
+      --surface: rgba(255, 255, 255, 0.74);
+      --surface-border: rgba(255, 255, 255, 0.9);
+      --surface-solid: #ffffff;
+      --surface-subtle: #f8fafc;
+      --surface-hover: #ffffff;
+      --shadow-surface: 0 8px 32px -8px rgba(23, 26, 45, 0.18);
+      --shadow-sm: 0 2px 8px -2px rgba(23, 26, 45, 0.08);
+      --shadow-elevated: 0 20px 40px -12px rgba(23, 26, 45, 0.24);
+
+      --text-main: #12131c;
+      --text-sec: #565a72;
+      --text-muted: #5f637b;
+      --text-soft: #8589a3;
+
+      --volt-accent: #6d5efc;
+      --volt-accent-strong: #584bec;
+      --volt-accent-soft: rgba(109, 94, 252, 0.14);
+      --volt-accent-subtle: rgba(109, 94, 252, 0.06);
+
+      --status-pos: #047857;
+      --status-pos-soft: rgba(4, 120, 87, 0.12);
+      --status-neg: #be123c;
+      --status-neg-soft: rgba(190, 18, 60, 0.12);
+      --status-alert: #e79a1f;
+      --status-alert-soft: rgba(231, 154, 31, 0.12);
+
+      --radius-surface: 12px;
+      --radius-checkbox: 5px;
+      --radius-pill: 999px;
+      --border-subtle: rgba(23, 26, 45, 0.09);
+      --border-medium: rgba(23, 26, 45, 0.16);
+      --border-focus: #584bec;
+
+      --font-stack: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace;
+    }
+
+    /* RESET & BASE */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-page);
+      background-image:
+        radial-gradient(circle at 12% 10%, rgba(109, 94, 252, 0.10) 0%, transparent 45%),
+        radial-gradient(circle at 88% 85%, rgba(4, 120, 87, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 50% 40%, rgba(109, 94, 252, 0.04) 0%, transparent 50%);
+      background-attachment: fixed;
+      color: var(--text-main);
+      font-family: var(--font-stack);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.45;
+      padding-bottom: 96px;
+    }
+
+    ::selection {
+      background: var(--volt-accent-soft);
+      color: var(--volt-accent-strong);
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(86, 90, 114, 0.3);
+      border-radius: var(--radius-pill);
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--volt-accent);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--border-focus);
+      outline-offset: 2px;
+    }
+
+    /* 1. TOPO: UMA LINHA DE TÍTULO COM O NOME DA PROPOSTA (SEM HERÓI) */
+    .prop-header-bar {
+      width: 100%;
+      background: rgba(255, 255, 255, 0.90);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--surface-border);
+      padding: 10px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 120;
+    }
+    .prop-header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .prop-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--volt-accent-strong);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+      font-family: var(--font-mono);
+    }
+    .prop-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-main);
+      letter-spacing: -0.01em;
+    }
+    .prop-title span {
+      font-weight: 400;
+      color: var(--text-muted);
+    }
+    .prop-nav-meta {
+      font-size: 12px;
+      color: var(--text-sec);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-family: var(--font-mono);
+    }
+    .prop-nav-meta .tag-wcag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--status-pos-soft);
+      color: var(--status-pos);
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+
+    /* CONTAINER PRINCIPAL */
+    .page-container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 28px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 56px;
+    }
+
+    .section-label {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+      font-family: var(--font-mono);
+    }
+    .section-label::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border-subtle);
+    }
+
+    /* SUPERFÍCIE DO PRODUTO */
+    .surface-window {
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--surface-border);
+      border-radius: var(--radius-surface);
+      box-shadow: var(--shadow-surface);
+      overflow: hidden;
+    }
+
+    /* TOPBAR DO ERP VOLT EMPRESA */
+    .erp-topbar {
+      background: rgba(255, 255, 255, 0.95);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 10px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .erp-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 14.5px;
+      color: var(--text-main);
+      letter-spacing: -0.01em;
+    }
+    .erp-logo-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--volt-accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 2px 6px rgba(109, 94, 252, 0.35);
+    }
+    .erp-company-pill {
+      background: var(--bg-page);
+      border: 1px solid var(--border-subtle);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      color: var(--text-sec);
+      font-family: var(--font-mono);
+    }
+    .erp-tabs-nav {
+      display: flex;
+      gap: 22px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-sec);
+    }
+    .erp-tab {
+      padding: 6px 2px;
+      position: relative;
+      cursor: pointer;
+      transition: color 0.15s ease;
+    }
+    .erp-tab:hover {
+      color: var(--text-main);
+    }
+    .erp-tab.active {
+      color: var(--volt-accent-strong);
+      font-weight: 600;
+    }
+    .erp-tab.active::after {
+      content: "";
+      position: absolute;
+      bottom: -11px;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--volt-accent-strong);
+      border-radius: 2px 2px 0 0;
+    }
+    .erp-user-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-sec);
+    }
+    .avatar-circle {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #e2e8f0;
+      color: var(--text-main);
+      display: grid;
+      place-items: center;
+      font-size: 10.5px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      border: 1px solid rgba(23, 26, 45, 0.08);
+    }
+
+    /* SUB-BARRA: EQUIPE / HIERARQUIA */
+    .erp-subnav {
+      background: rgba(255, 255, 255, 0.78);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 9px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .subnav-crumbs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .subnav-crumbs a {
+      color: var(--text-sec);
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+    .subnav-crumbs a:hover {
+      color: var(--volt-accent-strong);
+    }
+    .subnav-tabs {
+      display: flex;
+      gap: 4px;
+      background: rgba(23, 26, 45, 0.04);
+      padding: 2px;
+      border-radius: 6px;
+    }
+    .subnav-tab-btn {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 5px;
+      color: var(--text-sec);
+      background: transparent;
+      border: none;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .subnav-tab-btn.active {
+      background: var(--surface-solid);
+      color: var(--text-main);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(23, 26, 45, 0.06);
+    }
+
+    /* CORPO DO EDITOR DE CARGO */
+    .role-editor-inner {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* BARRA SUPERIOR DO CARGO */
+    .role-header-panel {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .role-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .role-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .role-name {
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--text-main);
+      letter-spacing: -0.015em;
+    }
+    .badge-status {
+      font-size: 10.5px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--volt-accent-soft);
+      color: var(--volt-accent-strong);
+      border: 1px solid rgba(109, 94, 252, 0.2);
+    }
+    .role-desc {
+      font-size: 12.5px;
+      color: var(--text-sec);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .role-desc strong {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    .role-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-secondary {
+      background: #ffffff;
+      border: 1px solid var(--border-medium);
+      color: var(--text-main);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s ease;
+    }
+    .btn-secondary:hover {
+      background: #f8fafc;
+      border-color: rgba(23, 26, 45, 0.28);
+    }
+    .btn-primary {
+      background: var(--volt-accent);
+      border: 1px solid var(--volt-accent-strong);
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 16px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      font-family: inherit;
+      box-shadow: 0 1px 3px rgba(109, 94, 252, 0.28);
+      transition: all 0.15s ease;
+    }
+    .btn-primary:hover {
+      background: var(--volt-accent-strong);
+      box-shadow: 0 2px 8px rgba(109, 94, 252, 0.4);
+    }
+
+    /* FRASE-RESUMO EM LINGUAGEM DE GENTE (SEC. 6) */
+    .summary-sentence-strip {
+      background: var(--surface-solid);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--volt-accent);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      color: var(--text-sec);
+      box-shadow: var(--shadow-sm);
+    }
+    .summary-sentence-content {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .summary-icon {
+      color: var(--volt-accent-strong);
+      flex-shrink: 0;
+    }
+    .summary-text-val {
+      color: var(--text-main);
+      font-weight: 500;
+    }
+    .summary-telemetry {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      background: rgba(23, 26, 45, 0.04);
+      padding: 2px 7px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    /* FERRAMENTAS DE MASSA NO CABEÇALHO (SEC. 6.3) */
+    .bulk-toolbar {
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12.5px;
+    }
+    .bulk-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .master-checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text-main);
+      user-select: none;
+    }
+    .bulk-counter {
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+    .bulk-quick-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border-left: 1px solid var(--border-subtle);
+      padding-left: 12px;
+    }
+    .btn-link-action {
+      background: none;
+      border: none;
+      color: var(--volt-accent-strong);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 4px;
+      font-family: inherit;
+    }
+    .btn-link-action:hover {
+      text-decoration: underline;
+    }
+    .btn-copy-role {
+      background: var(--surface-solid);
+      border: 1px solid var(--border-medium);
+      color: var(--text-sec);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s ease;
+    }
+    .btn-copy-role:hover {
+      border-color: var(--volt-accent);
+      color: var(--volt-accent-strong);
+      background: var(--volt-accent-subtle);
+    }
+
+    /* GRADE DOS 12 MÓDULOS (PROPOSTA B: UMA LINHA POR MÓDULO) */
+    .modules-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* LINHA DE MÓDULO (TERMINAL FINANCEIRO DE PRECISÃO: 46px DE ALTURA BASE) */
+    .module-row {
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+    .module-row:hover {
+      background: var(--surface-hover);
+      border-color: rgba(109, 94, 252, 0.28);
+    }
+    .module-row.active {
+      background: #ffffff;
+      border-color: rgba(109, 94, 252, 0.42);
+      box-shadow: 0 3px 12px -2px rgba(23, 26, 45, 0.08);
+    }
+    .module-row.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: var(--volt-accent);
+    }
+
+    /* FAIXA PRINCIPAL DA LINHA */
+    .row-main-strip {
+      min-height: 46px;
+      padding: 7px 16px;
+      display: grid;
+      grid-template-columns: 310px 1fr;
+      align-items: center;
+      gap: 16px;
+    }
+
+    /* COLUNA DO "VER" (LEITURA) */
+    .row-ver-col {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .row-code-index {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-soft);
+      font-family: var(--font-mono);
+      width: 22px;
+      font-feature-settings: "tnum";
+    }
+    .module-row.active .row-code-index {
+      color: var(--volt-accent-strong);
+    }
+
+    .custom-control {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+      user-select: none;
+      position: relative;
+    }
+
+    /* CHECKBOX PERSONALIZADO (RAIO 5px · TOKEN OFICIAL VOLT) */
+    .chk-box {
+      width: 18px;
+      height: 18px;
+      border-radius: var(--radius-checkbox);
+      border: 1.5px solid #a3a8c0;
+      background: #ffffff;
+      display: grid;
+      place-items: center;
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+    }
+    .custom-control:hover .chk-box {
+      border-color: var(--volt-accent);
+    }
+    .chk-box svg {
+      opacity: 0;
+      transform: scale(0.6);
+      transition: all 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+    /* MARCADO */
+    .custom-control.checked .chk-box {
+      background: var(--volt-accent);
+      border-color: var(--volt-accent-strong);
+    }
+    .custom-control.checked .chk-box svg {
+      opacity: 1;
+      transform: scale(1);
+      color: #ffffff;
+    }
+    /* INDETERMINADO / PARCIAL */
+    .chk-box.indeterminate {
+      background: var(--volt-accent-soft);
+      border-color: var(--volt-accent);
+    }
+    .chk-box.indeterminate .dash-mark {
+      width: 8px;
+      height: 2px;
+      background: var(--volt-accent-strong);
+      border-radius: 1px;
+    }
+
+    .mod-text-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .mod-name-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-main);
+      letter-spacing: -0.01em;
+    }
+    .mod-read-label {
+      font-size: 12.5px;
+      color: var(--text-sec);
+    }
+    .module-row.active .mod-read-label {
+      color: var(--text-main);
+      font-weight: 500;
+    }
+
+    /* COLUNA DA BANDEJA DE AÇÕES (DIREITA) */
+    .row-actions-col {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      min-height: 32px;
+    }
+
+    .actions-slot-dormant {
+      font-size: 11.5px;
+      color: var(--text-soft);
+      font-family: var(--font-mono);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dormant-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: rgba(95, 99, 123, 0.3);
+    }
+
+    /* BOTÃO-CHAVE DE AÇÃO (TÁTIL, REFINADO, SEM CAIR EM CHIP GENÉRICO) */
+    .action-chip {
+      background: rgba(238, 241, 247, 0.75);
+      border: 1px solid rgba(23, 26, 45, 0.12);
+      border-radius: 6px;
+      padding: 5px 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: var(--text-sec);
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.15s ease;
+      position: relative;
+    }
+    .action-chip:hover {
+      background: #edf1fa;
+      border-color: rgba(109, 94, 252, 0.35);
+      color: var(--text-main);
+    }
+    .action-chip.active {
+      background: var(--volt-accent-soft);
+      border-color: rgba(109, 94, 252, 0.45);
+      color: var(--volt-accent-strong);
+      font-weight: 600;
+    }
+    .action-chip .chk-box {
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      border-width: 1.5px;
+    }
+    .action-chip.active .chk-box {
+      background: var(--volt-accent);
+      border-color: var(--volt-accent-strong);
+    }
+    .action-chip.active .chk-box svg {
+      opacity: 1;
+      transform: scale(1);
+      color: #ffffff;
+    }
+
+    /* AVISOS CONTEXTUAIS (SEC. 5.4) */
+    .inline-notice {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      line-height: 1.25;
+      font-family: inherit;
+    }
+    .inline-notice.alert {
+      background: var(--status-alert-soft);
+      border: 1px solid rgba(231, 154, 31, 0.35);
+      color: #925304;
+      font-weight: 500;
+    }
+    .inline-notice.info {
+      background: rgba(109, 94, 252, 0.08);
+      border: 1px solid rgba(109, 94, 252, 0.2);
+      color: var(--volt-accent-strong);
+      font-weight: 500;
+    }
+
+    /* BADGE PARA MÓDULOS DE LEITURA EXCLUSIVA (RESOLUÇÃO DO PONTO FRACO - SEC. 8.4-D) */
+    .readonly-module-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--status-pos);
+      background: var(--status-pos-soft);
+      border: 1px solid rgba(4, 120, 87, 0.2);
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      font-weight: 600;
+      font-family: var(--font-mono);
+    }
+
+    /* TRATAMENTO ESPECIAL: 1. LANÇAMENTOS (MÓDULO BASE + ESCOPO MANDATÓRIO) */
+    .module-row-base {
+      background: #ffffff;
+      border: 1.5px solid rgba(109, 94, 252, 0.45);
+      box-shadow: 0 4px 16px -4px rgba(109, 94, 252, 0.16);
+      border-radius: 10px;
+    }
+    .module-row-base::before {
+      background: var(--volt-accent-strong);
+      width: 4px;
+    }
+    .base-anchor-header {
+      background: linear-gradient(90deg, rgba(109, 94, 252, 0.08) 0%, rgba(255, 255, 255, 0.8) 100%);
+      padding: 10px 16px;
+      border-bottom: 1px solid rgba(109, 94, 252, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .base-title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .base-lock-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      background: var(--volt-accent-strong);
+      color: #ffffff;
+      padding: 2px 8px;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-mono);
+    }
+
+    /* ESCOPO DE LANÇAMENTOS (SELETOR SEGMENTADO PILL · REGRA 3) */
+    .scope-selector-container {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .scope-label-heading {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-sec);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-family: var(--font-mono);
+    }
+    .segmented-control {
+      background: #e6eaf3;
+      padding: 3px;
+      border-radius: var(--radius-pill);
+      display: inline-flex;
+      gap: 2px;
+      border: 1px solid rgba(23, 26, 45, 0.08);
+    }
+    .segment-option {
+      border: none;
+      background: transparent;
+      padding: 4px 12px;
+      border-radius: var(--radius-pill);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-sec);
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .segment-option:hover {
+      color: var(--text-main);
+    }
+    .segment-option.active {
+      background: #ffffff;
+      color: var(--volt-accent-strong);
+      font-weight: 700;
+      box-shadow: 0 1px 4px rgba(23, 26, 45, 0.14);
+    }
+    .base-actions-strip {
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      background: #fafbfe;
+    }
+
+    /* 3. MOLDURA DE CELULAR (~390px) (SEC. 8.3) */
+    .mobile-showcase-container {
+      display: flex;
+      justify-content: center;
+      padding: 12px 0;
+    }
+    .phone-mockup {
+      width: 390px;
+      height: 780px;
+      background: #ffffff;
+      border-radius: 46px;
+      border: 10px solid #1a1d2e;
+      box-shadow: 0 24px 60px -15px rgba(23, 26, 45, 0.38);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .phone-speaker-notch {
+      width: 120px;
+      height: 24px;
+      background: #1a1d2e;
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      border-bottom-left-radius: 14px;
+      border-bottom-right-radius: 14px;
+      z-index: 30;
+      display: grid;
+      place-items: center;
+    }
+    .phone-lens {
+      width: 10px;
+      height: 10px;
+      background: #0b0d14;
+      border-radius: 50%;
+    }
+    .phone-statusbar {
+      height: 44px;
+      padding: 0 24px;
+      display: flex;
+      align-items: flex-end;
+      padding-bottom: 6px;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      color: #12131c;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border-subtle);
+      z-index: 10;
+    }
+    .phone-statusbar-icons {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .phone-viewport-content {
+      flex: 1;
+      overflow-y: auto;
+      background: var(--bg-page);
+      display: flex;
+      flex-direction: column;
+    }
+    .phone-appbar {
+      background: #ffffff;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .phone-appbar-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+    .phone-content-body {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .phone-summary-card {
+      background: #ffffff;
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--volt-accent);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 11.5px;
+      color: var(--text-sec);
+      line-height: 1.35;
+    }
+    .phone-bulk-card {
+      background: #ffffff;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+    .phone-module-card {
+      background: #ffffff;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .phone-module-card.active {
+      border-color: rgba(109, 94, 252, 0.4);
+      box-shadow: 0 2px 8px rgba(109, 94, 252, 0.08);
+      border-left: 3px solid var(--volt-accent);
+    }
+    .phone-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .phone-actions-tray {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border-subtle);
+    }
+    .phone-action-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--text-sec);
+      padding: 5px 8px;
+      border-radius: 5px;
+      background: var(--bg-page);
+    }
+    .phone-action-item.checked {
+      background: var(--volt-accent-soft);
+      color: var(--volt-accent-strong);
+      font-weight: 600;
+    }
+    .phone-home-indicator {
+      width: 130px;
+      height: 4px;
+      background: #12131c;
+      border-radius: 2px;
+      margin: 8px auto 6px;
+      opacity: 0.25;
+    }
+
+    /* 4. OS ESTADOS LADO A LADO EM RECORTES PEQUENOS (SEC. 8.4) */
+    .states-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 20px;
+    }
+    .state-card {
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      border-radius: var(--radius-surface);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .state-card-header {
+      padding: 10px 14px;
+      background: rgba(255, 255, 255, 0.92);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .state-letter {
+      font-size: 11px;
+      font-weight: 700;
+      color: #ffffff;
+      background: var(--volt-accent-strong);
+      font-family: var(--font-mono);
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      display: grid;
+      place-items: center;
+    }
+    .state-name {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+    .state-preview-box {
+      padding: 16px;
+      background: #ffffff;
+      min-height: 94px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .state-explanation {
+      padding: 10px 14px;
+      font-size: 12px;
+      color: var(--text-sec);
+      background: #f8fafc;
+      border-top: 1px solid var(--border-subtle);
+      line-height: 1.4;
+    }
+
+    /* FOCO DE TECLADO VISÍVEL (SEC. 8.4-G) */
+    .keyboard-focus-demo {
+      outline: 2px solid var(--border-focus) !important;
+      outline-offset: 3px !important;
+      box-shadow: 0 0 0 4px rgba(109, 94, 252, 0.25) !important;
+    }
+
+    /* 5. DECISÕES DE DESENHO (SEC. 8.5) */
+    .decisions-section {
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      border-radius: var(--radius-surface);
+      box-shadow: var(--shadow-sm);
+      padding: 20px 24px;
+    }
+    .decisions-heading {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .decisions-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--text-sec);
+    }
+    .decisions-lines p {
+      margin: 0;
+    }
+    .decisions-lines strong {
+      color: var(--text-main);
+      font-weight: 700;
+    }
+
+    /* MODAL DE COPIAR CARGO */
+    .copy-modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(18, 19, 28, 0.42);
+      backdrop-filter: blur(4px);
+      z-index: 200;
+      display: none;
+      place-items: center;
+      padding: 20px;
+    }
+    .copy-modal-overlay.open {
+      display: grid;
+    }
+    .copy-modal-card {
+      background: #ffffff;
+      width: 100%;
+      max-width: 450px;
+      border-radius: 12px;
+      border: 1px solid var(--surface-border);
+      box-shadow: var(--shadow-elevated);
+      overflow: hidden;
+      animation: modalIn 0.15s ease-out;
+    }
+    @keyframes modalIn {
+      from { opacity: 0; transform: scale(0.97) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .copy-modal-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .copy-modal-body {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .role-option-item {
+      padding: 10px 14px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .role-option-item:hover {
+      border-color: var(--volt-accent);
+      background: var(--volt-accent-subtle);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. UMA LINHA DE TITULO COM O NOME DA PROPOSTA (SEM HEROI) -->
+  <header class="prop-header-bar">
+    <div class="prop-header-left">
+      <span class="prop-badge">Proposta B</span>
+      <h1 class="prop-title">Volt Empresa &mdash; <span>"Uma linha por módulo, a ação aparece quando precisa"</span></h1>
+    </div>
+    <div class="prop-nav-meta">
+      <span>Contexto: Equipe &rsaquo; Hierarquia &rsaquo; Editor de Cargo</span>
+      <span class="tag-wcag">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        WCAG AA Operável
+      </span>
+    </div>
+  </header>
+
+  <main class="page-container">
+
+    <!-- 2. A TELA PRINCIPAL EM LARGURA DE DESKTOP (~1120px) -->
+    <!-- ESTADO: "cargo Financeiro meio montado": 3 módulos ligados (Contas, Contratos, Faturamento),
+         um deles com ações reveladas (Faturamento), os outros 9 ainda fechados. -->
+    <section>
+      <div class="section-label">2. Tela do Produto &bull; Desktop (~1120px) &bull; Estado: Cargo "Financeiro" em Edição</div>
+
+      <div class="surface-window" style="max-width: 1120px; margin: 0 auto;">
+        <!-- Topbar do ERP Volt -->
+        <div class="erp-topbar">
+          <div class="erp-brand">
+            <div class="erp-logo-icon">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+              </svg>
+            </div>
+            <span>Volt Empresa</span>
+            <span class="erp-company-pill">Distribuidora Alvorada Ltda.</span>
+          </div>
+
+          <nav class="erp-tabs-nav" aria-label="Navegação do ERP">
+            <span class="erp-tab">Visão Geral</span>
+            <span class="erp-tab">Finanças</span>
+            <span class="erp-tab">Vendas</span>
+            <span class="erp-tab">Operações</span>
+            <span class="erp-tab active">Equipe</span>
+            <span class="erp-tab">Configurações</span>
+          </nav>
+
+          <div class="erp-user-badge">
+            <div class="avatar-circle">RC</div>
+            <span>Roberto C. (Administrador)</span>
+          </div>
+        </div>
+
+        <!-- Sub-navegação: Equipe > Hierarquia -->
+        <div class="erp-subnav">
+          <div class="subnav-crumbs">
+            <a href="#equipe">Equipe</a>
+            <span>/</span>
+            <a href="#hierarquia">Hierarquia</a>
+            <span>/</span>
+            <span style="color:var(--text-main);font-weight:600;">Editar Cargo: Analista Financeiro Pleno</span>
+          </div>
+
+          <div class="subnav-tabs">
+            <button class="subnav-tab-btn" type="button">Colaboradores</button>
+            <button class="subnav-tab-btn active" type="button">Cargos e Permissões</button>
+            <button class="subnav-tab-btn" type="button">Setores</button>
+          </div>
+        </div>
+
+        <!-- Corpo do Editor de Cargo -->
+        <div class="role-editor-inner">
+          
+          <!-- Cabeçalho do Cargo -->
+          <div class="role-header-panel">
+            <div class="role-meta">
+              <div class="role-title-row">
+                <h2 class="role-name">Analista Financeiro Pleno</h2>
+                <span class="badge-status">Em edição</span>
+              </div>
+              <p class="role-desc">
+                <span>Setor: <strong>Financeiro &amp; Controladoria</strong></span>
+                <span>&bull;</span>
+                <span>Alçada: <strong>Operacional Avançada</strong></span>
+                <span>&bull;</span>
+                <span>4 colaboradores vinculados</span>
+              </p>
+            </div>
+
+            <div class="role-actions">
+              <button class="btn-secondary" type="button" id="btnDiscard">Descartar</button>
+              <button class="btn-primary" type="button" id="btnSave">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                  <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                  <polyline points="7 3 7 8 15 8"></polyline>
+                </svg>
+                Salvar permissões
+              </button>
+            </div>
+          </div>
+
+          <!-- Frase-Resumo Dinâmica em Linguagem de Gente (Sec. 6) -->
+          <div class="summary-sentence-strip" id="summaryStrip" aria-live="polite">
+            <div class="summary-sentence-content">
+              <svg class="summary-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="16" x2="12" y2="12"></line>
+                <line x1="12" y1="8" x2="12.01" y2="8"></line>
+              </svg>
+              <span id="summaryText" class="summary-text-val">
+                Vê Contas, Contratos e Faturamento. Pode emitir faturas.
+              </span>
+            </div>
+            <span class="summary-telemetry" id="summaryTelemetry">AUTORIZAÇÃO ATIVA: 3 MÓDULOS</span>
+          </div>
+
+          <!-- Ferramentas de Massa no Cabeçalho da Lista (Sec. 6.3) -->
+          <div class="bulk-toolbar">
+            <div class="bulk-left">
+              <label class="master-checkbox-label" id="masterCheckboxWrapper" title="Alternar seleção geral">
+                <span class="chk-box indeterminate" id="masterBox">
+                  <span class="dash-mark"></span>
+                </span>
+                <span>Todos os módulos</span>
+              </label>
+              <span class="bulk-counter" id="bulkCounterText">(3 de 11 módulos opcionais ativos)</span>
+
+              <div class="bulk-quick-actions">
+                <button type="button" class="btn-link-action" id="btnSelectAll">Ligar tudo</button>
+                <span>&bull;</span>
+                <button type="button" class="btn-link-action" id="btnUnselectAll">Desligar tudo</button>
+              </div>
+            </div>
+
+            <div class="bulk-right">
+              <button type="button" class="btn-copy-role" id="btnOpenCopyModal">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                Copiar permissões de outro cargo...
+              </button>
+            </div>
+          </div>
+
+          <!-- MATÉRIA-PRIMA: OS 12 MÓDULOS EXATOS NA ORDEM RIGOROSA -->
+          <div class="modules-list" id="modulesContainer">
+
+            <!-- 1. LANÇAMENTOS (CHÃO / BASE OBRIGATÓRIA + ESCOPO) -->
+            <div class="module-row module-row-base" data-module="1">
+              <div class="base-anchor-header">
+                <div class="base-title-group">
+                  <span class="row-code-index">01</span>
+                  <span class="base-lock-badge">
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                    Módulo Base Inerente
+                  </span>
+                  <span class="mod-name-label">Lançamentos</span>
+                  <span style="font-size:12px;color:var(--text-muted);">&mdash; Todo cargo acessa este módulo base</span>
+                </div>
+
+                <!-- Seletor de Escopo Consequente (Regra de Negócio 3) -->
+                <div class="scope-selector-container">
+                  <span class="scope-label-heading">Escopo de Visualização:</span>
+                  <div class="segmented-control" role="radiogroup" aria-label="Escopo de Lançamentos">
+                    <button type="button" class="segment-option active" data-scope="empresa" role="radio" aria-checked="true" tabindex="0">
+                      Vê os lançamentos de toda a empresa
+                    </button>
+                    <button type="button" class="segment-option" data-scope="setor" role="radio" aria-checked="false" tabindex="0">
+                      Vê só os lançamentos do setor dela
+                    </button>
+                    <button type="button" class="segment-option" data-scope="proprios" role="radio" aria-checked="false" tabindex="0">
+                      Vê só os lançamentos que ela mesma fez
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Ações de Lançamentos -->
+              <div class="base-actions-strip">
+                <span style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;font-family:var(--font-mono);margin-right:4px;">Ações operacionais:</span>
+                
+                <label class="action-chip" tabindex="0">
+                  <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                  <span>Lançar despesa e receita</span>
+                </label>
+
+                <!-- Ação com Aviso Obrigatório 1 (Sec. 5.4) -->
+                <div style="display:inline-flex;align-items:center;gap:6px;">
+                  <label class="action-chip" tabindex="0">
+                    <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <span>Anexar nota fiscal</span>
+                  </label>
+                  <span class="inline-notice info" title="Comportamento do sistema">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                    Fica gravada, mas não bloqueia
+                  </span>
+                </div>
+
+                <label class="action-chip" tabindex="0">
+                  <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                  <span>Editar o que ela lançou</span>
+                </label>
+
+                <label class="action-chip" tabindex="0">
+                  <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                  <span>Editar o lançamento dos outros</span>
+                </label>
+
+                <label class="action-chip" tabindex="0">
+                  <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                  <span>Apagar lançamento</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- 2. CONTAS (LIGADO NO ESTADO INICIAL; APENAS LEITURA NATIVO) -->
+            <div class="module-row active" data-module="2">
+              <div class="row-main-strip">
+                <div class="row-ver-col">
+                  <span class="row-code-index">02</span>
+                  <label class="custom-control checked" tabindex="0">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Contas:</span>
+                      <span class="mod-read-label">Ver contas, saldos e títulos</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <label class="action-chip" tabindex="0">
+                    <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <span>Dar baixa em título a pagar ou a receber</span>
+                  </label>
+                  <label class="action-chip" tabindex="0">
+                    <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <span>Importar extrato e conciliar com o banco</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3. ORÇAMENTO (FECHADO NO ESTADO INICIAL; SEM AÇÕES) -->
+            <div class="module-row" data-module="3">
+              <div class="row-main-strip">
+                <div class="row-ver-col">
+                  <span class="row-code-index">03</span>
+                  <label class="custom-control" tabindex="0">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Orçamento:</span>
+                      <span class="mod-read-label">Ver orçamento</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <span class="actions-slot-dormant"><span class="dormant-dot"></span>Sem ações ativas · Módulo analítico</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4. DRE E ANÁLISES (FECHADO NO ESTADO INICIAL; SEM AÇÕES) -->
+            <div class="module-row" data-module="4">
+              <div class="row-main-strip">
+                <div class="row-ver-col">
+                  <span class="row-code-index">04</span>
+                  <label class="custom-control" tabindex="0">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">DRE e Análises:</span>
+                      <span class="mod-read-label">Ver DRE e análises</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <span class="actions-slot-dormant"><span class="dormant-dot"></span>Sem ações ativas · Módulo analítico</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 5. COMERCIAL (FECHADO NO ESTADO INICIAL; 1 AÇÃO) -->
+            <div class="module-row" data-module="5">
+              <div class="row-main-strip">
+                <div class="row-ver-col">
+                  <span class="row-code-index">05</span>
+                  <label class="custom-control" tabindex="0">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Comercial:</span>
+                      <span class="mod-read-label">Ver clientes e oportunidades</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <span class="actions-slot-dormant"><span class="dormant-dot"></span>1 ação disponível ao ativar</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 6. VENDAS (FECHADO NO ESTADO INICIAL; 1 AÇÃO) -->
+            <div class="module-row" data-module="6">
+              <div class="row-main-strip">
+                <div class="row-ver-col">
+                  <span class="row-code-index">06</span>
+                  <label class="custom-control" tabindex="0">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Vendas:</span>
+                      <span class="mod-read-label">Ver pedidos</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <span class="actions-slot-dormant"><span class="dormant-dot"></span>1 ação disponível ao ativar</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 7. CONTRATOS (LIGADO NO ESTADO INICIAL; SÓ DE LEITURA É ESTADO VÁLIDO - REGRA 2) -->
+            <div class="module-row active" data-module="7">
+              <div class="row-main-strip">
+                <div class="row-ver-col">
+                  <span class="row-code-index">07</span>
+                  <label class="custom-control checked" tabindex="0">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Contratos:</span>
+                      <span class="mod-read-label">Ver contratos</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <label class="action-chip" tabindex="0">
+                    <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <span>Criar e aprovar contratos</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- 8. FATURAMENTO (LIGADO NO ESTADO INICIAL; O MÓDULO COM AÇÕES REVELADAS E MARCADAS) -->
+            <div class="module-row active" data-module="8">
+              <div class="row-main-strip">
+                <div class="row-ver-col">
+                  <span class="row-code-index">08</span>
+                  <label class="custom-control checked" tabindex="0">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Faturamento:</span>
+                      <span class="mod-read-label">Ver faturas</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <!-- Ação Emitir Faturas com Aviso Obrigatório 2 (Sec. 5.4) -->
+                  <div style="display:inline-flex;align-items:center;gap:8px;">
+                    <label class="action-chip active" tabindex="0">
+                      <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                      <span>Emitir faturas</span>
+                    </label>
+                    <span class="inline-notice alert">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                      Para faturar cobranças de contrato, o cargo também precisa de Ver contratos.
+                    </span>
+                  </div>
+
+                  <label class="action-chip" tabindex="0">
+                    <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <span>Anular faturas e emitir notas de crédito</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- 9. SUPORTE (FECHADO NO ESTADO INICIAL; 2 AÇÕES) -->
+            <div class="module-row" data-module="9">
+              <div class="row-main-strip">
+                <div class="row-ver-col">
+                  <span class="row-code-index">09</span>
+                  <label class="custom-control" tabindex="0">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Suporte:</span>
+                      <span class="mod-read-label">Ver chamados</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <span class="actions-slot-dormant"><span class="dormant-dot"></span>2 ações disponíveis ao ativar</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 10. FISCAL (FECHADO NO ESTADO INICIAL; O MESMO VERBO É O VER E O AGIR) -->
+            <div class="module-row" data-module="10">
+              <div class="row-main-strip">
+                <div class="row-ver-col">
+                  <span class="row-code-index">10</span>
+                  <label class="custom-control" tabindex="0">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Fiscal:</span>
+                      <span class="mod-read-label">Definir os parâmetros fiscais da empresa</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <span class="actions-slot-dormant"><span class="dormant-dot"></span>Verbo unificado (ver e agir simultâneos)</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 11. CONSULTOR (FECHADO NO ESTADO INICIAL; SEM AÇÕES) -->
+            <div class="module-row" data-module="11">
+              <div class="row-main-strip">
+                <div class="row-ver-col">
+                  <span class="row-code-index">11</span>
+                  <label class="custom-control" tabindex="0">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Consultor:</span>
+                      <span class="mod-read-label">Falar com o Consultor</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <span class="actions-slot-dormant"><span class="dormant-dot"></span>Sem ações ativas · Canal direto</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 12. EQUIPE (FECHADO NO ESTADO INICIAL; 2 AÇÕES COM REGRA DE EXCEÇÃO) -->
+            <div class="module-row" data-module="12">
+              <div class="row-main-strip">
+                <div class="row-ver-col">
+                  <span class="row-code-index">12</span>
+                  <label class="custom-control" tabindex="0">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Equipe:</span>
+                      <span class="mod-read-label">Gerir pessoas e cargos</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <span class="actions-slot-dormant"><span class="dormant-dot"></span>2 ações disponíveis ao ativar</span>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. A MESMA TELA EM LARGURA DE CELULAR (~390px) (SEC. 8.3) -->
+    <section>
+      <div class="section-label">3. A Mesma Tela em Celular (~390px) &bull; Moldura Real, Ergonomia por Toque e Cascata Mobile</div>
+      
+      <div class="mobile-showcase-container">
+        <div class="phone-mockup">
+          <div class="phone-speaker-notch">
+            <div class="phone-lens"></div>
+          </div>
+
+          <!-- Barra de Status do Sistema -->
+          <div class="phone-statusbar">
+            <span>09:41</span>
+            <div class="phone-statusbar-icons">
+              <svg width="12" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3a4.237 4.237 0 0 0-6 0zm-4-4l2 2a9.96 9.96 0 0 1 14 0l2-2C19.74 9.74 12.26 9.74 5 13z"/></svg>
+              <svg width="14" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="1" y="6" width="18" height="12" rx="2" ry="2"></rect><line x1="23" y1="11" x2="23" y2="13"></line></svg>
+            </div>
+          </div>
+
+          <!-- Viewport do App Volt Empresa Mobile -->
+          <div class="phone-viewport-content">
+            <div class="phone-appbar">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+                <span class="phone-appbar-title">Editar Permissões</span>
+              </div>
+              <button class="btn-primary" style="padding:4px 10px;font-size:11px;" type="button">Salvar</button>
+            </div>
+
+            <div class="phone-content-body">
+              <div>
+                <div style="font-size:15px;font-weight:700;color:var(--text-main);">Analista Financeiro Pleno</div>
+                <div style="font-size:11px;color:var(--text-sec);font-family:var(--font-mono);">SETOR: FINANCEIRO &bull; 4 COLABORADORES</div>
+              </div>
+
+              <!-- Resumo Curto no Celular -->
+              <div class="phone-summary-card">
+                <strong style="color:var(--text-main);">Resumo:</strong> Vê Contas, Contratos e Faturamento. Pode emitir faturas.
+              </div>
+
+              <!-- Barra de Massa Compacta -->
+              <div class="phone-bulk-card">
+                <div style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:11.5px;">
+                  <span class="chk-box indeterminate" style="width:16px;height:16px;"><span class="dash-mark" style="width:6px;"></span></span>
+                  <span>3 de 11 ativos</span>
+                </div>
+                <button type="button" class="btn-link-action" style="font-size:11px;">Copiar cargo...</button>
+              </div>
+
+              <!-- Módulo 1 (Base): Lançamentos Mobile -->
+              <div class="phone-module-card" style="border:1.5px solid var(--volt-accent);">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <span style="font-size:10px;font-weight:700;color:var(--volt-accent-strong);text-transform:uppercase;background:var(--volt-accent-soft);padding:1px 6px;border-radius:4px;font-family:var(--font-mono);">01 &bull; Base Inerente</span>
+                  <span style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">OBRIGATÓRIO</span>
+                </div>
+                <div style="font-size:12.5px;font-weight:700;color:var(--text-main);">Lançamentos</div>
+                <div style="font-size:10.5px;color:var(--text-sec);font-family:var(--font-mono);text-transform:uppercase;">Escopo de visão:</div>
+                <select style="width:100%;font-size:11px;padding:6px;border-radius:6px;border:1px solid var(--border-medium);background:#ffffff;font-family:inherit;color:var(--text-main);">
+                  <option selected>Vê os lançamentos de toda a empresa</option>
+                  <option>Vê só os lançamentos do setor dela</option>
+                  <option>Vê só os lançamentos que ela mesma fez</option>
+                </select>
+
+                <div class="phone-actions-tray">
+                  <div class="phone-action-item">
+                    <span class="chk-box" style="width:12px;height:12px;"></span>
+                    <span>Lançar despesa e receita</span>
+                  </div>
+                  <div class="phone-action-item">
+                    <span class="chk-box" style="width:12px;height:12px;"></span>
+                    <span>Anexar nota fiscal</span>
+                  </div>
+                  <div class="phone-action-item">
+                    <span class="chk-box" style="width:12px;height:12px;"></span>
+                    <span>Editar o que ela lançou</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Módulo 2: Contas Mobile (Aberto em Leitura) -->
+              <div class="phone-module-card active">
+                <div class="phone-card-header">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="chk-box" style="width:16px;height:16px;background:var(--volt-accent);border-color:var(--volt-accent);"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <span style="font-size:12px;font-weight:700;">02 &bull; Contas</span>
+                  </div>
+                  <span style="font-size:10px;color:var(--status-pos);font-weight:700;font-family:var(--font-mono);">ATIVO</span>
+                </div>
+                <div style="font-size:11px;color:var(--text-sec);">Ver contas, saldos e títulos</div>
+              </div>
+
+              <!-- Módulo 3: Orçamento Mobile (Fechado) -->
+              <div class="phone-module-card">
+                <div class="phone-card-header">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="chk-box" style="width:16px;height:16px;"></span>
+                    <span style="font-size:12px;font-weight:600;color:var(--text-sec);">03 &bull; Orçamento</span>
+                  </div>
+                  <span style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">INATIVO</span>
+                </div>
+              </div>
+
+              <!-- Módulo 7: Contratos Mobile (Aberto em Leitura) -->
+              <div class="phone-module-card active">
+                <div class="phone-card-header">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="chk-box" style="width:16px;height:16px;background:var(--volt-accent);border-color:var(--volt-accent);"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <span style="font-size:12px;font-weight:700;">07 &bull; Contratos</span>
+                  </div>
+                  <span style="font-size:10px;color:var(--status-pos);font-weight:700;font-family:var(--font-mono);">ATIVO</span>
+                </div>
+                <div style="font-size:11px;color:var(--text-sec);">Ver contratos</div>
+              </div>
+
+              <!-- Módulo 8: Faturamento Mobile (Aberto com Ações Reveladas e Aviso) -->
+              <div class="phone-module-card active">
+                <div class="phone-card-header">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="chk-box" style="width:16px;height:16px;background:var(--volt-accent);border-color:var(--volt-accent);"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <span style="font-size:12px;font-weight:700;">08 &bull; Faturamento</span>
+                  </div>
+                  <span style="font-size:10px;color:var(--status-pos);font-weight:700;font-family:var(--font-mono);">ATIVO</span>
+                </div>
+                <div style="font-size:11px;color:var(--text-sec);">Ver faturas</div>
+
+                <div class="phone-actions-tray">
+                  <div class="phone-action-item checked">
+                    <span class="chk-box" style="width:12px;height:12px;background:var(--volt-accent);border-color:var(--volt-accent);"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <span>Emitir faturas</span>
+                  </div>
+                  <div style="font-size:10px;background:var(--status-alert-soft);color:#925304;padding:4px 6px;border-radius:4px;line-height:1.25;">
+                    Para faturar cobranças de contrato, o cargo também precisa de Ver contratos.
+                  </div>
+                  <div class="phone-action-item">
+                    <span class="chk-box" style="width:12px;height:12px;"></span>
+                    <span>Anular faturas e emitir notas de crédito</span>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+          <div class="phone-home-indicator"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. OS ESTADOS, LADO A LADO, EM RECORTES PEQUENOS DA LISTA (SEC. 8.4) -->
+    <section>
+      <div class="section-label">4. Catálogo de Estados &bull; Recortes Estáticos Fiéis da Proposta B</div>
+
+      <div class="states-grid">
+
+        <!-- (a) Linha fechada, só o "Ver" -->
+        <div class="state-card">
+          <div class="state-card-header">
+            <span class="state-letter">A</span>
+            <span class="state-name">Linha Fechada (Só o "Ver")</span>
+          </div>
+          <div class="state-preview-box">
+            <div class="module-row" style="width:100%;">
+              <div class="row-main-strip" style="grid-template-columns: 210px 1fr;">
+                <div class="row-ver-col">
+                  <span class="row-code-index">06</span>
+                  <label class="custom-control">
+                    <span class="chk-box"></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Vendas:</span>
+                      <span class="mod-read-label">Ver pedidos</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <span class="actions-slot-dormant"><span class="dormant-dot"></span>1 ação disponível ao ativar</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="state-explanation">
+            Estado inicial neutro: altura estrita de 46px com ritmo visual limpo. Nenhuma ação operacional polui a visão até que o usuário ative o verbo de leitura.
+          </div>
+        </div>
+
+        <!-- (b) A mesma linha aberta com as ações reveladas -->
+        <div class="state-card">
+          <div class="state-card-header">
+            <span class="state-letter">B</span>
+            <span class="state-name">Linha Aberta com Ações Reveladas</span>
+          </div>
+          <div class="state-preview-box">
+            <div class="module-row active" style="width:100%;">
+              <div class="row-main-strip" style="grid-template-columns: 210px 1fr;">
+                <div class="row-ver-col">
+                  <span class="row-code-index">06</span>
+                  <label class="custom-control checked">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Vendas:</span>
+                      <span class="mod-read-label" style="font-weight:600;color:var(--text-main);">Ver pedidos</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <label class="action-chip active">
+                    <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <span>Aprovar pedido com desconto</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="state-explanation">
+            Ao marcar "Ver pedidos", a linha recebe borda de acento à esquerda e a ação nasce à direita na mesma linha, mantendo o alinhamento sem colunas vazias.
+          </div>
+        </div>
+
+        <!-- (c) Linha de Lançamentos (nunca fecha, carrega o escopo) -->
+        <div class="state-card" style="grid-column: 1 / -1;">
+          <div class="state-card-header">
+            <span class="state-letter">C</span>
+            <span class="state-name">Lançamentos: Módulo Base Inerente + Escopo Trilateral de Autoridade</span>
+          </div>
+          <div class="state-preview-box" style="padding:12px;">
+            <div class="module-row module-row-base" style="width:100%;">
+              <div class="base-anchor-header">
+                <div class="base-title-group">
+                  <span class="row-code-index">01</span>
+                  <span class="base-lock-badge">Módulo Base</span>
+                  <span class="mod-name-label">Lançamentos</span>
+                </div>
+                <div class="scope-selector-container">
+                  <span class="scope-label-heading">Escopo:</span>
+                  <div class="segmented-control">
+                    <button type="button" class="segment-option">Vê os lançamentos de toda a empresa</button>
+                    <button type="button" class="segment-option active">Vê só os lançamentos do setor dela</button>
+                    <button type="button" class="segment-option">Vê só os lançamentos que ela mesma fez</button>
+                  </div>
+                </div>
+              </div>
+              <div class="base-actions-strip">
+                <label class="action-chip active"><span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span>Lançar despesa e receita</span></label>
+                <label class="action-chip active"><span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span>Anexar nota fiscal</span></label>
+                <label class="action-chip active"><span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span>Editar o que ela lançou</span></label>
+                <label class="action-chip"><span class="chk-box"></span><span>Editar o lançamento dos outros</span></label>
+                <label class="action-chip"><span class="chk-box"></span><span>Apagar lançamento</span></label>
+              </div>
+            </div>
+          </div>
+          <div class="state-explanation">
+            Regra 3 cumprida: Lançamentos não possui caixa de "Ver". O seletor de escopo trilateral tem destaque no topo, garantindo que o gestor defina conscientemente o raio de visibilidade financeira.
+          </div>
+        </div>
+
+        <!-- (d) Linha de Orçamento (abre e não tem ação nenhuma - resolução do ponto fraco) -->
+        <div class="state-card">
+          <div class="state-card-header">
+            <span class="state-letter">D</span>
+            <span class="state-name">Orçamento Aberto (Sem Ações &bull; Resolução do Ponto Fraco)</span>
+          </div>
+          <div class="state-preview-box">
+            <div class="module-row active" style="width:100%;">
+              <div class="row-main-strip" style="grid-template-columns: 210px 1fr;">
+                <div class="row-ver-col">
+                  <span class="row-code-index">03</span>
+                  <label class="custom-control checked">
+                    <span class="chk-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                    <div class="mod-text-wrap">
+                      <span class="mod-name-label">Orçamento:</span>
+                      <span class="mod-read-label" style="font-weight:600;color:var(--text-main);">Ver orçamento</span>
+                    </div>
+                  </label>
+                </div>
+                <div class="row-actions-col">
+                  <span class="readonly-module-badge">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                    Acesso analítico ativo &bull; Sem ações adicionais
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="state-explanation">
+            Resolução do ponto fraco da Proposta B: ao ativar um módulo sem ações (Orçamento/DRE), o sistema exibe um selo afirmativo de conclusão. O usuário tem certeza imediata de que a permissão foi concedida.
+          </div>
+        </div>
+
+        <!-- (e) Cabeçalho de massa no estado parcial -->
+        <div class="state-card">
+          <div class="state-card-header">
+            <span class="state-letter">E</span>
+            <span class="state-name">Ferramentas de Massa no Estado Parcial</span>
+          </div>
+          <div class="state-preview-box" style="padding:10px;">
+            <div class="bulk-toolbar" style="width:100%;">
+              <div class="bulk-left">
+                <label class="master-checkbox-label">
+                  <span class="chk-box indeterminate"><span class="dash-mark"></span></span>
+                  <span>Todos os módulos</span>
+                </label>
+                <span class="bulk-counter">(3 de 11 ativos)</span>
+                <div class="bulk-quick-actions">
+                  <button type="button" class="btn-link-action">Ligar tudo</button>
+                  <span>&bull;</span>
+                  <button type="button" class="btn-link-action">Desligar tudo</button>
+                </div>
+              </div>
+              <button type="button" class="btn-copy-role">Copiar cargo...</button>
+            </div>
+          </div>
+          <div class="state-explanation">
+            Diretriz Nielsen Norman Group: caixa mestre exibe traço horizontal indicando seleção mista de módulos, permitindo comutar todos com 1 clique ou importar a estrutura de outro cargo existente.
+          </div>
+        </div>
+
+        <!-- (f) Um dos dois avisos no lugar dele -->
+        <div class="state-card">
+          <div class="state-card-header">
+            <span class="state-letter">F</span>
+            <span class="state-name">Aviso no Ponto Crítico de Decisão</span>
+          </div>
+          <div class="state-preview-box" style="padding:12px;">
+            <div style="display:flex;flex-direction:column;gap:6px;width:100%;">
+              <label class="action-chip active" style="align-self:flex-start;">
+                <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                <span>Emitir faturas</span>
+              </label>
+              <div class="inline-notice alert" style="font-size:11.5px;padding:6px 10px;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                Para faturar cobranças de contrato, o cargo também precisa de Ver contratos.
+              </div>
+            </div>
+          </div>
+          <div class="state-explanation">
+            Regra 4: o aviso legal/operacional surge exatamente no contexto da ação que o exige, eliminando notas de rodapé ignoradas pelo usuário.
+          </div>
+        </div>
+
+        <!-- (g) Foco de teclado visível num controle -->
+        <div class="state-card">
+          <div class="state-card-header">
+            <span class="state-letter">G</span>
+            <span class="state-name">Foco de Teclado WCAG AA Visível</span>
+          </div>
+          <div class="state-preview-box">
+            <label class="action-chip keyboard-focus-demo" tabindex="0">
+              <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+              <span>Cadastrar e editar clientes</span>
+            </label>
+          </div>
+          <div class="state-explanation">
+            Acessibilidade nativa: contorno de alto contraste (anel roxo Volt com duplo offset), permitindo operar 100% da matriz de permissões apenas com as teclas Tab e Espaço.
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 5. NO MÁXIMO OITO LINHAS DE TEXTO EXPLICANDO AS TRÊS DECISÕES (SEC. 8.5) -->
+    <section class="decisions-section">
+      <h3 class="decisions-heading">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+        Decisões de Desenho &bull; Proposta B
+      </h3>
+      <div class="decisions-lines">
+        <p><strong>1. Identidade de terminal financeiro:</strong> Substituição de cards genéricos por linhas com grid estruturada de alta precisão (46px base), código mono indexado (01 a 12) e feedback tátil imediato, respeitando o ritmo visual de um ERP contábil.</p>
+        <p><strong>2. Ações em bandeja contextual inline:</strong> A linha inicia compacta contendo apenas o interruptor de leitura; ao ser ativada, as ações revelam-se à direita em chips com micro-checagem, sem criar colunas vazias em módulos analíticos.</p>
+        <p><strong>3. Escopo com peso de governança e fechamento analítico:</strong> Lançamentos recebeu uma bancada de autoridade dedicada com três níveis de segregação; e módulos analíticos (Orçamento e DRE) exibem confirmação expressa de escopo de leitura ativo.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL PARA COPIAR PERMISSÕES DE OUTRO CARGO -->
+  <div class="copy-modal-overlay" id="copyModal" role="dialog" aria-modal="true" aria-labelledby="copyModalTitle">
+    <div class="copy-modal-card">
+      <div class="copy-modal-header">
+        <h3 id="copyModalTitle" style="font-size:14px;font-weight:700;color:var(--text-main);">Copiar Permissões de Cargo Existente</h3>
+        <button type="button" id="btnCloseCopyModal" style="background:none;border:none;cursor:pointer;color:var(--text-muted);">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="copy-modal-body">
+        <p style="font-size:12.5px;color:var(--text-sec);">Selecione um cargo para preencher instantaneamente a grade de permissões:</p>
+        
+        <div class="role-option-item" data-preset="vendedor">
+          <div>
+            <div style="font-size:13px;font-weight:600;color:var(--text-main);">Vendedor Externo</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">Vê clientes, pedidos e emite propostas</div>
+          </div>
+          <span style="font-size:11px;color:var(--volt-accent-strong);font-weight:700;font-family:var(--font-mono);">APLICAR &rarr;</span>
+        </div>
+
+        <div class="role-option-item" data-preset="assistente_fin">
+          <div>
+            <div style="font-size:13px;font-weight:600;color:var(--text-main);">Assistente Financeiro</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">Contas a pagar/receber e conciliação bancária</div>
+          </div>
+          <span style="font-size:11px;color:var(--volt-accent-strong);font-weight:700;font-family:var(--font-mono);">APLICAR &rarr;</span>
+        </div>
+
+        <div class="role-option-item" data-preset="gerente_adm">
+          <div>
+            <div style="font-size:13px;font-weight:600;color:var(--text-main);">Gerente Operacional</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">Acesso amplo com alçadas contratuais e equipe</div>
+          </div>
+          <span style="font-size:11px;color:var(--volt-accent-strong);font-weight:700;font-family:var(--font-mono);">APLICAR &rarr;</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCRIPT VANILLA PARA ENRIQUECIMENTO INTERATIVO -->
+  <script>
+    (function() {
+      // DADOS DOS 12 MÓDULOS E SUAS AÇÕES (CONFORME BRIEF SEC. 4)
+      const modulesData = {
+        1: { name: "Lançamentos", reading: "Nenhum", actions: ["Lançar despesa e receita", "Anexar nota fiscal", "Editar o que ela lançou", "Editar o lançamento dos outros", "Apagar lançamento"] },
+        2: { name: "Contas", reading: "Ver contas, saldos e títulos", actions: ["Dar baixa em título a pagar ou a receber", "Importar extrato e conciliar com o banco"] },
+        3: { name: "Orçamento", reading: "Ver orçamento", actions: [] },
+        4: { name: "DRE e Análises", reading: "Ver DRE e análises", actions: [] },
+        5: { name: "Comercial", reading: "Ver clientes e oportunidades", actions: ["Cadastrar e editar clientes"] },
+        6: { name: "Vendas", reading: "Ver pedidos", actions: ["Aprovar pedido com desconto"] },
+        7: { name: "Contratos", reading: "Ver contratos", actions: ["Criar e aprovar contratos"] },
+        8: { name: "Faturamento", reading: "Ver faturas", actions: ["Emitir faturas", "Anular faturas e emitir notas de crédito"] },
+        9: { name: "Suporte", reading: "Ver chamados", actions: ["Atender chamados de suporte", "Configurar o suporte (expediente, SLA e hora avulsa)"] },
+        10: { name: "Fiscal", reading: "Definir os parâmetros fiscais da empresa", actions: [] },
+        11: { name: "Consultor", reading: "Falar com o Consultor", actions: [] },
+        12: { name: "Equipe", reading: "Gerir pessoas e cargos", actions: ["Criar e apagar cargos abaixo do dela", "Criar e apagar categorias do setor"] }
+      };
+
+      const container = document.getElementById("modulesContainer");
+      if (!container) return;
+
+      // ATUALIZAÇÃO DA FRASE-RESUMO, TELEMETRIA E CONTADOR GERAL
+      function updateSummaryAndCounter() {
+        const rows = container.querySelectorAll(".module-row:not(.module-row-base)");
+        let activeCount = 0;
+        let activeReadings = [];
+        let activeActionNames = [];
+
+        rows.forEach(row => {
+          const modId = row.getAttribute("data-module");
+          const modInfo = modulesData[modId];
+          const isRowActive = row.classList.contains("active");
+
+          if (isRowActive) {
+            activeCount++;
+            activeReadings.push(modInfo.name);
+
+            // Ações marcadas neste módulo
+            const activeActionChips = row.querySelectorAll(".action-chip.active");
+            activeActionChips.forEach(chip => {
+              const txt = chip.querySelector("span:last-child").innerText;
+              activeActionNames.push(txt.toLowerCase());
+            });
+          }
+        });
+
+        // Atualiza contador
+        const counter = document.getElementById("bulkCounterText");
+        if (counter) counter.innerText = `(${activeCount} de 11 módulos opcionais ativos)`;
+
+        // Atualiza telemetria
+        const telemetry = document.getElementById("summaryTelemetry");
+        if (telemetry) telemetry.innerText = `AUTORIZAÇÃO ATIVA: ${activeCount} MÓDULO${activeCount === 1 ? '' : 'S'}`;
+
+        // Atualiza checkbox mestre (tristate)
+        const masterBox = document.getElementById("masterBox");
+        if (masterBox) {
+          masterBox.className = "chk-box";
+          masterBox.innerHTML = "";
+          if (activeCount === 0) {
+            // Nenhum ativo
+          } else if (activeCount === 11) {
+            // Todos ativos
+            masterBox.classList.add("checked");
+            masterBox.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+          } else {
+            // Indeterminado
+            masterBox.classList.add("indeterminate");
+            masterBox.innerHTML = '<span class="dash-mark"></span>';
+          }
+        }
+
+        // Monta a frase-resumo em linguagem de gente (Sec. 6)
+        const summaryTextEl = document.getElementById("summaryText");
+        if (summaryTextEl) {
+          if (activeReadings.length === 0) {
+            summaryTextEl.innerHTML = "Nenhum módulo de leitura selecionado além da base.";
+          } else {
+            let phrase = "Vê " + activeReadings.join(", ") + ".";
+            if (activeActionNames.length > 0) {
+              const sample = activeActionNames.slice(0, 3).join(", ");
+              phrase += ` Pode ${sample}${activeActionNames.length > 3 ? " e outras ações" : ""}.`;
+            }
+            summaryTextEl.innerHTML = phrase;
+          }
+        }
+      }
+
+      // CLIQUE NOS CONTROLES DE LEITURA (VER)
+      container.addEventListener("click", function(e) {
+        const control = e.target.closest(".custom-control");
+        if (control) {
+          const row = control.closest(".module-row");
+          if (!row || row.classList.contains("module-row-base")) return;
+
+          const isChecked = control.classList.contains("checked");
+          const modId = row.getAttribute("data-module");
+          const modInfo = modulesData[modId];
+          const actionsCol = row.querySelector(".row-actions-col");
+
+          if (isChecked) {
+            // DESMARCAR "VER": Desmarca e oculta as ações (Regra de Negócio 1)
+            control.classList.remove("checked");
+            row.classList.remove("active");
+            if (actionsCol) {
+              let labelDormant = "Sem ações ativas";
+              if (modInfo.actions.length > 0) {
+                labelDormant = `${modInfo.actions.length} aç${modInfo.actions.length > 1 ? 'ões disponíveis' : 'ão disponível'} ao ativar`;
+              } else if (modId === "10") {
+                labelDormant = "Verbo unificado (ver e agir simultâneos)";
+              } else {
+                labelDormant = "Sem ações ativas · Módulo analítico";
+              }
+              actionsCol.innerHTML = `<span class="actions-slot-dormant"><span class="dormant-dot"></span>${labelDormant}</span>`;
+            }
+          } else {
+            // MARCAR "VER": Revela as ações daquele módulo
+            control.classList.add("checked");
+            row.classList.add("active");
+
+            if (actionsCol && modInfo) {
+              if (modInfo.actions.length === 0) {
+                // Caso especial sem ações (Orçamento, DRE, Fiscal, Consultor)
+                actionsCol.innerHTML = `
+                  <span class="readonly-module-badge">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                    Acesso analítico ativo &bull; Sem ações adicionais
+                  </span>
+                `;
+              } else {
+                let chipsHtml = "";
+                modInfo.actions.forEach((act) => {
+                  let notice = "";
+                  if (act === "Emitir faturas") {
+                    notice = `
+                      <span class="inline-notice alert">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                        Para faturar cobranças de contrato, o cargo também precisa de Ver contratos.
+                      </span>
+                    `;
+                  }
+                  chipsHtml += `
+                    <div style="display:inline-flex;align-items:center;gap:6px;">
+                      <label class="action-chip" tabindex="0">
+                        <span class="chk-box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                        <span>${act}</span>
+                      </label>
+                      ${notice}
+                    </div>
+                  `;
+                });
+                actionsCol.innerHTML = chipsHtml;
+              }
+            }
+          }
+          updateSummaryAndCounter();
+        }
+
+        // CLIQUE NOS CHIPS DE AÇÃO
+        const actionChip = e.target.closest(".action-chip");
+        if (actionChip) {
+          const row = actionChip.closest(".module-row");
+          const isActionChecked = actionChip.classList.contains("active");
+
+          if (isActionChecked) {
+            actionChip.classList.remove("active");
+          } else {
+            actionChip.classList.add("active");
+            // REGRA DE CASCATA 1: Marcar uma ação marca sozinho o "Ver" daquele módulo
+            // Exceção única: "Criar e apagar categorias do setor" não depende de "Gerir pessoas e cargos"
+            const labelText = actionChip.querySelector("span:last-child")?.innerText || "";
+            const isException = (labelText === "Criar e apagar categorias do setor");
+
+            if (row && !row.classList.contains("module-row-base") && !isException) {
+              const verControl = row.querySelector(".custom-control");
+              if (verControl && !verControl.classList.contains("checked")) {
+                verControl.classList.add("checked");
+                row.classList.add("active");
+              }
+            }
+          }
+          updateSummaryAndCounter();
+        }
+
+        // SELETOR DE ESCOPO DE LANÇAMENTOS
+        const scopeBtn = e.target.closest(".segment-option");
+        if (scopeBtn) {
+          const group = scopeBtn.closest(".segmented-control");
+          if (group) {
+            group.querySelectorAll(".segment-option").forEach(b => {
+              b.classList.remove("active");
+              b.setAttribute("aria-checked", "false");
+            });
+            scopeBtn.classList.add("active");
+            scopeBtn.setAttribute("aria-checked", "true");
+            updateSummaryAndCounter();
+          }
+        }
+      });
+
+      // LIGAR TUDO / DESLIGAR TUDO
+      const btnSelectAll = document.getElementById("btnSelectAll");
+      const btnUnselectAll = document.getElementById("btnUnselectAll");
+
+      if (btnSelectAll) {
+        btnSelectAll.addEventListener("click", function() {
+          const rows = container.querySelectorAll(".module-row:not(.module-row-base)");
+          rows.forEach(row => {
+            const control = row.querySelector(".custom-control");
+            if (control && !control.classList.contains("checked")) {
+              control.click();
+            }
+          });
+        });
+      }
+
+      if (btnUnselectAll) {
+        btnUnselectAll.addEventListener("click", function() {
+          const rows = container.querySelectorAll(".module-row:not(.module-row-base)");
+          rows.forEach(row => {
+            const control = row.querySelector(".custom-control");
+            if (control && control.classList.contains("checked")) {
+              control.click();
+            }
+          });
+        });
+      }
+
+      // MODAL COPIAR CARGO
+      const btnOpenCopyModal = document.getElementById("btnOpenCopyModal");
+      const btnCloseCopyModal = document.getElementById("btnCloseCopyModal");
+      const copyModal = document.getElementById("copyModal");
+
+      if (btnOpenCopyModal && copyModal) {
+        btnOpenCopyModal.addEventListener("click", () => copyModal.classList.add("open"));
+      }
+      if (btnCloseCopyModal && copyModal) {
+        btnCloseCopyModal.addEventListener("click", () => copyModal.classList.remove("open"));
+      }
+      if (copyModal) {
+        copyModal.addEventListener("click", (e) => {
+          if (e.target === copyModal) copyModal.classList.remove("open");
+        });
+      }
+
+      // PRESETS DE COPIAR CARGO
+      document.querySelectorAll(".role-option-item").forEach(item => {
+        item.addEventListener("click", function() {
+          const preset = this.getAttribute("data-preset");
+          if (btnUnselectAll) btnUnselectAll.click();
+
+          setTimeout(() => {
+            if (preset === "vendedor") {
+              const comRow = container.querySelector('[data-module="5"] .custom-control');
+              const venRow = container.querySelector('[data-module="6"] .custom-control');
+              if (comRow) comRow.click();
+              if (venRow) venRow.click();
+            } else if (preset === "assistente_fin") {
+              const ctaRow = container.querySelector('[data-module="2"] .custom-control');
+              const fatRow = container.querySelector('[data-module="8"] .custom-control');
+              if (ctaRow) ctaRow.click();
+              if (fatRow) fatRow.click();
+            } else if (preset === "gerente_adm") {
+              const ctaRow = container.querySelector('[data-module="2"] .custom-control');
+              const cttRow = container.querySelector('[data-module="7"] .custom-control');
+              const eqpRow = container.querySelector('[data-module="12"] .custom-control');
+              if (ctaRow) ctaRow.click();
+              if (cttRow) cttRow.click();
+              if (eqpRow) eqpRow.click();
+            }
+            if (copyModal) copyModal.classList.remove("open");
+            updateSummaryAndCounter();
+          }, 50);
+        });
+      });
+
+      // TECLADO (TAB / ESPAÇO)
+      document.addEventListener("keydown", function(e) {
+        if (e.key === " " || e.key === "Enter") {
+          const focused = document.activeElement;
+          if (focused && (focused.classList.contains("custom-control") || focused.classList.contains("action-chip") || focused.classList.contains("segment-option"))) {
+            e.preventDefault();
+            focused.click();
+          }
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

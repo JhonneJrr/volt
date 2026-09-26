@@ -21,6 +21,18 @@ import { expect, test } from 'playwright/test';
 import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import type { VinculoParaModulo } from '../../src/lib/permissoes';
+
+const UID = 'usuario-nav-permissao';
+const EMPRESA_ID = 'empresa-nav-permissao';
+
+// Fase Hierarquia (22/09): a barra passa a depender de `useMeuVinculo`. Este
+// arquivo prova SÓ o item "Hierarquia" (a diferença de ter ou não
+// `gerir_pessoas`), não os módulos -- então o vínculo do teste é DONO, o
+// mesmo papel que `prepararRede` mocka em `espaco_membros` abaixo, e vê todo
+// módulo. Um vínculo mais estreito faria as contagens caírem por um motivo
+// que este arquivo não está testando.
+const VINCULO_DO_TESTE: VinculoParaModulo = { papel: 'dono', permissoes: null };
 
 // As duas contagens DERIVADAS de `itensParaNav` (T23 da fase Contas), nunca
 // cravadas: a absorcao de Pendencias pela tela unica de Contas (16/09) tirou um
@@ -28,11 +40,8 @@ import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 // Derivar e o conserto que sobrevive a proxima absorcao -- e o que este arquivo
 // prova continua sendo a DIFERENCA de um item entre ter e nao ter o verbo, com
 // as ancoras positivas de rotulo logo abaixo de cada contagem.
-const ITENS_SEM_HIERARQUIA = itensParaNav(false).length;
-const ITENS_COM_HIERARQUIA = itensParaNav(true).length;
-
-const UID = 'usuario-nav-permissao';
-const EMPRESA_ID = 'empresa-nav-permissao';
+const ITENS_SEM_HIERARQUIA = itensParaNav(false, VINCULO_DO_TESTE).length;
+const ITENS_COM_HIERARQUIA = itensParaNav(true, VINCULO_DO_TESTE).length;
 
 async function prepararRede(
   page: import('playwright/test').Page,
@@ -45,6 +54,19 @@ async function prepararRede(
   );
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Nav Permissão', pessoal: false }]);
+
+  // Fase Hierarquia (22/09): com `useMeuVinculo` entrando na barra, o
+  // catch-all `[]` de `page.route('**/rest/v1/**', ...)` acima resolve
+  // `vinculo = null` (fail-closed) e some com os dez itens de módulo --
+  // achado da própria fase, não algo que este arquivo testava antes. A
+  // interceptação de `espaco_membros`/`cargos`/`setores` mantém o vínculo
+  // como DONO (`VINCULO_DO_TESTE`), para que a diferença medida continue
+  // sendo só o item "Hierarquia".
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: UID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
+  await interceptarRest(page, 'cargos', []);
+  await interceptarRest(page, 'setores', []);
 
   // A RPC que esta task passa a chamar do lado do cliente pela primeira vez —
   // o coração do teste. `[]` simula "não sou dono nem tenho o verbo"; devolver

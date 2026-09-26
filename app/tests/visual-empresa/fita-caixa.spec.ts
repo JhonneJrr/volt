@@ -7,6 +7,7 @@
  * RETOMAR-AQUI.
  */
 import { expect, test } from 'playwright/test';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 const HOJE_DO_MOCK = new Date('2026-08-15T12:00:00');
 
@@ -65,6 +66,9 @@ test('fita mostra a data do lançamento e o clique leva à linha certa em Lança
     }
     await rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filtrados) });
   });
+  //  Fase Hierarquia (Task 10, D2): a fita mora atrás de `ver_dre_analises` --
+  // sem um vínculo que resolva, o bloco não monta. Dono vê tudo.
+  await mockarVinculoDoDono(page);
 
   await page.goto('/__preview/empresa');
   await expect(page.locator('[data-painel]')).toBeVisible();

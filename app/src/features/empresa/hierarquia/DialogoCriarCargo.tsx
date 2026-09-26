@@ -51,9 +51,10 @@
  *
  * ── A FORMA VEM DO CANVAS APROVADO (`CriarCargo.dc.html`, 29/08) ───────────
  * Frame de 512px, pill dizendo a origem, stepper de 44px, "O que ela vê" com
- * a opção ativa destacada, "O que ela pode fazer" em DUAS COLUNAS e o botão
- * nomeando o contexto ("Criar cargo no grau 3"). Três divergências
- * deliberadas, registradas:
+ * a opção ativa destacada, "O que ela pode fazer" na matriz B de
+ * `MatrizDoCargo` (uma linha por módulo, desde 24/09 -- o quadro original
+ * desenhava duas colunas) e o botão nomeando o contexto ("Criar cargo no
+ * grau 3"). Três divergências deliberadas, registradas:
  *
  *  1. **O eyebrow "NOVO CARGO" do cabeçalho saiu.** Ele repetia o título
  *     "Criar cargo" logo abaixo; a pill da origem, que é a informação de
@@ -70,10 +71,11 @@
 import { useId, useState } from 'react';
 import { Button, Input, cn } from '../../../components/ui';
 import { mensagemDoBanco } from '../../../lib/onboarding';
-import { PERMISSOES } from '../../../lib/permissoes';
+import { PERMISSOES, VERBOS_DE_PARTIDA } from '../../../lib/permissoes';
 import type { Escopo, Permissao } from '../../../lib/permissoes';
+import type { Cargo } from '../../../lib/services/hierarquia';
 import { Dialog } from '../../gastos/components/Dialog';
-import { CampoDeEscopo, CampoDePermissoes, StepperDeGrau } from '../components/CamposDeCargo';
+import { MatrizDoCargo, StepperDeGrau } from '../components/CamposDeCargo';
 import type { CriacaoNaHierarquia, OrigemDoCargoNovo } from './autoridadeDeCriacao';
 import { menorGrauAoAlcance } from './GatilhoDeGrauNovo';
 
@@ -88,17 +90,6 @@ export interface CargoNovo {
   permissoes: Permissao[];
 }
 
-/**
- * Os três verbos do default da 0030 (`{lancar,anexar_nota,editar_proprio}`),
- * que continuam sendo a marcação de partida — um cargo novo que nasce mudo
- * obrigaria todo mundo a marcar três caixas antes de qualquer coisa útil.
- * Agora eles vão explícitos no insert em vez de vir do banco, e por isso
- * passam pelo mesmo filtro de outorga de qualquer outro verbo: um delegado
- * que não tenha `anexar_nota` abre o diálogo sem ele marcado, senão a
- * contenção `permissoes <@` da 0045 recusaria a criação inteira.
- */
-const VERBOS_DE_PARTIDA: readonly Permissao[] = ['lancar', 'anexar_nota', 'editar_proprio'];
-
 export function DialogoCriarCargo({
   origem,
   criacao,
@@ -106,6 +97,7 @@ export function DialogoCriarCargo({
   permissoesPermitidas,
   aoFechar,
   aoCriar,
+  cargosParaCopiar,
 }: {
   /** `null` = fechado. Ver `OrigemDoCargoNovo`. */
   origem: OrigemDoCargoNovo | null;
@@ -117,6 +109,9 @@ export function DialogoCriarCargo({
   permissoesPermitidas: Permissao[] | null;
   aoFechar: () => void;
   aoCriar: (cargo: CargoNovo) => Promise<void>;
+  /** Os cargos que quem olha enxerga (`cargosVisiveis`), para "Copiar
+   *  permissões de outro cargo". */
+  cargosParaCopiar?: readonly Cargo[];
 }) {
   // O grau mais forte ao alcance de quem olha, perguntado ao PRÓPRIO predicado
   // (`GatilhoDeGrauNovo.menorGrauAoAlcance`) — nunca a `nivelMinimoDeCargo`
@@ -147,6 +142,7 @@ export function DialogoCriarCargo({
           permissoesPermitidas={permissoesPermitidas}
           aoFechar={aoFechar}
           aoCriar={aoCriar}
+          cargosParaCopiar={cargosParaCopiar}
         />
       )}
     </Dialog>
@@ -161,6 +157,7 @@ function FormularioDeCargoNovo({
   permissoesPermitidas,
   aoFechar,
   aoCriar,
+  cargosParaCopiar,
 }: {
   origem: OrigemDoCargoNovo;
   minimo: number;
@@ -169,6 +166,7 @@ function FormularioDeCargoNovo({
   permissoesPermitidas: Permissao[] | null;
   aoFechar: () => void;
   aoCriar: (cargo: CargoNovo) => Promise<void>;
+  cargosParaCopiar?: readonly Cargo[];
 }) {
   const idNome = useId();
   const idNivel = useId();
@@ -302,31 +300,23 @@ function FormularioDeCargoNovo({
         )}
       </div>
 
-      <CampoDeEscopo
+      {/* A matriz B (spec 2026-09-24-tela-de-cargo-folha §5.6): a MESMA do
+          editor. A 512px o contêiner é estreito, então as ações empilham
+          embaixo do "Ver" de cada módulo. */}
+      <MatrizDoCargo
         escopo={escopo}
         escoposPermitidos={escoposPermitidos}
-        aoEscolher={(valor) => {
+        aoEscolherEscopo={(valor) => {
           limparErro();
           setEscopo(valor);
         }}
-      />
-
-      {/* Duas colunas no desktop, como o canvas (`:83`). Empilha abaixo de
-          `sm` porque nove linhas de 44px em duas colunas de ~150px quebram o
-          rótulo em três linhas cada. */}
-      <CampoDePermissoes
         permissoes={permissoes}
         permissoesPermitidas={permissoesPermitidas}
-        className="grid grid-cols-1 gap-x-4 sm:grid-cols-2"
-        aoAlternar={(valor, marcado) => {
+        aoDefinirPermissoes={(proximo) => {
           limparErro();
-          setPermissoes((atual) => {
-            const proximo = new Set(atual);
-            if (marcado) proximo.add(valor);
-            else proximo.delete(valor);
-            return proximo;
-          });
+          setPermissoes(proximo);
         }}
+        cargosParaCopiar={cargosParaCopiar}
       />
 
       {erro && (

@@ -6,7 +6,7 @@ import { mensagemDoBanco } from '../../../lib/onboarding';
 import { PERMISSOES } from '../../../lib/permissoes';
 import type { Escopo, Permissao } from '../../../lib/permissoes';
 import type { Cargo, EntradaDeCargo } from '../../../lib/services/hierarquia';
-import { CampoDeEscopo, CampoDePermissoes, StepperDeGrau } from './CamposDeCargo';
+import { MatrizDoCargo, StepperDeGrau } from './CamposDeCargo';
 
 export interface EditorDeCargoProps {
   /** O cargo sendo editado. Trocar de cargo troca a `key` no chamador — este
@@ -62,12 +62,16 @@ export interface EditorDeCargoProps {
    * espelho de `cargos_delete` é calculado uma vez em `HierarquiaPage`.
    */
   rodapeExtra?: ReactNode;
+  /** Os cargos que quem olha enxerga (`cargosVisiveis`), para "Copiar
+   *  permissões de outro cargo". O próprio cargo sai aqui. */
+  cargosParaCopiar?: readonly Cargo[];
 }
 
 /**
  * O editor de UM cargo — nome, grau, o que ele vê (escopo, escolha única) e o
- * que ele pode fazer (permissões, em dois grupos). `aoSalvar` recebe os quatro
- * campos sempre preenchidos (nunca omitidos): diferente da criação inline de
+ * que ele pode fazer (a matriz B de permissões, uma linha por módulo).
+ * `aoSalvar` recebe os quatro campos sempre preenchidos (nunca omitidos):
+ * diferente da criação inline de
  * `DialogoCriarFuncionario` (que deixa o banco aplicar o default), aqui o admin
  * está editando um cargo que já existe — omitir um campo em `atualizarCargo`
  * significaria "não mexe nele", que não é a intenção de quem preencheu o
@@ -79,7 +83,10 @@ export interface EditorDeCargoProps {
  *
  *  1. **Nome em largura inteira** — era um campo de `max-w-xs` dividindo a
  *     linha com o Grau e com "Duplicar", os três brigando por espaço num
- *     painel de 384px.
+ *     painel de 384px. ⚠️ Desde a matriz B (24/09), Nome e Grau vivem numa
+ *     grade de DUAS colunas que só se forma com largura de contêiner
+ *     (`@2xl`, a folha de 1120px); abaixo disso eles voltam a empilhar, cada
+ *     um em largura inteira — ver o bloco 1/2 no JSX abaixo.
  *  2. **Grau na MESMA grade, como stepper de 44px** — o número era um
  *     `<input type="number">` de 128px com os spinners minúsculos do
  *     navegador. Continua sendo um input de verdade (ver `min` abaixo), agora
@@ -88,16 +95,23 @@ export interface EditorDeCargoProps {
  *     bordadas idênticas, e a marcada só se distinguia de perto.
  *  4. **"O que ela pode fazer" em DOIS GRUPOS**, sem textos de ajuda
  *     espalhados no meio (só sobrou o de `anexar_nota`, que é correção de
- *     promessa falsa, não ajuda).
+ *     promessa falsa, não ajuda). ⚠️ Desde a matriz B (24/09, ver abaixo), os
+ *     dois grupos viraram `MatrizDoCargo` — uma linha por módulo, com o "Ver"
+ *     de um lado e as ações do outro; a ação nasce ao ligar o "Ver".
  *  5. **Salvar/Duplicar num rodapé FIXO**, com "Apagar" pequeno ao lado da
  *     consequência escrita (via `rodapeExtra`).
  *
  * ── AS PEÇAS 2, 3 e 4 MORAM EM `CamposDeCargo.tsx` ─────────────────────────
  * O diálogo de "criar cargo em uma etapa" (redesign B, `CriarCargo.dc.html`)
- * desenha os MESMOS três blocos. Eles saíram daqui VERBATIM para lá — nenhuma
- * classe nem `aria-label` mudou — porque a `desabilitado` deles é o mirror das
- * policies de outorga (0045/0047), e duas cópias de uma regra dessas divergem
- * em silêncio.
+ * desenha os MESMOS blocos — hoje a matriz B, uma linha por módulo (ver o
+ * bloco abaixo) — porque a `desabilitado` deles é o mirror das policies de
+ * outorga (0045/0047), e duas cópias de uma regra dessas divergem em
+ * silêncio.
+ *
+ * ── A MATRIZ B (24/09, spec 2026-09-24-tela-de-cargo-folha) ────────────────
+ * As peças 3 e 4 viraram UMA: `MatrizDoCargo`, uma linha por módulo, com o
+ * escopo dentro da linha de Lançamentos. Nome e grau ficam lado a lado quando
+ * o contêiner tem largura (a folha de 1120px) e empilham quando não tem.
  */
 export function EditorDeCargo({
   cargo,
@@ -109,6 +123,7 @@ export function EditorDeCargo({
   permissoesPermitidas,
   escoposPermitidos,
   rodapeExtra,
+  cargosParaCopiar = [],
 }: EditorDeCargoProps) {
   const idNome = useId();
   const idNivel = useId();
@@ -129,20 +144,21 @@ export function EditorDeCargo({
   // reintroduz só a confirmação para quem usa AT, sem caixa visível
   // nenhuma (`sr-only`), sem repetir o texto para quem enxerga.
   const [anuncioSucesso, setAnuncioSucesso] = useState(false);
+  // Achado A2 da onda final: o aviso da cópia ("… copiadas — ainda não
+  // gravadas.") sobrevivia a um "Salvar alterações" bem-sucedido, porque este
+  // componente não remonta (`key={cargo.id}` no chamador não muda ao salvar).
+  // Este contador sobe a cada salvamento OK e desce como prop para a matriz,
+  // que só mostra o aviso se a geração atual for a mesma em que ele nasceu.
+  const [geracaoSalva, setGeracaoSalva] = useState(0);
 
   function limparFeedback() {
     if (erro) setErro(null);
     if (anuncioSucesso) setAnuncioSucesso(false);
   }
 
-  function alternarPermissao(valor: Permissao, marcado: boolean) {
+  function definirPermissoes(proximo: ReadonlySet<Permissao>) {
     limparFeedback();
-    setPermissoes((atual) => {
-      const proximo = new Set(atual);
-      if (marcado) proximo.add(valor);
-      else proximo.delete(valor);
-      return proximo;
-    });
+    setPermissoes(proximo);
   }
 
   /**
@@ -160,6 +176,7 @@ export function EditorDeCargo({
     try {
       await aoSalvar({ nome, escopo, nivel, permissoes: PERMISSOES.filter((p) => permissoes.has(p)) });
       setAnuncioSucesso(true);
+      setGeracaoSalva((g) => g + 1);
     } catch (e) {
       setErro(mensagemDoBanco(e));
     }
@@ -182,54 +199,55 @@ export function EditorDeCargo({
   const hasMudanca = nomeMudou || escopoMudou || permissoesMudaram || nivelMudou;
 
   return (
-    <div className="flex flex-col gap-[18px]">
-      {/* 1. Nome — largura inteira. */}
-      <Input
-        id={idNome}
-        label="Nome do cargo"
-        value={nome}
-        onChange={(e) => {
-          limparFeedback();
-          setNome(e.target.value);
-        }}
-      />
-
-      {/* 2. Grau — na mesma grade, stepper de 44px. */}
-      <div>
-        <div className="mb-1.5 flex flex-wrap items-baseline gap-2">
-          <label htmlFor={idNivel} className="text-sm font-medium text-text-secondary">
-            Grau
-          </label>
-          <span className="text-[11px] text-text-muted">1 é o mais forte</span>
-        </div>
-        <StepperDeGrau
-          id={idNivel}
-          nivel={nivel}
-          min={nivelMinimo}
-          aoMudar={ajustarNivel}
-          ladoDireito={
-            <p className="min-w-[10rem] flex-1 text-[11px] leading-relaxed text-text-muted">
-              Este cargo só mexe em quem tem grau maior que {nivel}.
-            </p>
-          }
+    <div className="@container flex flex-col gap-[18px]">
+      <div className="grid grid-cols-1 gap-[18px] @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-end">
+        {/* 1. Nome — largura inteira abaixo de @2xl; ao lado do Grau a partir
+            dali (grade de duas colunas logo abaixo). */}
+        <Input
+          id={idNome}
+          label="Nome do cargo"
+          value={nome}
+          onChange={(e) => {
+            limparFeedback();
+            setNome(e.target.value);
+          }}
         />
+
+        {/* 2. Grau — na mesma grade, stepper de 44px. */}
+        <div>
+          <div className="mb-1.5 flex flex-wrap items-baseline gap-2">
+            <label htmlFor={idNivel} className="text-sm font-medium text-text-secondary">
+              Grau
+            </label>
+            <span className="text-[11px] text-text-muted">1 é o mais forte</span>
+          </div>
+          <StepperDeGrau
+            id={idNivel}
+            nivel={nivel}
+            min={nivelMinimo}
+            aoMudar={ajustarNivel}
+            ladoDireito={
+              <p className="min-w-[10rem] flex-1 text-[11px] leading-relaxed text-text-muted">
+                Este cargo só mexe em quem tem grau maior que {nivel}.
+              </p>
+            }
+          />
+        </div>
       </div>
 
-      {/* 3. O que ela vê. */}
-      <CampoDeEscopo
+      {/* 3. O que ela vê e o que ela pode fazer — a matriz B. */}
+      <MatrizDoCargo
         escopo={escopo}
         escoposPermitidos={escoposPermitidos}
-        aoEscolher={(valor) => {
+        aoEscolherEscopo={(valor) => {
           limparFeedback();
           setEscopo(valor);
         }}
-      />
-
-      {/* 4. O que ela pode fazer — dois grupos. */}
-      <CampoDePermissoes
         permissoes={permissoes}
         permissoesPermitidas={permissoesPermitidas}
-        aoAlternar={alternarPermissao}
+        aoDefinirPermissoes={definirPermissoes}
+        cargosParaCopiar={cargosParaCopiar.filter((c) => c.id !== cargo.id)}
+        geracaoSalva={geracaoSalva}
       />
 
       {/* 5. O rodapé FIXO. `sticky bottom-0` dentro do painel (que é o

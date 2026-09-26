@@ -15,6 +15,7 @@ import { expect, test } from 'playwright/test';
 import { formatBRL } from '../../src/lib/format';
 import { interceptarPerfilAcesso, interceptarRest, interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
+import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 
 // Congela o relógio em agosto/2026 -- o mês ativo (memória de 6 meses, "mês
 // anterior" = julho) não pode depender do relógio real.
@@ -28,6 +29,13 @@ async function prepararRede(page: import('playwright/test').Page): Promise<void>
   );
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Análises', pessoal: false }]);
+  //  Fase Hierarquia (22/09): `/empresa/analises` passou a exigir `ver_dre_analises`
+  //  pela rota (`RotaPorModulo`) e o item "Análises" da nav pede o mesmo verbo
+  //  (`itensParaNav`). Sem este mock, `espaco_membros`/`cargos` caem no
+  //  catch-all acima (`[]`), o vinculo resolve fail-closed e a tela (e o link
+  //  da nav) somem -- nada a ver com o que estes testes afirmam. Dono ve tudo
+  //  (`podeVerModulo` curto-circuita em `dono`).
+  await mockarVinculoDoDono(page, USUARIO_MOCK);
   await injetarSessaoFake(page, USUARIO_MOCK);
 }
 
@@ -186,6 +194,10 @@ test('quem tem escopo recortado ve a explicacao do recorte, nao um vazio mudo', 
   // analista do Comercial. Transacoes seguem no catch-all `[]` do
   // `beforeEach`: o RECORTE genuinamente vazio (nao falha de rede) e o que
   // este teste cobre.
+  //  Fase Hierarquia (22/09): `ver_dre_analises` acrescentado ao cargo -- sem
+  //  ele a guarda de rota redireciona pro Painel antes do recorte por escopo
+  //  entrar em jogo. Nem `escopo: 'proprios'` nem o papel (`lancador`) mudam:
+  //  e exatamente o que este teste prova.
   await page.route('**/rest/v1/setores*', (rota) =>
     rota.fulfill({
       status: 200,
@@ -198,7 +210,7 @@ test('quem tem escopo recortado ve a explicacao do recorte, nao um vazio mudo', 
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify([
-        { id: 'cargo-analista', nome: 'Analista', escopo: 'proprios', permissoes: ['lancar'] },
+        { id: 'cargo-analista', nome: 'Analista', escopo: 'proprios', permissoes: ['lancar', 'ver_dre_analises'] },
       ]),
     }),
   );

@@ -28,10 +28,16 @@
  * Nenhum código de produto foi tocado para este teste — a correção já estava
  * no código (dívida 29 do ROADMAP-EMPRESA.md); faltava só a prova.
  *
+ * Fix round 1 (achado Important da revisão da fase Hierarquia, 23/09): o
+ * segundo teste deste arquivo prova a MESMA janela por um caminho que faltava
+ * — `aindaResolvendoNav` também esperar o VÍNCULO (`useMeuVinculo`), não só
+ * `carregandoGerencio`. Desta vez o código de produto FOI tocado
+ * (`AppShellEmpresa.tsx`) para fechar o flicker que o achado mediu.
+ *
  * REGRA DURA DO PROJETO: sessão FALSA em `localStorage`, nenhuma rede real.
  */
 import { expect, test } from 'playwright/test';
-import { itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
+import { VINCULO_QUE_VE_TUDO, itensParaNav } from '../../src/features/empresa/itensDeNavegacao';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 
@@ -43,7 +49,7 @@ const EMPRESA_ID = 'empresa-topbar-resolucao-nav';
  * tirou um item da barra e o `14` escrito a mao aqui virou falso no mesmo dia.
  * A RPC deste teste devolve a empresa, entao a lista e a COM Hierarquia.
  */
-const ITENS_DA_NAV = itensParaNav(true).length;
+const ITENS_DA_NAV = itensParaNav(true, VINCULO_QUE_VE_TUDO).length;
 
 test('o botão "Abrir navegação" some durante aindaResolvendoNav e volta funcional assim que a RPC responde', async ({
   page,
@@ -73,6 +79,12 @@ test('o botão "Abrir navegação" some durante aindaResolvendoNav e volta funci
     await rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID]) });
   });
 
+  // Fase Hierarquia (22/09): a barra passa a depender de `useMeuVinculo`. Este
+  // arquivo prova a janela `aindaResolvendoNav`, não a permissão -- o vínculo
+  // de dono mantém a barra completa quando a RPC libera o portão.
+  await interceptarRest(page, 'espaco_membros', [
+    { usuario_id: 'usuario-topbar-resolucao-nav', papel: 'dono', cargo_id: null, setor_id: null, ativo: true },
+  ]);
   await injetarSessaoFake(page, 'usuario-topbar-resolucao-nav');
   // Abaixo do breakpoint `lg:` — o botão "Abrir navegação" só existe nesta
   // faixa (`lg:hidden` em `TopbarEmpresa.tsx`); acima dele a barra fica
@@ -114,4 +126,71 @@ test('o botão "Abrir navegação" some durante aindaResolvendoNav e volta funci
   await expect(botaoMenu).toBeVisible();
   await botaoMenu.click();
   await expect(nav).toBeInViewport();
+});
+
+// Fix round 1 (achado Important da revisão): `aindaResolvendoNav` só esperava
+// `carregandoGerencio` (a RPC `espacos_onde_posso`, presa no teste acima) --
+// mas o VÍNCULO (`useMeuVinculo`, que passou a decidir os dez itens de
+// módulo) é uma resolução SEPARADA, e na app real ela quase sempre termina
+// DEPOIS de `carregandoGerencio` (o `useEffect` que grava `espacoId` só roda
+// depois de `empresaDoUsuario` resolver, e é isso que habilita as queries do
+// vínculo). Este teste inverte o portão do teste acima: `espacos_onde_posso`
+// responde NA HORA, e é `espaco_membros` (uma das três queries de
+// `useMeuVinculo`) que fica presa -- exatamente o caminho que o teste de cima
+// não cobre.
+test('a barra fica ausente até o VÍNCULO resolver, não só a RPC de gerir_pessoas (Fix round 1)', async ({
+  page,
+}) => {
+  let abrirPortaoVinculo: () => void = () => {};
+  const portaoVinculo = new Promise<void>((resolver) => {
+    abrirPortaoVinculo = resolver;
+  });
+  let chamouEspacosOndePosso = false;
+  const UID = 'usuario-topbar-resolucao-nav-vinculo';
+
+  await page.route('**/rest/v1/**', (rota) =>
+    rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  );
+  await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
+  await interceptarRest(page, 'espacos', [
+    { id: EMPRESA_ID, nome: 'Empresa Topbar Resolução Nav', pessoal: false },
+  ]);
+  // Ao contrário do teste acima: esta RPC responde DE IMEDIATO — o portão
+  // está no vínculo, não aqui.
+  await page.route('**/rest/v1/rpc/espacos_onde_posso*', (rota) => {
+    chamouEspacosOndePosso = true;
+    return rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([EMPRESA_ID]) });
+  });
+  await page.route('**/rest/v1/espaco_membros*', async (rota) => {
+    await portaoVinculo;
+    return rota.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{ usuario_id: UID, papel: 'dono', cargo_id: null, setor_id: null, ativo: true }]),
+    });
+  });
+
+  await injetarSessaoFake(page, UID);
+  await page.setViewportSize({ width: 800, height: 900 });
+
+  await page.goto('/empresa');
+
+  // ── Âncora positiva: estamos DENTRO da janela certa ───────────────────────
+  await expect(page.locator('main')).toContainText('Painel');
+  await expect(page.locator('[data-nav-empresa]')).toHaveCount(0);
+
+  // A RPC de `gerir_pessoas` JÁ respondeu — sem o fix, é exatamente aqui que
+  // `aindaResolvendoNav` teria virado `false` e a barra teria nascido PEQUENA
+  // (fail-closed, só Painel/Lançamentos) antes de saltar para o tamanho
+  // final quando o vínculo chegasse. Com o fix, ela continua ausente.
+  await expect.poll(() => chamouEspacosOndePosso).toBe(true);
+  await expect(page.locator('[data-nav-empresa]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Abrir navegação' })).toHaveCount(0);
+
+  // ── Libera o vínculo: a barra nasce no tamanho FINAL de uma vez ──────────
+  abrirPortaoVinculo();
+
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav.locator('a')).toHaveCount(ITENS_DA_NAV);
+  await expect(nav.getByRole('link', { name: 'Contratos' })).toBeVisible();
 });
