@@ -1,32 +1,19 @@
 # RETOMAR AQUI
 
-## 🟡 EM CURSO — recolher/expandir blocos da Empresa, fase 1 (RETOMADA em 26/09)
+## ✅ PUBLICADA — recolher/expandir blocos da Empresa, fase 1 (26/09)
 
-O dono pediu (21/09) blocos que recolhem para ganhar espaço, só no lado Empresa,
-lembrando o estado por tela e bloco. Spec:
-`docs/superpowers/specs/2026-09-21-recolher-expandir-design.md` · plano (7 tarefas):
+Sete seções recolhíveis na tela de Contas, com "Recolher tudo / Expandir tudo" e
+um resumo de uma linha por bloco. Spec:
+`docs/superpowers/specs/2026-09-21-recolher-expandir-design.md` · plano:
 `docs/superpowers/plans/2026-09-21-recolher-expandir-fase1.md` · ledger (git-ignored):
-`.superpowers/sdd/2026-09-16-contas-fase1/progress.md`. Worktree `contas`, branch
-`worktree-contas`. Nenhuma migration nesta frente.
+`.superpowers/sdd/2026-09-16-contas-fase1/progress.md`. Nenhuma migration.
+O que entrou, os consertos pós-revisão, o portão e a armadilha do CRLF estão em
+`docs/ROADMAP-EMPRESA.md`, seção "Da fase Recolher e Expandir 1".
 
-**Estado:** 21 commits `ab49eeb`..`97ef69c` + docs; as 7 tarefas feitas e revisadas; o
-Codex achou 3 críticos (resumo recolhido divergindo do corpo aberto) consertados em
-`f07711a`, `8f007f3`, `340868d` + `97ef69c`. **Em 26/09 o dono mandou terminar e
-publicar.** O `origin/master` (`df1be1f`, com Hierarquia e tela de cargo) entrou por
-**MERGE**, não rebase — os hashes citados no ledger e no roadmap continuam valendo. Só
-docs conflitaram. ⚠️ O portão verde de `de108e4` é de ANTES do merge: não vale para o HEAD.
-
-**Para retomar, nesta ordem:**
-1. ✅ (26/09, `f01a576`) Conserto do **carregando eterno** (re-revisão do Codex, 22/09): com a aba ativa ok e só
-   a faixa da aba inativa em erro, o resumo de `TitulosPorFaixa.tsx` fica em "apurando…"
-   para sempre enquanto o corpo aberto mostra "indisponível". O teste do achado codifica o
-   bug. Rodada Sonnet; o teste passa a exigir "indisponível".
-2. Re-revisão escopada do Codex sobre o conserto.
-3. Portão completo no HEAD, projeto por projeto (nunca dois Playwright juntos).
-4. Verde → push de `worktree-contas` para `master` (autorizado em 26/09).
-5. ~~Dívida 258~~ — **decidida em 26/09: ficam as SETE seções** (cadastro e faturas do
-   cartão são conteúdos diferentes, uma seta por seção).
-6. Fase 2 (Painel, DRE, Lançamentos…) ainda SEM plano (dívida 260).
+**O que sobra:** a fase 2 (Painel, DRE, Lançamentos, Faturamento, Fiscal,
+Hierarquia…) não tem plano (dívida 260), e o par "seção rotulada + disclosure"
+ainda não foi revisto com leitor de tela real (dívida 261). A próxima fase é
+escolha do dono.
 
 ---
 

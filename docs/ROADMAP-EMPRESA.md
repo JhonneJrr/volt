@@ -3390,6 +3390,21 @@ resumo de uma linha por bloco quando recolhido (`resumosDeBloco.ts`) e a
 (T1–T7), commits `b1d54f9`…`1319b12`, fechadas nesta T7 com o portão completo.
 Frontend puro — nenhuma migration.
 
+✅ **PUBLICADA em 26/09.** Depois da T7, a revisão externa do Codex achou 3 críticos
+da mesma família — o resumo recolhido dizendo algo diferente do corpo aberto —,
+consertados em `f07711a`, `8f007f3`, `340868d` e `97ef69c`. A re-revisão achou um
+quinto, que o conserto do achado 2 criou: "apurando…" eterno quando só a faixa da
+aba inativa falha. Foi consertado em `f01a576` e aprovado pelo Codex sem achado
+(ele sondou que os testes novos ficam vermelhos no código antigo). O master
+(Hierarquia + tela de cargo) entrou por MERGE em `9568331`, não por rebase, para os
+hashes acima continuarem valendo. **Portão no HEAD `183b5c1`:** unit 1770/0 ·
+visual 221/0 (2 skipped) · visual-empresa 754/0. ⚠️ A primeira rodada deu 1 falha
+(`migration-0071-coerencia.spec.ts:511`) causada por AMBIENTE, não por código:
+105 `.sql` da cópia de trabalho deste worktree antigo seguiam em CRLF depois que o
+`.gitattributes` com `eol=lf` chegou pelo merge (o git não reescreve arquivo cujo
+blob não mudou). Reextraídos em LF, o teste passou e o `unit` foi medido de novo
+inteiro.
+
 ### Dívidas 258 a 261 — as da fase, e onde cada uma foi medida
 
 A numeração continua de `257` (fecho da fase Contas). Os itens que exigem
