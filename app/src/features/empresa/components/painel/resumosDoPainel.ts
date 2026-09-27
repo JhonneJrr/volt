@@ -195,3 +195,7 @@ export function resumoDoBloco(estado: EstadoDaFonte, dados: DadosDoBloco | null)
   if (estado.estado === 'carregando' || dados === null) return { estado: 'carregando' };
   return { estado: 'pronto', texto: textoDoResumo(dados) };
 }
+
+/** O que o bloco do Consultor diz sem insight do dia (texto do `BlocoDoConsultor` antigo). */
+export const FRASE_PADRAO_DO_CONSULTOR =
+  'Pergunte ao Consultor sobre o fluxo de caixa, as pendências ou o orçamento do mês.';

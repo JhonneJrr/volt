@@ -1,8 +1,14 @@
-import { useEffect, useMemo, useRef } from 'react';
+/** @jsxImportSource react */
+// Ver o comentário em `components/ui/movimento.tsx` (D-P6): sem esta
+// anotação, o `.tsx` renderiza com o JSX-runtime FALSO do próprio Playwright
+// -- e isto é a PRIMEIRA vez que `FitaCaixa` roda em Node (VistaLancamentos,
+// Task 18); até aqui só era montada em browser (PainelPage, visual-empresa).
+import { useEffect, useRef } from 'react';
 import type { PointerEvent as ReactPointerEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Scissors } from 'lucide-react';
 import { cn } from '../../../../components/ui';
+import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
 import { formatBRL } from '../../../../lib/format';
 import { paths } from '../../../../routes/paths';
 import type { ItemDaFita } from '../../../../lib/fitaCaixa';
@@ -10,6 +16,8 @@ import type { ItemDaFita } from '../../../../lib/fitaCaixa';
 export interface FitaCaixaProps {
   /** Lançamentos do mês ativo, já ordenados e limitados por `itensDaFita` (`lib/fitaCaixa.ts`). */
   itens: ItemDaFita[];
+  /** Painel novo (§8.3): o bloco recolhido continua montado e a fita não pode rolar sozinha. */
+  pausado?: boolean;
 }
 
 /** Pixels por segundo do passeio automático — devagar o bastante para ler. */
@@ -36,11 +44,10 @@ const LIMIAR_ARRASTO_PX = 6;
  * `prefers-reduced-motion`: sem rAF, sem cópia duplicada — fita parada,
  * rolável e arrastável do mesmo jeito.
  */
-export function FitaCaixa({ itens }: FitaCaixaProps) {
-  const reduceMotion = useMemo(
-    () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-    [],
-  );
+export function FitaCaixa({ itens, pausado = false }: FitaCaixaProps) {
+  //  O movimento reduzido vem do PROVEDOR (spec 2026-09-26-painel-novo §8.3):
+  //  um lugar só, e ouvindo a mudança.
+  const reduceMotion = useMenosMovimento();
   const trilhoRef = useRef<HTMLDivElement>(null);
   // Estado de gesto em refs (não `useState`): muda a cada quadro/pixel e não
   // deve re-renderizar a lista inteira.
@@ -55,7 +62,7 @@ export function FitaCaixa({ itens }: FitaCaixaProps) {
 
   useEffect(() => {
     const el = trilhoRef.current;
-    if (!el || reduceMotion || itens.length === 0) return;
+    if (!el || reduceMotion || pausado || itens.length === 0) return;
 
     let quadro = 0;
     let ultimo = performance.now();
@@ -71,7 +78,7 @@ export function FitaCaixa({ itens }: FitaCaixaProps) {
     };
     quadro = requestAnimationFrame(passo);
     return () => cancelAnimationFrame(quadro);
-  }, [reduceMotion, itens.length]);
+  }, [reduceMotion, pausado, itens.length]);
 
   function aoPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     // Só mouse: no toque a rolagem nativa já faz o gesto certo.
