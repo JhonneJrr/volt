@@ -1,3 +1,7 @@
+/** @jsxImportSource react */
+// Ver o comentário em `movimento.tsx` (D-P6): sem esta anotação, o `.tsx`
+// renderiza com o JSX-runtime FALSO do próprio Playwright. `Button` passa a
+// ser renderizado em Node pela primeira vez em `EstadoDoCorpo` (Task 16).
 import { forwardRef } from 'react';
 import type { ButtonHTMLAttributes } from 'react';
 import { cn } from './utils';

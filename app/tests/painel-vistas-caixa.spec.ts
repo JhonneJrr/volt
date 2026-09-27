@@ -1,0 +1,114 @@
+/**
+ * As vistas do bloco 1, do Caixa e do Resultado (spec 6.2-6.4, 9.1-9.4),
+ * renderizadas em Node (D-P6). Cada negativo tem ancora positiva.
+ */
+import { createElement } from 'react';
+import { expect, test } from 'playwright/test';
+import { VistaCaixa } from '../src/features/empresa/components/painel/vistas/VistaCaixa';
+import { VistaResultado } from '../src/features/empresa/components/painel/vistas/VistaResultado';
+import { VistaResultadoCaixa } from '../src/features/empresa/components/painel/vistas/VistaResultadoCaixa';
+import { modeloCaixa, modeloResultado, modeloResultadoCaixa } from '../src/features/empresa/components/painel/modelosDosBlocos';
+import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
+import { resumoDeContasExemplo, totaisExemplo } from './helpers/painelRespostas';
+import { renderizar } from './helpers/renderizar';
+
+const PRONTO = { estado: 'pronto' as const };
+const base = { destino: '/empresa/analises', recolhido: false, aoTentarDeNovo: () => undefined };
+
+test('6.2: bloco 1 pronto -- saldo no texto final, recorte da variacao, projetado, acumulado e o rio', () => {
+  const html = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, estado: PRONTO, modelo: modeloResultadoCaixa(totaisExemplo()), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+  }));
+  expect(html).toContain(`<span class="sr-only" data-testid="painel-saldo-mes">${formatarCentavos(2_500_000)}</span>`);
+  expect(html).toContain('1–27/09 vs 1–27/08');
+  expect(html).toContain('projetado p/ fim do mês: ');
+  expect(html).toContain('Acumulado em 2026 (jan–set)');
+  expect(html).toContain('Fluxo de caixa mensal');
+  expect(html).toContain('data-segue-o-mes');
+  // Sem o Painel enxuto, sem atalho.
+  expect(html).not.toContain('>Lançar<');
+});
+
+test('9.1: bloco 1 carregando -- a mesma grade com esqueleto, e NENHUM "R$" fabricado', () => {
+  const html = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, estado: { estado: 'carregando' }, modelo: null, rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+  }));
+  // ANCORA: o esqueleto esta la (aria-busy) e o rotulo do lider tambem.
+  expect(html).toContain('aria-busy="true"');
+  expect(html).toContain('Saldo de Setembro de 2026');
+  expect(html).not.toContain('R$');
+});
+
+test('9.2: erro -- role=alert com "Tentar de novo"; 42501 diz que o cargo nao da acesso e nao oferece tentar', () => {
+  const erro = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, estado: { estado: 'erro', semAcesso: false }, modelo: null, rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+  }));
+  expect(erro).toMatch(/role="alert"[^>]*>.*Não consegui carregar o resultado e o caixa do mês agora\./s);
+  expect(erro).toContain('Tentar de novo');
+  expect(erro).not.toContain('R$');
+  const semAcesso = renderizar(createElement(VistaCaixa, {
+    ...base, estado: { estado: 'erro', semAcesso: true }, modelo: null,
+  }));
+  expect(semAcesso).toContain('Seu cargo não dá mais acesso a Caixa.');
+  expect(semAcesso).not.toContain('Tentar de novo');
+});
+
+test('9.4/6.2: sem ver_dre_analises nao ha rio nem acumulado; sem ver_contas nao ha projetado; enxuto tem Lancar', () => {
+  const t = { ...totaisExemplo(), serie: null, ano: null, por_setor: null, projecao: null };
+  const html = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, destino: null, estado: PRONTO, modelo: modeloResultadoCaixa(t), rotuloDoMes: 'Setembro de 2026', mostrarLancar: true,
+  }));
+  // ANCORA: o saldo esta la.
+  expect(html).toContain('data-testid="painel-saldo-mes"');
+  expect(html).not.toContain('Fluxo de caixa mensal');
+  expect(html).not.toContain('Acumulado em');
+  expect(html).not.toContain('projetado p/ fim do mês');
+  expect(html).toMatch(/<a[^>]*href="\/empresa\/lancamentos"[^>]*>Lançar<\/a>/);
+});
+
+test('9.3/A5: seis meses sem movimento -- o vazio que convida a lancar, e o atalho obedece mostrarLancar', () => {
+  const t = totaisExemplo();
+  const vazio = { ...t, serie: t.serie!.map((p) => ({ ...p, entradas_cent: 0, saidas_cent: 0 })) };
+  // Ruling A5: com o Painel enxuto (mostrarLancar), o atalho aparece no vazio.
+  const comAtalho = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, estado: PRONTO, modelo: modeloResultadoCaixa(vazio), rotuloDoMes: 'Setembro de 2026', mostrarLancar: true,
+  }));
+  expect(comAtalho).toContain('Nenhum lançamento nestes seis meses.');
+  expect(comAtalho).toMatch(/<a[^>]*href="\/empresa\/lancamentos"[^>]*>Lançar<\/a>/);
+  // ANCORA: a mesma tela, sem mostrarLancar -- so o texto, sem o atalho.
+  const semAtalho = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, estado: PRONTO, modelo: modeloResultadoCaixa(vazio), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+  }));
+  expect(semAtalho).toContain('Nenhum lançamento nestes seis meses.');
+  expect(semAtalho).not.toContain('>Lançar<');
+});
+
+test('6.3/6.0a: caixa -- de hoje (sem data-segue-o-mes, sem variacao), 13 semanas, proximos com o destino da fila', () => {
+  const html = renderizar(createElement(VistaCaixa, { ...base, destino: '/empresa/contas', estado: PRONTO, modelo: modeloCaixa(resumoDeContasExemplo()) }));
+  expect(html).toContain(`<span class="sr-only" data-testid="painel-caixa-em-contas">${formatarCentavos(12_345_678)}</span>`);
+  expect(html).toContain('positivo nas 13 semanas');
+  expect(html).toMatch(/href="\/empresa\/contas\?aba=pagar#bloco-titulos"[^>]*>.*Aluguel/s);
+  expect(html).not.toContain('data-segue-o-mes');
+  expect(html).not.toContain('data-variacao');
+  const comNegativa = { ...resumoDeContasExemplo(), projecao: { ...resumoDeContasExemplo().projecao, primeira_negativa: '2026-10-12' } };
+  expect(renderizar(createElement(VistaCaixa, { ...base, estado: PRONTO, modelo: modeloCaixa(comNegativa) }))).toContain('1ª semana negativa 12/10');
+});
+
+test('6.4: resultado -- margem, variacao em p.p., gasto por setor com nome e o recorte do setor', () => {
+  const html = renderizar(createElement(VistaResultado, {
+    ...base, destino: '/empresa/dre', estado: PRONTO, modelo: modeloResultado(totaisExemplo()),
+    nomeDoSetor: (id: string | null) => (id === null ? 'Sem setor' : id === 'setor-operacoes' ? 'Operações' : 'Comercial'),
+    setorDoRecorte: 'Comercial',
+  }));
+  expect(html).toContain('50,0%');
+  expect(html).toContain('p.p.');
+  expect(html).toContain('Operações');
+  expect(html).toContain('Sem setor');
+  expect(html).toContain('Você vê o setor Comercial');
+  // Sem ver_dre_analises o bloco nao existe -- mas por_setor null (o banco nao mandou) some sem erro.
+  const semSetor = renderizar(createElement(VistaResultado, {
+    ...base, estado: PRONTO, modelo: modeloResultado({ ...totaisExemplo(), por_setor: null }), nomeDoSetor: () => '', setorDoRecorte: null,
+  }));
+  expect(semSetor).toContain('50,0%');
+  expect(semSetor).not.toContain('data-testid="gasto-por-setor"');
+});
