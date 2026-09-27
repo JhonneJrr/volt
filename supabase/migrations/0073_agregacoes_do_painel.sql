@@ -1562,36 +1562,45 @@ begin
     raise exception '0073 M8: resumo_de_faturamento nao soma fatura_itens em codigo';
   end if;
 
-  -- M9 (fix round 1, achado 2 do Codex; fix round 2, re-revisao). Os indices
-  -- que a medida (7.2.4) pediu (>300ms) tem a FORMA exigida -- nao so o NOME:
-  -- a mesma TABELA (via indrelid, nao `like` no nome), as MESMAS COLUNAS NA
-  -- MESMA ORDEM (via indkey + pg_attribute, nao o texto de
-  -- `pg_get_indexdef`) e o PREDICADO PARCIAL INTEIRO (via `pg_get_expr`,
-  -- normalizado e ANCORADO com `^...$`). Um indice homonimo em outra tabela
-  -- ou coluna, ou sem o `where`, falha aqui -- so olhar nome + relkind (a
-  -- versao do fix round 0) deixava passar os tres.
-  --  ANCORAR, NAO CONTER (fix round 2): `~*` sem `^...$` so verifica que o
-  -- predicado CONTEM o fragmento -- `where not efetivada and
-  -- transferencia_id is null and tipo = 'entrada'` (um termo A MAIS, que
-  -- furaria o indice para as saidas) casava igual na versao anterior. O
-  -- CONSERTO NAO E SO enfeitar o regex com `^`/`$`: o deparse muda de
-  -- PARENTESE entre PG 18.3 (PGlite) e 17.6 (producao) (mesma familia de
-  -- tolerancia que a 0071 usa para `pg_get_expr` de policy, 0071:1824-1830),
-  -- e um `^\(?...\)?$` com parenteses OPCIONAIS ainda aceitaria o termo extra
-  -- se ele coubesse dentro do `\)?` final. O CONSERTO E NORMALIZAR: tira TODO
-  -- parentese do predicado (`regexp_replace(...,'[()]','','g')`) e colapsa
-  -- espaco antes de ancorar -- ai a comparacao e igualdade de TEXTO inteiro
-  -- (tolerante a profundidade de parenteses e espaco), e o termo extra deixa
-  -- sobra depois do `$` em qualquer profundidade de parenteses.
+  -- M9 (fix round 1, achado 2 do Codex; fix round 2, ancora; fix round 3,
+  -- esta ronda). Os indices que a medida (7.2.4) pediu (>300ms) tem a FORMA
+  -- exigida -- nao so o NOME: a mesma TABELA (via indrelid), as MESMAS
+  -- COLUNAS NA MESMA ORDEM (via indkey + pg_attribute) e o PREDICADO PARCIAL
+  -- IGUAL, byte a byte, a uma das formas medidas -- nunca um fragmento, e
+  -- (fix round 3) nunca um texto "normalizado".
+  --  A NORMALIZACAO POR "TIRAR TODO PARENTESE" (fix round 2) APAGAVA
+  -- SEMANTICA, NAO SO FORMATACAO: `where not (efetivada and
+  -- transferencia_id is null)` deparsa como `(NOT (efetivada AND
+  -- (transferencia_id IS NULL)))`; tirando todo parentese esse texto e o do
+  -- indice CORRETO (`(NOT efetivada) AND (transferencia_id IS NULL)`) colapsam
+  -- na MESMA string normalizada, e sao predicados DIFERENTES: um filtra por
+  -- PERNA (a leitura de `totais_do_painel`/`resumo_de_contas` precisa dele),
+  -- o outro so filtra quando as duas pernas valem JUNTAS. Nao ha regex de
+  -- parentese que distinga os dois sem reimplementar um parser -- por isso o
+  -- conserto e IGUALDADE EXATA contra uma LISTA de formas aceitas (uma por
+  -- versao de Postgres em que a forma mudar), nunca normalizacao de texto.
+  --  A LISTA TEM SO A FORMA MEDIDA NO PGLITE (PG 18.3) -- ESTE AMBIENTE NAO
+  -- TEM COMO MEDIR A 17.6 (producao). FAIL-CLOSED POR DESENHO: se a 17.6
+  -- deparsar diferente, a M9 nao acha a forma, RAISE, e a transacao da
+  -- migration INTEIRA volta atras (nada aplica) -- nunca um "quase igual"
+  -- passa. A TASK 25 (aplicacao em producao, so com a palavra do dono) TEM
+  -- DE: (1) no pre-voo, imprimir `pg_get_expr(indpred, indrelid)` dos tres
+  -- indices contra a 17.6 antes de aplicar; (2) se a M9 falhar por causa da
+  -- forma, ACRESCENTAR a forma real da 17.6 ao array de cada indice abaixo
+  -- ANTES de reaplicar -- nunca voltar a regex nem a normalizacao de parentese.
+  --  TOLERANCIA: SO o prefixo de schema (`public.`), se ele aparecer num
+  -- predicado desta lista -- uma substituicao ALVO do token, nunca de
+  -- parentese. Nenhum dos tres predicados de hoje tem prefixo de schema; a
+  -- substituicao fica pronta para quem estender a lista.
   for v_idx in
     select * from (values
       ('idx_transacoes_pendentes_painel', 'transacoes', 'espaco_id,tipo,data',
-       '^NOT\s+efetivada\s+AND\s+transferencia_id\s+IS\s+NULL$'),
+       array['((NOT efetivada) AND (transferencia_id IS NULL))']),
       ('idx_faturas_emitidas_painel', 'faturas', 'espaco_id,emitida_em',
-       '^status\s*=\s*''emitida''(::\w+)?$'),
+       array['(status = ''emitida''::text)']),
       ('idx_cobrancas_a_faturar_painel', 'contrato_cobrancas', 'espaco_id,vencimento',
-       '^faturada_em\s+IS\s+NULL\s+AND\s+cancelada_em\s+IS\s+NULL$')
-    ) as x(nome, tabela, colunas, pred_regex)
+       array['((faturada_em IS NULL) AND (cancelada_em IS NULL))'])
+    ) as x(nome, tabela, colunas, formas)
   loop
     select count(*) into v_n
       from pg_index i
@@ -1605,13 +1614,12 @@ begin
        and (select pg_catalog.string_agg(a.attname, ',' order by k.ord)
               from unnest(i.indkey) with ordinality as k(attnum, ord)
               join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum) = v_idx.colunas
-       --  NORMALIZA (tira parenteses, colapsa espaco, tira as pontas) ANTES
-       -- de ancorar: a igualdade e do predicado INTEIRO, nao de um fragmento.
-       and btrim(pg_catalog.regexp_replace(
-             pg_catalog.regexp_replace(pg_catalog.pg_get_expr(i.indpred, i.indrelid), '[()]', '', 'g'),
-             '\s+', ' ', 'g')) ~* v_idx.pred_regex;
+       --  IGUALDADE EXATA (a substituicao tira SO o token `public.`, nunca
+       -- parentese) contra a lista de formas aceitas.
+       and pg_catalog.regexp_replace(pg_catalog.pg_get_expr(i.indpred, i.indrelid), '\bpublic\.', '', 'g')
+             = any (v_idx.formas);
     if v_n <> 1 then
-      raise exception '0073 M9: indice % nao tem a forma esperada (tabela %, colunas %, predicado parcial INTEIRO)',
+      raise exception '0073 M9: indice % nao bate com nenhuma forma aceita (tabela %, colunas %) -- confira pg_get_expr(indpred,indrelid) contra a lista de formas deste bloco; se for so a 17.6 deparsando diferente, acrescente a forma real (Task 25, pre-voo)',
         v_idx.nome, v_idx.tabela, v_idx.colunas;
     end if;
   end loop;
