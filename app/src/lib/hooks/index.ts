@@ -35,3 +35,5 @@ export * from './useExtrato';
 export * from './useGuardaDePeriodoFechado';
 export * from './useEscritaGuardada';
 export * from './useEscolhas';
+export * from './usePainel';
+export * from './usePreferenciasDoPainel';

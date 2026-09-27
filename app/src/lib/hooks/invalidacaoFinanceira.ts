@@ -1,8 +1,11 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../query-keys';
+import { CHAVE_PAINEL } from '../painel/chaves';
 import { CHAVE_COMISSOES } from './useComissoes';
 import { CHAVE_FATURAS } from './useFaturamento';
 import { CHAVE_PEDIDOS } from './useVendas';
+
+export { CHAVE_PAINEL } from '../painel/chaves';
 
 /**
  * AS CHAVES DE CACHE DA FASE CONTAS (setor 12) e QUEM INVALIDA O QUÊ, num
@@ -62,11 +65,16 @@ export const CHAVE_FATURAS_DE_CARTAO = ['faturas-de-cartao'] as const;
  * outro membro faz exatamente isso. Até então só a mutação LOCAL
  * (`invalidarDepoisDeBaixa`) revalidava a chave; o outro membro, por Realtime,
  * via a comissão presa em "a liberar" até o próximo refetch.
+ *
+ * `['painel']` entrou com o Painel novo (spec 2026-09-26-painel-novo §8.2): o
+ * Realtime de `transacoes` (outro membro lançou, baixou) revalida os resumos e
+ * a faixa Hoje. A escrita LOCAL já invalida pelo `MutationCache` global.
  */
 export const CHAVES_DERIVADAS_DE_TRANSACOES: ReadonlyArray<readonly unknown[]> = [
   CHAVE_TITULOS,
   CHAVE_FINANCEIRO,
   CHAVE_COMISSOES,
+  CHAVE_PAINEL,
 ];
 
 /** Depois de baixar, estornar ou desconferir: o título, as agregações e todo leitor de `efetivada`. */

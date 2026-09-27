@@ -83,3 +83,28 @@ test('mesReferencia e periodo continuam corretos com o mês avançado', () => {
   expect(valorDepois.mesReferencia).toBe(`${anoDepois}-${String(mesDepois).padStart(2, '0')}`);
   expect(valorDepois.ehMesCorrente).toBe(false);
 });
+
+test('D28: irPara leva a um mes qualquer do passado e expoe a competencia do dia 1', () => {
+  const { ano, mes } = mesCorrente();
+  const { setAnoMes, ler } = comCaptura();
+  const valor = derivarValorMesAtivo(ano, mes, setAnoMes);
+  expect(valor.competencia).toBe(`${ano}-${String(mes).padStart(2, '0')}-01`);
+  valor.irPara(ano - 1, 3);
+  expect(ler()).toEqual({ ano: ano - 1, mes: 3 });
+});
+
+test('D28: irPara respeita o limite de meses no futuro e recusa mes fora de 1..12', () => {
+  const { ano, mes } = mesCorrente();
+  const { setAnoMes, ler } = comCaptura();
+  const valor = derivarValorMesAtivo(ano, mes, setAnoMes);
+  const doisAFrente = new Date(ano, mes - 1 + 2, 1);
+  valor.irPara(doisAFrente.getFullYear(), doisAFrente.getMonth() + 1);
+  // ANCORA: dois a frente e permitido (LIMITE_MESES_FUTURO = 2).
+  expect(ler()).toEqual({ ano: doisAFrente.getFullYear(), mes: doisAFrente.getMonth() + 1 });
+  const tresAFrente = new Date(ano, mes - 1 + 3, 1);
+  const noLimite = derivarValorMesAtivo(ler().ano, ler().mes, setAnoMes);
+  noLimite.irPara(tresAFrente.getFullYear(), tresAFrente.getMonth() + 1);
+  expect(ler()).toEqual({ ano: doisAFrente.getFullYear(), mes: doisAFrente.getMonth() + 1 });
+  noLimite.irPara(ano, 13);
+  expect(ler()).toEqual({ ano: doisAFrente.getFullYear(), mes: doisAFrente.getMonth() + 1 });
+});

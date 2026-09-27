@@ -33,6 +33,8 @@ export interface ValorMesAtivo {
   periodo: { dataInicio: string; dataFim: string; rotulo: string };
   /** `'AAAA-MM'` — chave estável para cache/query-key de quem consumir o mês ativo. */
   mesReferencia: string;
+  /** `'AAAA-MM-01'` — o 1º dia do mês ativo, o parâmetro `p_competencia` das RPCs do Painel. */
+  competencia: string;
   /** `true` quando `ano`/`mes` é o mês corrente (o calendário real, agora). */
   ehMesCorrente: boolean;
   /** `true` enquanto `proximo()` ainda avança — `false` no limite de `LIMITE_MESES_FUTURO`. */
@@ -41,6 +43,11 @@ export interface ValorMesAtivo {
   anterior(): void;
   /** Avança um mês, até `LIMITE_MESES_FUTURO` além do mês corrente. NO-OP no limite. */
   proximo(): void;
+  /**
+   * Vai direto a um mês (a régua de meses clicável do Painel, D28). Respeita o
+   * mesmo limite de `LIMITE_MESES_FUTURO` que `proximo()`; mês fora de 1..12 é NO-OP.
+   */
+  irPara(ano: number, mes: number): void;
 }
 
 export const ContextoMesAtivo = createContext<ValorMesAtivo | null>(null);
@@ -83,15 +90,26 @@ export function derivarValorMesAtivo(
     });
   }
 
+  function irPara(anoAlvo: number, mesAlvo: number) {
+    if (!Number.isInteger(anoAlvo) || !Number.isInteger(mesAlvo) || mesAlvo < 1 || mesAlvo > 12) return;
+    setAnoMes((atual) => {
+      const alvoAFrente = anoAlvo * 12 + mesAlvo - (corrente.ano * 12 + corrente.mes);
+      if (alvoAFrente > LIMITE_MESES_FUTURO) return atual;
+      return { ano: anoAlvo, mes: mesAlvo };
+    });
+  }
+
   return {
     ano,
     mes,
     periodo: periodoDoMes(ano, mes),
     mesReferencia: `${ano}-${String(mes).padStart(2, '0')}`,
+    competencia: `${ano}-${String(mes).padStart(2, '0')}-01`,
     ehMesCorrente,
     podeAvancar,
     anterior,
     proximo,
+    irPara,
   };
 }
 

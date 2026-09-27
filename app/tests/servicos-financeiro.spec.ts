@@ -229,9 +229,10 @@ test('R6: as mutacoes que mexem em dinheiro invalidam titulos, agregacoes, trans
 test('T16 rodada 1 (I-1): mudanca em transacoes -- CRUD e Realtime -- tambem invalida titulos e agregacoes', () => {
   const inv = HOOKS.invalidacaoFinanceira;
   const derivadas = inv.slice(inv.indexOf('export const CHAVES_DERIVADAS_DE_TRANSACOES'));
-  //  ANCORA POSITIVA: a constante existe e lista as TRES chaves (comissoes desde a 0069, item 74).
+  //  ANCORA POSITIVA: a constante existe e lista as QUATRO chaves (comissoes
+  //  desde a 0069, item 74; o Painel desde a fase Painel novo, spec 8.2).
   expect(derivadas).toMatch(
-    /^export const CHAVES_DERIVADAS_DE_TRANSACOES[^=]*= \[\s*CHAVE_TITULOS,\s*CHAVE_FINANCEIRO,\s*CHAVE_COMISSOES,\s*\];/,
+    /^export const CHAVES_DERIVADAS_DE_TRANSACOES[^=]*= \[\s*CHAVE_TITULOS,\s*CHAVE_FINANCEIRO,\s*CHAVE_COMISSOES,\s*CHAVE_PAINEL,\s*\];/,
   );
 
   //  CRUD de lancamento: o `onSettled` revalida as derivadas.
