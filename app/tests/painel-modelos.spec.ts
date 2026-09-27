@@ -5,6 +5,8 @@
 import { expect, test } from 'playwright/test';
 import {
   modeloCaixa,
+  modeloComercial,
+  modeloContratos,
   modeloFaturamento,
   modeloLancamentos,
   modeloOrcamento,
@@ -18,10 +20,13 @@ import {
   variacaoEmPp,
 } from '../src/features/empresa/components/painel/modelosDosBlocos';
 import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
+import { rotuloDoEstagio } from '../src/lib/comercial';
 import type { Transacao } from '../src/types';
 import {
   orcadoExemplo,
+  resumoComercialExemplo,
   resumoDeContasExemplo,
+  resumoDeContratosExemplo,
   resumoDeFaturamentoExemplo,
   resumoDeSuporteExemplo,
   resumoDeVendasExemplo,
@@ -103,10 +108,43 @@ test('6.4: resultado -- margem e a fracao de cada setor; receita zero da margem 
   expect(modeloResultado(semReceita).margem).toBeNull();
 });
 
+test('6.5: comercial -- funil com quantidade/valor DISTINTOS por estagio; taxa de ganho; sem comparacao a variacao e null', () => {
+  const m = modeloComercial(resumoComercialExemplo());
+  // ANCORA: os tres estagios tem quantidade e valor proprios -- prova que cada
+  // linha le o SEU estagio (nao repete lead nas tres).
+  expect(m.funil).toEqual([
+    { estagio: 'lead', rotulo: rotuloDoEstagio('lead'), quantidade: 12, valor: { valor: 24_000_000, texto: formatarCentavos(24_000_000) } },
+    { estagio: 'qualificado', rotulo: rotuloDoEstagio('qualificado'), quantidade: 5, valor: { valor: 15_000_000, texto: formatarCentavos(15_000_000) } },
+    { estagio: 'proposta', rotulo: rotuloDoEstagio('proposta'), quantidade: 3, valor: { valor: 9_000_000, texto: formatarCentavos(9_000_000) } },
+  ]);
+  expect(m.emAberto).toEqual({ valor: 48_000_000, texto: formatarCentavos(48_000_000), quantidade: 20 });
+  expect(m.taxa).toBe(0.75);
+  expect(m.variacoes.ganhos).toMatchObject({ direcao: 'sobe', tom: 'positivo' });
+  expect(m.variacoes.taxa).not.toBeNull();
+  // Sem comparacao (mes futuro, D9): nenhuma variacao -- null, nunca zero fabricado.
+  const semComparacao = { ...resumoComercialExemplo(), comparacao: null };
+  expect(modeloComercial(semComparacao).variacoes).toEqual({ ganhos: null, taxa: null });
+});
+
 test('6.6: vendas -- ticket medio do banco dividido no cliente; nenhum pedido da ticket null', () => {
   expect(modeloVendas(resumoDeVendasExemplo()).ticket?.valor).toBe(3_000_000);
   const vazio = { ...resumoDeVendasExemplo(), mes: { aprovados_quantidade: 0, aprovados_valor_cent: 0, comissoes_cent: 0 } };
   expect(modeloVendas(vazio).ticket).toBeNull();
+});
+
+test('6.7: contratos -- cada contrato a vencer tem rotulo proprio; sem numero nao fabrica "#" (o nulo estrutural)', () => {
+  const m = modeloContratos(resumoDeContratosExemplo());
+  expect(m.recorrente).toEqual({ valor: 5_400_000, texto: formatarCentavos(5_400_000) });
+  expect(m.vigentes).toBe(14);
+  expect(m.aVencer.quantidade).toBe(3);
+  expect(m.aVencer.recorrente).toEqual({ valor: 1_200_000, texto: formatarCentavos(1_200_000) });
+  // ANCORA: tres contratos, tres rotulos DISTINTOS -- dois com numero (#12, #15)
+  // e um SEM numero (k-3), que nao fabrica "#null" na frente do titulo.
+  expect(m.aVencer.contratos).toEqual([
+    { id: 'k-1', rotulo: '#12 Manutenção Acme', data_fim: '05/10', dias: 8 },
+    { id: 'k-2', rotulo: '#15 Suporte Beta', data_fim: '20/11', dias: 54 },
+    { id: 'k-3', rotulo: 'Consultoria Gama', data_fim: '20/12', dias: 84 },
+  ]);
 });
 
 test('6.8/5.4: faturamento -- atrasadas so no mes corrente e com quantidade > 0; horas sem valor-hora sem R$', () => {

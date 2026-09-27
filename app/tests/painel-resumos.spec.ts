@@ -24,6 +24,7 @@ import {
   modeloVendas,
 } from '../src/features/empresa/components/painel/modelosDosBlocos';
 import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
+import type { Transacao } from '../src/types';
 import {
   orcadoExemplo,
   resumoComercialExemplo,
@@ -34,6 +35,15 @@ import {
   resumoDeVendasExemplo,
   totaisExemplo,
 } from './helpers/painelRespostas';
+
+/** Fixture de transacao completa (molde `comoLinhaDaLista`, `TitulosPorFaixa.tsx:130-153`). */
+function transacaoExemplo(id: string, criadoEm: string, valor: number, descricao: string): Transacao {
+  return {
+    id, espaco_id: 'e', criado_em: criadoEm, atualizado_em: '', conta_id: 'c', categoria_id: null, valor, tipo: 'saida',
+    descricao, data: '2026-09-10', origem: 'manual', origem_metadata: null, boleto_url: null, efetivada: true,
+    criado_por: null, setor_id: null, transferencia_id: null, fornecedor_id: null,
+  };
+}
 
 const ONZE: DadosDoBloco[] = [
   { bloco: 'resultado_caixa', modelo: modeloResultadoCaixa(totaisExemplo()) },
@@ -46,7 +56,18 @@ const ONZE: DadosDoBloco[] = [
   { bloco: 'suporte', modelo: modeloSuporte(resumoDeSuporteExemplo()) },
   { bloco: 'orcamento', modelo: modeloOrcamento(orcadoExemplo(), 'setembro') },
   { bloco: 'consultor', texto: 'Aluguel subiu 12,5% neste mês.' },
-  { bloco: 'lancamentos', modelo: modeloLancamentos([], 42, 'setembro') },
+  {
+    bloco: 'lancamentos',
+    // NAO vazia: prova que a chave viaja do lancamento MAIS RECENTE de verdade.
+    modelo: modeloLancamentos(
+      [
+        transacaoExemplo('a', '2026-09-10T10:00:00Z', 100, 'Aluguel'),
+        transacaoExemplo('b', '2026-09-15T09:00:00Z', 250.75, 'Cliente Beta'),
+      ],
+      5,
+      'setembro',
+    ),
+  },
 ];
 
 test('9.6: os onze -- o resumo pronto contem a chave, e a chave e a PRIMEIRA ocorrencia depois do prefixo', () => {
@@ -65,12 +86,19 @@ test('9.6: os onze -- o resumo pronto contem a chave, e a chave e a PRIMEIRA oco
 });
 
 test('5.6: os textos literais da tabela dos onze resumos', () => {
-  const [bloco1, caixa, , , vendas, contratos, faturamento, suporte, orcamento] = ONZE;
+  // ANCORA: os ONZE, um por bloco -- nenhum ficou de fora da tabela da spec.
+  const [bloco1, caixa, resultado, comercial, vendas, contratos, faturamento, suporte, orcamento, consultor, lancamentos] = ONZE;
   expect(textoDoResumo(bloco1!)).toBe(
     `Saldo ${formatarCentavos(2_500_000)} · entradas ${formatarCentavos(5_000_000)} · saídas ${formatarCentavos(2_500_000)} · projetado ${formatarCentavos(3_000_000)}`,
   );
   expect(textoDoResumo(caixa!)).toBe(
     `Em contas ${formatarCentavos(12_345_678)} · projetado ${formatarCentavos(11_000_000)} · positivo nas 13 semanas`,
+  );
+  expect(textoDoResumo(resultado!)).toBe(
+    `Resultado ${formatarCentavos(2_500_000)} · margem 50,0% · receita ${formatarCentavos(5_000_000)} · despesa ${formatarCentavos(2_500_000)}`,
+  );
+  expect(textoDoResumo(comercial!)).toBe(
+    `Em aberto ${formatarCentavos(48_000_000)} (20 oportunidades) · ganhos no mês ${formatarCentavos(8_400_000)} · taxa 75,0%`,
   );
   expect(textoDoResumo(vendas!)).toBe(
     `Aprovado ${formatarCentavos(21_000_000)} (7 pedidos) · ticket ${formatarCentavos(3_000_000)} · comissões ${formatarCentavos(1_050_000)}`,
@@ -83,6 +111,10 @@ test('5.6: os textos literais da tabela dos onze resumos', () => {
   expect(textoDoResumo(orcamento!)).toBe(
     `3 de 4 centros dentro do teto · realizado ${formatarCentavos(2_100_000)} de ${formatarCentavos(3_000_000)} orçado`,
   );
+  // Consultor: a propria frase do insight, sem chave (§14.2) -- sai IDENTICA.
+  expect(textoDoResumo(consultor!)).toBe('Aluguel subiu 12,5% neste mês.');
+  // Lancamentos com fixture NAO vazia: o ultimo e o mais recente (Cliente Beta, 15/09), nao o primeiro da lista.
+  expect(textoDoResumo(lancamentos!)).toBe(`último ${formatarCentavos(25_075)} (Cliente Beta) · 5 lançamentos no mês`);
 });
 
 test('Review Focus 3: saldo negativo sai com o menos tipografico U+2212, nunca o hifen', () => {
@@ -97,8 +129,9 @@ test('Review Focus 3: saldo negativo sai com o menos tipografico U+2212, nunca o
 test('9.6: carregando e erro nao tem texto -- nunca "R$ 0,00" fabricado', () => {
   expect(resumoDoBloco({ estado: 'carregando' }, null)).toEqual({ estado: 'carregando' });
   expect(resumoDoBloco({ estado: 'erro', semAcesso: false }, ONZE[0]!)).toEqual({ estado: 'erro' });
-  // ANCORA: pronto com dado tem texto.
-  expect(resumoDoBloco({ estado: 'pronto' }, ONZE[0]!)).toMatchObject({ estado: 'pronto' });
+  // ANCORA: pronto com dado tem o MESMO texto que textoDoResumo produz para o mesmo dado (D6) --
+  // nao so a forma { estado: 'pronto' }, sem provar que o campo `texto` existe e bate.
+  expect(resumoDoBloco({ estado: 'pronto' }, ONZE[0]!)).toEqual({ estado: 'pronto', texto: textoDoResumo(ONZE[0]!) });
 });
 
 test('9.2: estado da fonte -- 42501 e "sem acesso" mesmo com dado velho; atualizacao que falha com dado bom segue pronta', () => {
