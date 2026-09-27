@@ -7,24 +7,14 @@ import type { IdDoItemDoHoje, ItemDoHoje, ModuloDoHoje, PlacarDoDia } from '../.
 import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { itemAoAlcance } from './destinosDoHoje';
-import { AREA_DO_MODULO, itensExibidos, pendentesAposEnvio, transicaoDaFaixa } from './modeloDaFaixa';
-import type { MemoriaViva, PendentesDoPlacar, TransicaoDaFaixa } from './modeloDaFaixa';
+import { AREA_DO_MODULO, ESTADO_INICIAL_DA_FAIXA, itensExibidos, pendentesAposEnvio, proximoEstadoDaFaixa } from './modeloDaFaixa';
+import type { EstadoVivoDaFaixa, MemoriaViva, PendentesDoPlacar } from './modeloDaFaixa';
 import { montarFaixa, novidadesDoPlacar, placarDoDia, precisaGravarPlacar, unirPlacarLocal } from './reguaDoHoje';
 import { VistaDaFaixa } from './vistas/VistaDaFaixa';
 
 const TEMPO_DA_NOVA_MS = 4_000;
 const TEMPO_DO_RESOLVIDO_MS = 1_600;
 const TEMPO_DA_TRAVESSIA_MS = 1_800;
-
-interface EstadoVivo {
-  rodadaId: string | null;
-  transicao: TransicaoDaFaixa | null;
-  mostrarNovas: boolean;
-  mostrarResolvidos: boolean;
-  mostrarTravessias: boolean;
-}
-
-const ESTADO_INICIAL: EstadoVivo = { rodadaId: null, transicao: null, mostrarNovas: false, mostrarResolvidos: false, mostrarTravessias: false };
 
 /**
  * A faixa Hoje (spec §5.4): os MESMOS resumos dos blocos (`useFaixaHoje`,
@@ -60,7 +50,7 @@ export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
     zeradas: new Set(),
   });
   const [placarLocal, setPlacarLocal] = useState<PlacarDoDia | null>(null);
-  const [estado, setEstado] = useState<EstadoVivo>(ESTADO_INICIAL);
+  const [estado, setEstado] = useState<EstadoVivoDaFaixa>(ESTADO_INICIAL_DA_FAIXA);
 
   /**
    * Fix round 3, achado 1: a transição precisa estar disponível NO MESMO
@@ -72,8 +62,12 @@ export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
    *
    * O padrão é o de "ajustar estado durante a renderização" (React): compara
    * a `rodadaId` desta passada com a última PROCESSADA (guardada no próprio
-   * estado); se mudou, calcula a pura `transicaoDaFaixa` AGORA -- antes do
-   * JSX -- e ajusta o estado nesta MESMA chamada de render. React descarta a
+   * estado); se mudou, `proximoEstadoDaFaixa` (fix round 4, achados 1 e 2)
+   * calcula o passo INTEIRO -- transição, memória e as três flags de
+   * exibição -- e o `setEstado` usa o RETORNO dela direto, sem passar por
+   * uma variável solta que uma mutação possa descartar (achado 1). A mesma
+   * pura recebe `menos` e nunca arma as flags com movimento reduzido
+   * (achado 2) -- ver o docblock de `proximoEstadoDaFaixa`. React descarta a
    * saída desta passada e roda a função de novo com o estado novo, sem
    * pintar o intermediário: o commit que o usuário vê já sai com o item
    * resolvido na mesma `key`, e o odômetro (montado, não remontado) rola do
@@ -81,15 +75,9 @@ export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
    */
   if (!faixa.carregando && hoje !== null && rodadaId !== estado.rodadaId) {
     itensAntesRef.current = memoria.current?.base.itens ?? null;
-    const r = transicaoDaFaixa(memoria.current, todas, fontes, hoje, competencia);
-    memoria.current = r.memoria;
-    setEstado({
-      rodadaId,
-      transicao: r,
-      mostrarNovas: r.novas.size > 0,
-      mostrarResolvidos: r.resolvidos.length > 0,
-      mostrarTravessias: r.travessias.size > 0,
-    });
+    const proximo = proximoEstadoDaFaixa(rodadaId, memoria.current, todas, fontes, hoje, competencia, menos);
+    memoria.current = proximo.memoria;
+    setEstado(proximo.estado);
   }
 
   //  Efeitos: SÓ o que é efeito -- o timer que fecha a janela do selo

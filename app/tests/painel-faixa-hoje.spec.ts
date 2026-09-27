@@ -11,6 +11,7 @@ import {
   itensExibidos,
   limitesDoMesCorrente,
   pendentesAposEnvio,
+  proximoEstadoDaFaixa,
   reforcarMensagem,
   transicaoDaFaixa,
 } from '../src/features/empresa/components/painel/modeloDaFaixa';
@@ -182,7 +183,9 @@ test('fix2 (achado 2): tripwire -- a rodada (e o efeito do placar) nao depende s
 
 test('fix3 (achado 3): tripwire -- o container chama a pura e manda o placar acumulado ao registrar', () => {
   const src = readFileSync(join(process.cwd(), 'src', 'features', 'empresa', 'components', 'painel', 'FaixaHoje.tsx'), 'utf8');
-  expect(src).toContain('transicaoDaFaixa(memoria.current, todas, fontes, hoje, competencia)');
+  // Fix round 4: a chamada mudou de `transicaoDaFaixa(...)` direto para
+  // `proximoEstadoDaFaixa(...)` (o passo inteiro, ver achado 1 do round 4).
+  expect(src).toContain('proximoEstadoDaFaixa(rodadaId, memoria.current, todas, fontes, hoje, competencia, menos)');
   expect(src).toContain('registrar.mutate(aEnviar');
 });
 
@@ -291,13 +294,81 @@ test('fix1 round3 (achado 1): 3->0 com uma pendencia so -- grade com o resolvido
 
 test('fix1 round3 (achado 1): tripwire -- a transicao roda ANTES do primeiro useEffect (nao preenche "resolvidos" dentro dele)', () => {
   const src = readFileSync(join(process.cwd(), 'src', 'features', 'empresa', 'components', 'painel', 'FaixaHoje.tsx'), 'utf8');
-  const indiceDaTransicao = src.indexOf('transicaoDaFaixa(memoria.current, todas, fontes, hoje, competencia)');
+  // Fix round 4: a chamada mudou de `transicaoDaFaixa(...)` direto para
+  // `proximoEstadoDaFaixa(...)` (o passo inteiro, ver achado 1 do round 4).
+  const indiceDaChamada = src.indexOf('proximoEstadoDaFaixa(rodadaId, memoria.current, todas, fontes, hoje, competencia, menos)');
   const indiceDoPrimeiroEfeito = src.indexOf('useEffect(');
-  expect(indiceDaTransicao).toBeGreaterThan(-1);
+  expect(indiceDaChamada).toBeGreaterThan(-1);
   expect(indiceDoPrimeiroEfeito).toBeGreaterThan(-1);
   // ANCORA: se a chamada da pura estivesse DENTRO de um useEffect, o texto
   // `useEffect(` que a envolve apareceria ANTES dela no arquivo -- aqui ela
   // precisa vir ANTES do primeiro `useEffect(` (calculada no corpo da
   // funcao, durante o render, nunca dentro de um efeito).
-  expect(indiceDaTransicao).toBeLessThan(indiceDoPrimeiroEfeito);
+  expect(indiceDaChamada).toBeLessThan(indiceDoPrimeiroEfeito);
+});
+
+// ── Fix round 4 (re-revisão Codex; achado 1: o resultado da transicao tem ──
+// ──   de chegar ao setEstado, nao so ficar na posicao certa; achado 2: ──
+// ──   "menos" (prefers-reduced-motion) nunca arma as flags de exibicao) ──
+
+test('fix1 round4 (achado 1): a pura devolve o passo inteiro -- resolvido chega ao estado com a quantidade fresca (0)', () => {
+  const antes = fonteUnica(3);
+  const passo1 = proximoEstadoDaFaixa('rodada-1', null, antes[0]!.pendencias, antes, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO, false);
+  const depois = fonteUnica(0);
+  const passo2 = proximoEstadoDaFaixa('rodada-2', passo1.memoria, depois[0]!.pendencias, depois, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO, false);
+  expect(passo2.estado.rodadaId).toBe('rodada-2');
+  expect(passo2.estado.mostrarResolvidos).toBe(true);
+  expect(passo2.estado.transicao?.resolvidos).toHaveLength(1);
+  // ANCORA: e a quantidade FRESCA (0), nao a antiga (3) -- mesma prova do
+  // round 1/3, agora contra o retorno que vai DIRETO ao setEstado.
+  expect(passo2.estado.transicao?.resolvidos[0]!.quantidade).toBe(0);
+});
+
+test('fix1 round4 (achado 1): tripwire -- o RETORNO da pura chega ao setEstado, nao uma variavel que uma mutacao possa descartar', () => {
+  const src = readFileSync(join(process.cwd(), 'src', 'features', 'empresa', 'components', 'painel', 'FaixaHoje.tsx'), 'utf8');
+  const indiceDaChamada = src.indexOf('proximoEstadoDaFaixa(rodadaId, memoria.current, todas, fontes, hoje, competencia, menos)');
+  const indiceDoSetEstado = src.indexOf('setEstado(proximo.estado)');
+  const indiceDoPrimeiroEfeito = src.indexOf('useEffect(');
+  expect(indiceDaChamada).toBeGreaterThan(-1);
+  expect(indiceDoSetEstado).toBeGreaterThan(-1);
+  expect(indiceDoPrimeiroEfeito).toBeGreaterThan(-1);
+  // ANCORA: a mutacao do achado (`void r` no lugar do `setEstado({...})` do
+  // round anterior) mantinha a POSICAO da chamada da pura intacta -- por
+  // isso a prova exige as DUAS citacoes literais (a chamada da pura E o
+  // `setEstado` que usa o retorno dela, pela mesma variavel `proximo`), as
+  // duas antes do primeiro `useEffect(` e o `setEstado` depois da chamada.
+  expect(indiceDaChamada).toBeLessThan(indiceDoPrimeiroEfeito);
+  expect(indiceDoSetEstado).toBeLessThan(indiceDoPrimeiroEfeito);
+  expect(indiceDoSetEstado).toBeGreaterThan(indiceDaChamada);
+});
+
+test('fix2 round4 (achado 2): "menos" e entrada da pura -- false arma quando ha transicao, true NUNCA arma (troca seca)', () => {
+  const antes = fonteUnica(3);
+  const depois = fonteUnica(0);
+
+  const p1False = proximoEstadoDaFaixa('r1', null, antes[0]!.pendencias, antes, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO, false);
+  const p2False = proximoEstadoDaFaixa('r2', p1False.memoria, depois[0]!.pendencias, depois, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO, false);
+  expect(p2False.estado.mostrarResolvidos).toBe(true);
+
+  const p1True = proximoEstadoDaFaixa('r1', null, antes[0]!.pendencias, antes, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO, true);
+  const p2True = proximoEstadoDaFaixa('r2', p1True.memoria, depois[0]!.pendencias, depois, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO, true);
+  // ANCORA: com menos=true, NENHUMA flag arma -- mesmo com a MESMA transicao
+  // (o dado de resolvidos e igual nos dois casos; so a flag de exibicao muda).
+  expect(p2True.estado.mostrarResolvidos).toBe(false);
+  expect(p2True.estado.mostrarNovas).toBe(false);
+  expect(p2True.estado.mostrarTravessias).toBe(false);
+  expect(p2True.estado.transicao?.resolvidos).toEqual(p2False.estado.transicao?.resolvidos);
+});
+
+test('fix2 round4 (achado 2): uma transicao ocorrida com "menos" ligado nao tem flag para reaparecer quando a preferencia desliga', () => {
+  // Reproduz o cenario do achado: a rodada que zera a pendencia acontece com
+  // `menos=true` (preferencia ligada). A flag nasce falsa NESTA rodada -- nao
+  // existe estado armado esperando um `useEffect` reagir a troca de `menos`
+  // depois. Sem uma rodada NOVA, nao ha como a UI reexibir nada.
+  const antes = fonteUnica(3);
+  const passo1 = proximoEstadoDaFaixa('r1', null, antes[0]!.pendencias, antes, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO, true);
+  const depois = fonteUnica(0);
+  const passo2 = proximoEstadoDaFaixa('r2', passo1.memoria, depois[0]!.pendencias, depois, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO, true);
+  expect(passo2.estado.transicao?.resolvidos).toHaveLength(1); // o dado existe...
+  expect(passo2.estado.mostrarResolvidos).toBe(false); // ...mas nada foi armado para mostrar.
 });

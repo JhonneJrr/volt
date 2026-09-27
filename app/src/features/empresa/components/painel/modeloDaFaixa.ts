@@ -178,6 +178,71 @@ export function transicaoDaFaixa(
   };
 }
 
+export interface EstadoVivoDaFaixa {
+  rodadaId: string | null;
+  transicao: TransicaoDaFaixa | null;
+  mostrarNovas: boolean;
+  mostrarResolvidos: boolean;
+  mostrarTravessias: boolean;
+}
+
+/** O estado antes de qualquer rodada -- nenhuma transição, nenhuma flag armada. */
+export const ESTADO_INICIAL_DA_FAIXA: EstadoVivoDaFaixa = {
+  rodadaId: null,
+  transicao: null,
+  mostrarNovas: false,
+  mostrarResolvidos: false,
+  mostrarTravessias: false,
+};
+
+/**
+ * Fix round 4, achados 1 e 2: o passo `(estadoAnterior, rodadaNova, dados) →
+ * estadoSeguinte` que o contêiner usa DIRETAMENTE em `setEstado(...)`.
+ *
+ * Achado 1: antes, o contêiner calculava `transicaoDaFaixa` numa variável
+ * solta e montava o objeto do `setEstado` à mão -- uma mutação (`void r` no
+ * lugar do `setEstado({...})`) mantinha a POSIÇÃO da chamada da pura antes
+ * do primeiro `useEffect(` (o que o tripwire do round 3 provava) mas
+ * descartava o resultado, e o defeito original (resolvidos vazios no
+ * primeiro commit) voltava com os testes verdes. Extrair o passo INTEIRO
+ * numa pura, e o contêiner passar o RETORNO dela direto ao `setEstado`, faz
+ * a mesma mutação quebrar a chamada literal `setEstado(proximo.estado)` --
+ * não há mais como descartar o resultado sem apagar essa citação.
+ *
+ * Achado 2 (`prefers-reduced-motion`): com `menos=true`, as flags de
+ * exibição temporária (`mostrarNovas`/`mostrarResolvidos`/`mostrarTravessias`)
+ * NUNCA armam -- a troca é seca (§8.3), sem selo temporário nenhum. Antes,
+ * elas armavam independente de `menos`, e o `useEffect` que as desarmava
+ * retornava cedo quando `menos=true` -- ficavam PARA SEMPRE armadas
+ * enquanto a preferência estivesse ligada. Desligar a preferência antes da
+ * rodada seguinte fazia esse `useEffect` rodar de novo (ele depende de
+ * `menos`) e reexibir o selo/resolvido/travessia da transição ANTIGA. Com a
+ * flag nascendo falsa sempre que `menos=true`, não há nada armado para
+ * reaparecer quando a preferência muda -- a regra fica na entrada da pura,
+ * não num efeito que reage à preferência.
+ */
+export function proximoEstadoDaFaixa(
+  rodadaNova: string,
+  memoriaAnterior: MemoriaViva | null,
+  itensNovos: readonly ItemDoHoje[],
+  fontes: readonly { modulo: ModuloDoHoje; dados: ResumoDeModulo | undefined }[],
+  hoje: DataISO,
+  competencia: string,
+  menos: boolean,
+): { estado: EstadoVivoDaFaixa; memoria: MemoriaViva } {
+  const r = transicaoDaFaixa(memoriaAnterior, itensNovos, fontes, hoje, competencia);
+  return {
+    estado: {
+      rodadaId: rodadaNova,
+      transicao: r,
+      mostrarNovas: !menos && r.novas.size > 0,
+      mostrarResolvidos: !menos && r.resolvidos.length > 0,
+      mostrarTravessias: !menos && r.travessias.size > 0,
+    },
+    memoria: r.memoria,
+  };
+}
+
 export interface PendentesDoPlacar {
   vistas: readonly IdDoItemDoHoje[];
   zeradas: readonly IdDoItemDoHoje[];
