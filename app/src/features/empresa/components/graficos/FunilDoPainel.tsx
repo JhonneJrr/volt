@@ -50,7 +50,12 @@ export function FunilDoPainel({
               onPointerLeave={() => aoApontar(null)}
             >
               <span className="num font-dado tracking-[0.12em] text-text-secondary uppercase">{f.rotulo}</span>
-              <span className="h-3">
+              <span
+                className={cn(
+                  'h-3 origin-center transition-transform duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
+                  ativo === i ? 'scale-y-125' : ativo !== null ? 'scale-y-90' : '',
+                )}
+              >
                 <BarraAnimada eixo="x" fracao={fracaoDoMaximo(f.quantidade, maximo)} indice={i} tom="acento" destacada={ativo === i} />
               </span>
               <span className="num font-dado text-text-primary">

@@ -38,9 +38,12 @@ test('8.3: escalas -- fracao presa entre 0 e 1; maximo zero nao divide; saldo ne
   expect(rotuloDeEstouro(0.9)).toBeNull();
 });
 
-test('8.3: o pulso do SLA em risco -- dois relogios que diferem por um periodo pulsam em FASE', () => {
-  expect(atrasoDoPulso(1_000, 2_000)).toBe(-1_000);
-  expect(atrasoDoPulso(3_000, 2_000)).toBe(atrasoDoPulso(1_000, 2_000));
+test('8.3: o pulso do SLA em risco -- dois relogios com restos DIFERENTES tem atrasos diferentes; em fase quando o resto e o mesmo', () => {
+  // Restos diferentes (500 e 1.500) -- uma funcao constante (ex.: sempre -1000) fica vermelha aqui.
+  expect(atrasoDoPulso(500, 2_000)).toBe(-500);
+  expect(atrasoDoPulso(1_500, 2_000)).toBe(-1_500);
+  // Dois relogios que diferem por EXATAMENTE um periodo (mesmo resto) pulsam em FASE.
+  expect(atrasoDoPulso(500 + 2_000, 2_000)).toBe(atrasoDoPulso(500, 2_000));
 });
 
 test('8.6: projecao de 13 semanas -- um item navegavel por semana, com o nome completo', () => {
@@ -106,11 +109,25 @@ test('6.9/9.3: pilha de SLA -- quatro segmentos com dado; nenhum aberto explica'
   ];
   const html = renderizar(createElement(PilhaDeSla, { segmentos, total: 11 }));
   expect(html.match(/data-segmento=/g)).toHaveLength(4);
+  // SO o segmento em risco pulsa (nao os outros tres) -- contagem literal, nao so presenca.
+  expect(html.match(/data-pulso=/g)).toHaveLength(1);
   expect(html).toContain('data-pulso="em_risco"');
-  const vazio = renderizar(createElement(PilhaDeSla, { segmentos: segmentos.map((s) => ({ ...s, quantidade: 0 })), total: 0 }));
-  expect(vazio).toContain('Nenhum chamado aberto.');
-  // Sem risco nao ha pulso.
-  expect(vazio).not.toContain('data-pulso');
+  const totalVazio = renderizar(createElement(PilhaDeSla, { segmentos: segmentos.map((s) => ({ ...s, quantidade: 0 })), total: 0 }));
+  expect(totalVazio).toContain('Nenhum chamado aberto.');
+  // ANCORA: pilha NAO vazia, sem risco (em_risco com quantidade 0, os outros com dado) --
+  // os outros segmentos estao la (positivo) e nenhum pulsa (negativo). Com total 0 a pilha
+  // nem chega a renderizar segmento algum, e a ausencia de "data-pulso" seria trivial.
+  const segmentosSemRisco = [
+    { id: 'estourado' as const, rotulo: 'Estourado', quantidade: 1 },
+    { id: 'em_risco' as const, rotulo: 'Em risco', quantidade: 0 },
+    { id: 'no_prazo' as const, rotulo: 'No prazo', quantidade: 6 },
+    { id: 'pausado' as const, rotulo: 'Aguardando cliente', quantidade: 0 },
+  ];
+  const semRisco = renderizar(createElement(PilhaDeSla, { segmentos: segmentosSemRisco, total: 7 }));
+  expect(semRisco.match(/data-segmento=/g)).toHaveLength(2);
+  expect(semRisco).toContain('data-segmento="estourado"');
+  expect(semRisco).toContain('data-segmento="no_prazo"');
+  expect(semRisco).not.toContain('data-pulso');
 });
 
 test('6.7: regua de 90 dias -- um marcador por contrato, com nome completo', () => {

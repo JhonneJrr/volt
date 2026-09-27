@@ -35,7 +35,12 @@ export function OrcadoPorCentro({
                 onPointerLeave={() => aoApontar(null)}
               >
                 <span className="truncate text-text-primary">{c.nome}</span>
-                <span className="h-3 rounded-[2px] bg-surface-sunken">
+                <span
+                  className={cn(
+                    'h-3 origin-center rounded-[2px] bg-surface-sunken transition-transform duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
+                    ativo === i ? 'scale-y-125' : ativo !== null ? 'scale-y-90' : '',
+                  )}
+                >
                   <BarraAnimada eixo="x" fracao={c.fracao} indice={i} tom={c.estourou ? 'negativo' : 'acento'} destacada={ativo === i} />
                 </span>
                 <span className={cn('num font-dado', c.estourou ? 'text-negative' : 'text-text-secondary')}>

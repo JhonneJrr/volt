@@ -37,7 +37,12 @@ export function PilhaDeSla({
     <ListaNavegavel rotulo="Chamados abertos por situação de SLA" nomes={nomes} destinoNoToque={destinoNoToque}>
       {({ ativo, aoApontar }) => (
         <div className="flex flex-col gap-2">
-          <div className="flex h-3 gap-0.5 overflow-hidden rounded-[2px]">
+          <div
+            className={cn(
+              'flex h-3 origin-center gap-0.5 overflow-hidden rounded-[2px] transition-transform duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
+              ativo !== null ? 'scale-y-125' : '',
+            )}
+          >
             {segmentos.map((s, i) =>
               s.quantidade === 0 ? null : (
                 <span

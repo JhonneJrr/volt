@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 import { m } from 'motion/react';
+import { cn } from '../../../../components/ui';
 import { PASSO_DA_CASCATA_MS } from '../../../../lib/movimento';
 import { posicaoNaRegua } from './escalas';
 import { ListaNavegavel } from './ListaNavegavel';
@@ -30,11 +31,14 @@ export function ReguaDe90Dias({
                   key={k.id}
                   aria-hidden="true"
                   data-posicao={pos.toFixed(4)}
-                  className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-alerta"
+                  className={cn(
+                    'absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-alerta transition-transform duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
+                    ativo === i ? 'scale-150' : ativo !== null ? 'scale-75' : '',
+                  )}
                   style={{ left: `${pos * 100}%` }}
                   initial={{ opacity: 0 }}
                   whileInView={{ opacity: ativo === null || ativo === i ? 1 : 0.4 }}
-                  viewport={{ once: false }}
+                  viewport={{ once: true }}
                   transition={{ delay: (i * PASSO_DA_CASCATA_MS) / 1000 }}
                   onPointerEnter={(e) => {
                     if (e.pointerType !== 'touch') aoApontar(i);
