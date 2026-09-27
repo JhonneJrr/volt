@@ -40,12 +40,15 @@ export function ListaDeBlocos({
   aoAlternar,
   mostrarLancar,
   controlesDe,
+  envolver,
 }: {
   visiveis: readonly IdDoBloco[];
   recolhidos: ReadonlySet<string>;
   aoAlternar: (id: IdDoBloco) => void;
   mostrarLancar: boolean;
   controlesDe?: (id: IdDoBloco) => ReactNode;
+  /** O envoltório do modo Personalizar (Task 21): a alça e os movimentos por bloco. */
+  envolver?: (id: IdDoBloco, indice: number, conteudo: ReactNode) => ReactNode;
 }) {
   return (
     <div data-lista-de-blocos className="flex flex-col gap-6">
@@ -59,11 +62,11 @@ export function ListaDeBlocos({
         };
         return (
           <m.div key={id} layout transition={MOLA} data-item-da-lista={id}>
-            {id === 'resultado_caixa' ? (
-              <CorpoResultadoCaixa {...comum} mostrarLancar={mostrarLancar} />
-            ) : (
-              createElement(CORPOS[id], comum)
-            )}
+            {(() => {
+              const conteudo =
+                id === 'resultado_caixa' ? <CorpoResultadoCaixa {...comum} mostrarLancar={mostrarLancar} /> : createElement(CORPOS[id], comum);
+              return envolver ? envolver(id, i, conteudo) : conteudo;
+            })()}
           </m.div>
         );
       })}

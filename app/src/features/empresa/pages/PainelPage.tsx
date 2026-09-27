@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { LayoutGroup } from 'motion/react';
+import { SlidersHorizontal } from 'lucide-react';
 import { Button, GlassCard } from '../../../components/ui';
 import { ProvedorDeMovimento } from '../../../components/ui/movimento';
 import {
@@ -16,9 +17,12 @@ import { BarraDoPainel } from '../components/painel/BarraDoPainel.tsx';
 import { modulosDaFaixaAoAlcance } from '../components/painel/destinosDoHoje';
 import { FaixaHoje } from '../components/painel/FaixaHoje';
 import { FrenteDoTempo } from '../components/painel/FrenteDoTempo.tsx';
+import { GavetaDeEscondidos } from '../components/painel/GavetaDeEscondidos';
 import { ListaDeBlocos } from '../components/painel/ListaDeBlocos';
+import { ModoPersonalizar } from '../components/painel/ModoPersonalizar';
 import {
   blocosAoAlcance,
+  definicaoDe,
   layoutDoPainel,
   ordemEfetiva,
   paraGravar,
@@ -58,6 +62,19 @@ export function PainelPage() {
   const todosRecolhidos = efetiva.visiveis.length > 0 && efetiva.visiveis.every((id) => recolhidos.has(id));
   const meses = mesesDaRegua({ ano, mes }, mesCorrente(), LIMITE_MESES_FUTURO);
 
+  const [personalizando, setPersonalizando] = useState(false);
+  const botaoPersonalizar = useRef<HTMLButtonElement>(null);
+  const sairDoModo = () => {
+    setPersonalizando(false);
+    //  §8.6: Concluir/Cancelar devolvem o foco ao Personalizar.
+    window.requestAnimationFrame(() => botaoPersonalizar.current?.focus());
+  };
+  const botao = layout.mostrarPersonalizar && !personalizando ? (
+    <Button ref={botaoPersonalizar} type="button" size="md" variant="secondary" onClick={() => setPersonalizando(true)}>
+      <SlidersHorizontal size={16} aria-hidden /> Personalizar
+    </Button>
+  ) : null;
+
   return (
     <ProvedorDeMovimento>
       <LayoutGroup>
@@ -72,6 +89,7 @@ export function PainelPage() {
               podeRecolher={efetiva.visiveis.length > 0}
               todosRecolhidos={todosRecolhidos}
               aoAlternarTodos={() => definirTodos(efetiva.visiveis, !todosRecolhidos)}
+              personalizar={botao}
             />
 
             {layout.mostrarFaixa ? <FaixaHoje modulos={modulosDaFaixa} /> : null}
@@ -84,20 +102,30 @@ export function PainelPage() {
 
             {!preferenciaPronta ? (
               <div aria-busy="true" className="h-40 rounded-glass bg-surface-sunken" />
-            ) : layout.todosEscondidos ? (
-              <GlassCard data-todos-escondidos className="flex flex-col items-start gap-3">
-                <p className="text-sm text-text-secondary">Todos os blocos estão escondidos.</p>
-                <Button type="button" size="md" variant="secondary" onClick={() => salvarOrdem.mutate(paraGravar(restaurarPadrao(aoAlcance)))}>
-                  Restaurar padrão
-                </Button>
-              </GlassCard>
-            ) : (
-              <ListaDeBlocos
-                visiveis={efetiva.visiveis}
+            ) : personalizando ? (
+              <ModoPersonalizar
+                aoAlcance={aoAlcance}
+                salvo={{ ordem: efetiva.ordem, escondidos: efetiva.escondidos }}
                 recolhidos={recolhidos}
                 aoAlternar={alternar}
                 mostrarLancar={layout.mostrarLancar}
+                aoSair={sairDoModo}
               />
+            ) : layout.todosEscondidos ? (
+              <GlassCard data-todos-escondidos className="flex flex-col items-start gap-3">
+                <p className="text-sm text-text-secondary">Todos os blocos estão escondidos.</p>
+                <div className="flex flex-wrap gap-2">
+                  {botao}
+                  <Button type="button" size="md" variant="secondary" onClick={() => salvarOrdem.mutate(paraGravar(restaurarPadrao(aoAlcance)))}>
+                    Restaurar padrão
+                  </Button>
+                </div>
+              </GlassCard>
+            ) : (
+              <>
+                <ListaDeBlocos visiveis={efetiva.visiveis} recolhidos={recolhidos} aoAlternar={alternar} mostrarLancar={layout.mostrarLancar} />
+                <GavetaDeEscondidos escondidos={efetiva.escondidos.map((id) => ({ id, titulo: definicaoDe(id).titulo }))} />
+              </>
             )}
           </div>
         </FrenteDoTempo>
