@@ -13,7 +13,10 @@ import { resumoDeContasExemplo, totaisExemplo } from './helpers/painelRespostas'
 import { renderizar } from './helpers/renderizar';
 
 const PRONTO = { estado: 'pronto' as const };
-const base = { destino: '/empresa/analises', recolhido: false, aoTentarDeNovo: () => undefined };
+const CARREGANDO = { estado: 'carregando' as const };
+// `verContas` só é lido por `VistaResultadoCaixa` -- `VistaCaixa`/`VistaResultado`
+// ignoram a chave extra do spread (nenhuma delas a declara nas props).
+const base = { destino: '/empresa/analises', recolhido: false, aoTentarDeNovo: () => undefined, verContas: true };
 
 test('6.2: bloco 1 pronto -- saldo no texto final, recorte da variacao, projetado, acumulado e o rio', () => {
   const html = renderizar(createElement(VistaResultadoCaixa, {
@@ -31,12 +34,37 @@ test('6.2: bloco 1 pronto -- saldo no texto final, recorte da variacao, projetad
 
 test('9.1: bloco 1 carregando -- a mesma grade com esqueleto, e NENHUM "R$" fabricado', () => {
   const html = renderizar(createElement(VistaResultadoCaixa, {
-    ...base, estado: { estado: 'carregando' }, modelo: null, rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+    ...base, estado: CARREGANDO, modelo: null, rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
   }));
   // ANCORA: o esqueleto esta la (aria-busy) e o rotulo do lider tambem.
   expect(html).toContain('aria-busy="true"');
   expect(html).toContain('Saldo de Setembro de 2026');
   expect(html).not.toContain('R$');
+  // Fix round 1 (achado do revisor): as linhas de texto gateadas por verbo
+  // que o vinculo ALCANCA (aqui, ver_contas + ver_dre_analises, os dois em
+  // `base`) reservam o MESMO data-testid do pronto -- nao esperam o dado
+  // chegar pra nascer. ANCORA: o pronto do MESMO vinculo tem os dois
+  // marcadores (prova que os seletores nao tem erro de digitacao antes de
+  // cobrar a ausencia deles no `semVerbo` abaixo).
+  const pronto = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, estado: PRONTO, modelo: modeloResultadoCaixa(totaisExemplo()), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+  }));
+  for (const marcador of ['data-testid="painel-projetado"', 'data-testid="painel-acumulado-ano"']) {
+    expect(pronto).toContain(marcador); // ANCORA: existe no pronto do mesmo vinculo.
+    expect(html).toContain(marcador); // e reservado igual no carregando.
+  }
+  // O rio nao tem testid proprio -- o esqueleto do carregando (a caixa
+  // aspect-[760/230]) e o que reserva a MESMA area que o RioFluxo ocupa no
+  // pronto (nao repete a caixa: no pronto o slot ja tem o grafico real).
+  expect(html).toContain('aspect-[760/230]');
+  // Entrada discriminante: o MESMO carregando, mas o vinculo NAO alcanca
+  // nenhum dos dois verbos -- as tres partes nao aparecem em NENHUM estado.
+  const semVerbo = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, destino: null, verContas: false, estado: CARREGANDO, modelo: null, rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+  }));
+  expect(semVerbo).not.toContain('data-testid="painel-projetado"');
+  expect(semVerbo).not.toContain('data-testid="painel-acumulado-ano"');
+  expect(semVerbo).not.toContain('aspect-[760/230]');
 });
 
 test('9.2: erro -- role=alert com "Tentar de novo"; 42501 diz que o cargo nao da acesso e nao oferece tentar', () => {
@@ -56,7 +84,7 @@ test('9.2: erro -- role=alert com "Tentar de novo"; 42501 diz que o cargo nao da
 test('9.4/6.2: sem ver_dre_analises nao ha rio nem acumulado; sem ver_contas nao ha projetado; enxuto tem Lancar', () => {
   const t = { ...totaisExemplo(), serie: null, ano: null, por_setor: null, projecao: null };
   const html = renderizar(createElement(VistaResultadoCaixa, {
-    ...base, destino: null, estado: PRONTO, modelo: modeloResultadoCaixa(t), rotuloDoMes: 'Setembro de 2026', mostrarLancar: true,
+    ...base, destino: null, verContas: false, estado: PRONTO, modelo: modeloResultadoCaixa(t), rotuloDoMes: 'Setembro de 2026', mostrarLancar: true,
   }));
   // ANCORA: o saldo esta la.
   expect(html).toContain('data-testid="painel-saldo-mes"');
@@ -111,4 +139,24 @@ test('6.4: resultado -- margem, variacao em p.p., gasto por setor com nome e o r
   }));
   expect(semSetor).toContain('50,0%');
   expect(semSetor).not.toContain('data-testid="gasto-por-setor"');
+});
+
+test('fix round 1 (Resultado): carregando reserva a linha de gasto por setor quando o vinculo alcanca (mesmo destino do bloco)', () => {
+  const nomeDoSetor = () => '';
+  const carregando = renderizar(createElement(VistaResultado, {
+    ...base, destino: '/empresa/dre', estado: CARREGANDO, modelo: null, nomeDoSetor, setorDoRecorte: null,
+  }));
+  // ANCORA: o pronto do MESMO vinculo (destino nao-nulo) mostra a secao.
+  const pronto = renderizar(createElement(VistaResultado, {
+    ...base, destino: '/empresa/dre', estado: PRONTO, modelo: modeloResultado(totaisExemplo()), nomeDoSetor, setorDoRecorte: null,
+  }));
+  expect(pronto).toContain('Gasto por setor');
+  expect(carregando).toContain('Gasto por setor');
+  expect(carregando).toContain('data-testid="gasto-por-setor-esqueleto"');
+  // Entrada discriminante: sem destino (sem ver_dre_analises), a secao nao
+  // aparece em NENHUM dos dois estados.
+  const semDestino = renderizar(createElement(VistaResultado, {
+    ...base, destino: null, estado: CARREGANDO, modelo: null, nomeDoSetor, setorDoRecorte: null,
+  }));
+  expect(semDestino).not.toContain('Gasto por setor');
 });

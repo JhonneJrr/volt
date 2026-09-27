@@ -3,6 +3,7 @@
 // anotação, o `.tsx` renderiza com o JSX-runtime FALSO do próprio Playwright.
 import { Link } from 'react-router-dom';
 import { paths } from '../../../../../routes/paths';
+import { EsqueletoDeTexto } from '../../../../../components/ui';
 import { LinhaDeRazao } from '../../terminal/LinhaDeRazao';
 import { LinhaDeVariacao } from '../../terminal/LinhaDeVariacao';
 import { NumeroLider } from '../../terminal/NumeroLider';
@@ -29,7 +30,16 @@ export function VistaResultadoCaixa({
   aoTentarDeNovo,
   rotuloDoMes,
   mostrarLancar,
-}: PropsDeVista<ModeloResultadoCaixa> & { rotuloDoMes: string; mostrarLancar: boolean }) {
+  verContas,
+}: PropsDeVista<ModeloResultadoCaixa> & { rotuloDoMes: string; mostrarLancar: boolean; verContas: boolean }) {
+  // `destino` é o link do número-líder, que só existe com `ver_dre_analises`
+  // (o `moduloDoDestino` deste bloco, §5.3) -- o MESMO verbo que o rio e o
+  // acumulado do ano exigem (spec §6.2, TotaisDoPainel §6.2: `ano`/`serie`
+  // "exige ver_dre_analises"). Reaproveitado aqui para as duas partes
+  // reservarem esqueleto no carregando exatamente quando o vínculo os
+  // alcança -- e não aparecerem em NENHUM dos dois estados sem o verbo
+  // (fix round 1, achado do revisor).
+  const verDreAnalises = destino !== null;
   return (
     <EstadoDoCorpo estado={estado} area="o resultado e o caixa do mês" aoTentarDeNovo={aoTentarDeNovo}>
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
@@ -48,12 +58,16 @@ export function VistaResultadoCaixa({
             testId="painel-saldo-mes"
           />
           {m?.variacoes.saldo ? <LinhaDeVariacao {...m.variacoes.saldo} /> : null}
-          {m?.projecao ? (
+          {verContas ? (
             <p data-testid="painel-projetado" data-segue-o-mes className="font-dado text-xs text-text-secondary">
               projetado p/ fim do mês:{' '}
-              <span className={m.projecao.saldoProjetado.valor >= 0 ? 'num font-semibold text-positive' : 'num font-semibold text-negative'}>
-                {m.projecao.saldoProjetado.texto}
-              </span>
+              {m?.projecao ? (
+                <span className={m.projecao.saldoProjetado.valor >= 0 ? 'num font-semibold text-positive' : 'num font-semibold text-negative'}>
+                  {m.projecao.saldoProjetado.texto}
+                </span>
+              ) : (
+                <EsqueletoDeTexto largura="7ch" className="align-middle" />
+              )}
             </p>
           ) : null}
           <div className="flex flex-col gap-1.5">
@@ -69,12 +83,12 @@ export function VistaResultadoCaixa({
               valor={<ValorVivo numero={m?.saidas ?? null} metrica="saidas_do_mes" segueOMes testId="painel-saidas-mes" className="text-negative" />}
               variacao={m?.variacoes.saidas ? <LinhaDeVariacao {...m.variacoes.saidas} /> : undefined}
             />
-            {m?.ano ? (
+            {verDreAnalises ? (
               <LinhaDeRazao
                 indice="c"
-                rotulo={m.ano.rotulo}
+                rotulo={m?.ano?.rotulo ?? 'Acumulado no ano'}
                 testId="painel-acumulado-ano"
-                valor={<ValorVivo numero={m.ano.saldo} metrica="acumulado_do_ano" segueOMes testId="painel-acumulado-ano-saldo" />}
+                valor={<ValorVivo numero={m?.ano?.saldo ?? null} metrica="acumulado_do_ano" segueOMes testId="painel-acumulado-ano-saldo" />}
               />
             ) : null}
           </div>
@@ -85,8 +99,8 @@ export function VistaResultadoCaixa({
           ) : null}
         </div>
 
-        {m === null ? (
-          <div aria-hidden="true" className="aspect-[760/230] rounded-glass-sm bg-surface-sunken" />
+        {!verDreAnalises ? null : m === null ? (
+          <div aria-hidden="true" data-segue-o-mes className="aspect-[760/230] rounded-glass-sm bg-surface-sunken" />
         ) : m.serie === null ? null : m.semMovimento ? (
           <p className="flex items-center gap-2 self-center text-sm text-text-secondary">
             Nenhum lançamento nestes seis meses.

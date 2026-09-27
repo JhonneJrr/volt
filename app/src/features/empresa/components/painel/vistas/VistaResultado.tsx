@@ -63,19 +63,35 @@ export function VistaResultado({
           variacao={m?.variacoes.margem ? <LinhaDeVariacao {...m.variacoes.margem} /> : undefined}
         />
       </div>
-      {m !== null && m.porSetor !== null ? (
+      {/*
+       * `por_setor` exige `ver_dre_analises` (o MESMO verbo do `destino`
+       * deste bloco, spec §6.2/§6.4) -- quem alcança o bloco alcança a
+       * seção; o carregando reserva a MESMA linha, em vez de esperar o dado
+       * chegar para nascer (fix round 1, achado do revisor). `porSetor`
+       * ainda pode vir `null` no PRONTO por razão estrutural (não é mais o
+       * verbo): aí a seção some sem erro, como já era.
+       */}
+      {destino !== null && (m === null || m.porSetor !== null) ? (
         <div data-segue-o-mes className="flex flex-col gap-2">
           <h3 className="num font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">Gasto por setor</h3>
-          <BarrasPorSetor
-            linhas={m.porSetor.linhas.map((l) => ({
-              chave: l.setor_id ?? 'sem-setor',
-              nome: nomeDoSetor(l.setor_id),
-              total: l.total,
-              fracao: l.fracao,
-            }))}
-            setorDoRecorte={setorDoRecorte}
-            destinoNoToque={destino}
-          />
+          {m === null ? (
+            <div aria-hidden="true" className="flex flex-col gap-2" data-testid="gasto-por-setor-esqueleto">
+              <EsqueletoDeTexto largura="100%" />
+              <EsqueletoDeTexto largura="100%" />
+              <EsqueletoDeTexto largura="60%" />
+            </div>
+          ) : (
+            <BarrasPorSetor
+              linhas={m.porSetor!.linhas.map((l) => ({
+                chave: l.setor_id ?? 'sem-setor',
+                nome: nomeDoSetor(l.setor_id),
+                total: l.total,
+                fracao: l.fracao,
+              }))}
+              setorDoRecorte={setorDoRecorte}
+              destinoNoToque={destino}
+            />
+          )}
         </div>
       ) : null}
     </EstadoDoCorpo>
