@@ -357,3 +357,170 @@ export async function instanteNoFuso(db: PGlite, e: EmpresaDoPainel, data: strin
   );
   return rows[0]!.t;
 }
+
+// ── Task 8: contratos, faturamento e suporte ───────────────────────────────
+
+/**
+ * Um contrato. Nasce RASCUNHO e, se pedido, vira o status final num UPDATE so:
+ * o gatilho de congelamento da 0057 (`:464-480`) deixa passar qualquer update
+ * cuja linha VELHA e rascunho. `data_fim >= data_inicio` (0057, check), por isso
+ * `dataInicio` padrao e 400 dias antes de hoje.
+ */
+export async function contrato(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  o: {
+    status?: 'rascunho' | 'em_analise' | 'vigente';
+    valorPeriodo?: number;
+    periodicidade?: 'unica' | 'mensal' | 'trimestral' | 'semestral' | 'anual';
+    vigenteDesde?: string | null;
+    dataFim?: string | null;
+    avisoDias?: number;
+    avisoEncerramentoEm?: string | null;
+    setor?: string | null;
+    autor?: string;
+    numero?: number | null;
+    titulo?: string;
+  } = {},
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.contratos
+       (espaco_id, cliente_id, setor_id, criado_por, titulo, valor_periodo, periodicidade,
+        data_inicio, data_fim, aviso_dias, numero)
+     values ($1, $2, $3, $4, $5, $6, $7, $8::date - 400, $9::date, $10, $11) returning id`,
+    [e.espaco, e.cliente, o.setor ?? null, o.autor ?? e.dono, o.titulo ?? 'Contrato',
+     o.valorPeriodo ?? 1000, o.periodicidade ?? 'mensal', e.hoje, o.dataFim ?? null,
+     o.avisoDias ?? 30, o.numero ?? null],
+  );
+  const id = rows[0]!.id;
+  const status = o.status ?? 'vigente';
+  if (status !== 'rascunho') {
+    await db.query(
+      `update public.contratos
+          set status = $2::public.status_contrato,
+              vigente_desde = $3::date,
+              aviso_encerramento_em = $4::date,
+              aviso_encerramento_motivo = case when $4::date is null then null else 'vencimento' end
+        where id = $1`,
+      [id, status, status === 'vigente' ? (o.vigenteDesde === undefined ? e.competencia : o.vigenteDesde) : null,
+       o.avisoEncerramentoEm ?? null],
+    );
+  }
+  return id;
+}
+
+/** Uma cobranca (SELADA). `competencia` e dia 1; `vencimento` entre competencia e +27 (0058:145-175). */
+export async function cobranca(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  o: { contrato: string; numero: number; competencia: string; vencimento: string; valor: number; faturada?: boolean; cancelada?: boolean },
+): Promise<void> {
+  await db.query(
+    `insert into public.contrato_cobrancas
+       (espaco_id, contrato_id, numero, competencia, vencimento, valor, faturada_em, cancelada_em)
+     values ($1, $2, $3, $4::date, $5::date, $6,
+             case when $7 then pg_catalog.now() end, case when $8 then pg_catalog.now() end)`,
+    [e.espaco, o.contrato, o.numero, o.competencia, o.vencimento, o.valor, o.faturada ?? false, o.cancelada ?? false],
+  );
+}
+
+/** Uma fatura com N itens, cada um no seu setor (o setor mora no ITEM, 0060:105-107). */
+export async function faturaComItens(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  o: { numero: number; emitidaPor: string; emitidaEm?: string; cancelada?: boolean; itens: { setor: string | null; valor: number }[] },
+): Promise<string> {
+  const total = o.itens.reduce((t, i) => t + i.valor, 0);
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.faturas
+       (espaco_id, cliente_id, numero, primeiro_vencimento, total, emitida_por, emitida_em, status, cancelada_em)
+     values ($1, $2, $3, $4::date + 10, $5, $6, coalesce($7::timestamptz, pg_catalog.now()),
+             case when $8 then 'cancelada' else 'emitida' end, case when $8 then pg_catalog.now() end)
+     returning id`,
+    [e.espaco, e.cliente, o.numero, e.hoje, total, o.emitidaPor, o.emitidaEm ?? null, o.cancelada ?? false],
+  );
+  for (const item of o.itens) {
+    await db.query(
+      `insert into public.fatura_itens (espaco_id, fatura_id, setor_id, vencimento, descricao, valor, valor_integral)
+       values ($1, $2, $3, $4::date + 10, 'Servico', $5, $5)`,
+      [e.espaco, rows[0]!.id, item.setor, e.hoje, item.valor],
+    );
+  }
+  return rows[0]!.id;
+}
+
+type SituacaoDoChamado = 'no_prazo' | 'em_risco' | 'estourado' | 'pausado' | 'cumprido' | 'com_atraso' | 'cancelado';
+
+/**
+ * Um chamado (SELADO) numa situacao de SLA escolhida. Os instantes sao
+ * relativos a `now()` (ou a `resolvidoEm`), para `estado_de_sla` classificar:
+ * em risco = restam <= 20% da janela (0064:775-791).
+ */
+export async function chamado(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  o: { numero: number; setor: string; situacao: SituacaoDoChamado; autor?: string; responsavel?: string | null; resolvidoEm?: string },
+): Promise<string> {
+  const perfil: Record<SituacaoDoChamado, { status: string; criado: string; vence: string; resolvido: string; pausado: string; encerrado: string; solucao: string }> = {
+    no_prazo:   { status: 'novo', criado: "now() - interval '1 hour'", vence: "now() + interval '2 days'", resolvido: 'null', pausado: 'null', encerrado: 'null', solucao: 'null' },
+    em_risco:   { status: 'em_atendimento', criado: "now() - interval '9 days'", vence: "now() + interval '1 hour'", resolvido: 'null', pausado: 'null', encerrado: 'null', solucao: 'null' },
+    estourado:  { status: 'novo', criado: "now() - interval '3 days'", vence: "now() - interval '1 hour'", resolvido: 'null', pausado: 'null', encerrado: 'null', solucao: 'null' },
+    pausado:    { status: 'aguardando_cliente', criado: "now() - interval '1 day'", vence: "now() + interval '1 day'", resolvido: 'null', pausado: 'now()', encerrado: 'null', solucao: 'null' },
+    cumprido:   { status: 'resolvido', criado: "$7::timestamptz - interval '1 day'", vence: "$7::timestamptz + interval '1 day'", resolvido: '$7::timestamptz', pausado: 'null', encerrado: 'null', solucao: "'ok'" },
+    com_atraso: { status: 'resolvido', criado: "$7::timestamptz - interval '2 days'", vence: "$7::timestamptz - interval '1 hour'", resolvido: '$7::timestamptz', pausado: 'null', encerrado: 'null', solucao: "'ok'" },
+    cancelado:  { status: 'cancelado', criado: "now() - interval '1 day'", vence: "now() + interval '1 day'", resolvido: 'null', pausado: 'null', encerrado: 'now()', solucao: 'null' },
+  };
+  const p = perfil[o.situacao];
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.chamados
+       (espaco_id, numero, cliente_id, setor_id, titulo, descricao, origem, sla_snapshot,
+        primeira_resposta_vence_em, resolucao_vence_em, criado_em, criado_por, responsavel_id,
+        status, resolvido_em, pausado_desde, encerrado_em, solucao)
+     values ($1, $2, $3, $4, 'Chamado', 'Descricao', 'interno',
+             '{"calendario_id": null, "dias_para_encerrar": 5, "metas": {}}'::jsonb,
+             now() + interval '4 hours', ${p.vence}, ${p.criado}, $5, $6,
+             '${p.status}'::public.status_chamado, ${p.resolvido}, ${p.pausado}, ${p.encerrado}, ${p.solucao})
+     returning id`,
+    //  O `$7` so aparece no texto dos perfis `cumprido`/`com_atraso`: o
+    //  parametro vai SO para eles (parametro sobrando da erro de contagem).
+    [e.espaco, o.numero, e.cliente, o.setor, o.autor ?? e.dono, o.responsavel ?? null,
+     ...(p.resolvido.includes('$7') ? [o.resolvidoEm ?? new Date().toISOString()] : [])],
+  );
+  return rows[0]!.id;
+}
+
+export async function apontamento(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  o: { chamado: string; minutos: number; faturavel?: boolean },
+): Promise<void> {
+  await db.query(
+    `insert into public.apontamentos (espaco_id, usuario_id, data_trabalho, minutos, descricao, chamado_id, faturavel, fator_consumo)
+     values ($1, $2, $3::date, $4, 'Atendimento', $5, $6, 1)`,
+    [e.espaco, e.dono, e.hoje, o.minutos, o.chamado, o.faturavel ?? true],
+  );
+}
+
+export async function valorHoraAvulsa(db: PGlite, e: EmpresaDoPainel, valor: number | null): Promise<void> {
+  await db.query(
+    `insert into public.suporte_configuracoes (espaco_id, valor_hora_avulsa) values ($1, $2)
+     on conflict (espaco_id) do update set valor_hora_avulsa = excluded.valor_hora_avulsa`,
+    [e.espaco, valor],
+  );
+}
+
+export async function fechamentoComExcedente(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  o: { contrato: string; excedenteHoras: number; valorExcedente: number },
+): Promise<void> {
+  //  `saldo_teto_percentual` (0064:2770) e NOT NULL sem default (0-100); 0 =
+  // sem saldo, coerente com `saldo_gerado_horas` = 0 (default da coluna).
+  await db.query(
+    `insert into public.contrato_fechamentos_horas
+       (espaco_id, contrato_id, periodo_inicio, periodo_fim, situacao, franquia_horas, consumido_horas,
+        saldo_teto_percentual, excedente_horas, valor_hora_excedente, valor_excedente)
+     values ($1, $2, $3::date - 60, $3::date - 31, 'fechado', 10, 10 + $4::numeric, 0, $4::numeric, 100, $5)`,
+    [e.espaco, o.contrato, e.hoje, o.excedenteHoras, o.valorExcedente],
+  );
+}

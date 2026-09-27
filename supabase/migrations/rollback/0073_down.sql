@@ -3,6 +3,14 @@
 -- (`language sql` resolve nome na criacao). As Tasks 7 e 8 acrescentam as
 -- suas linhas ACIMA do marcador "AUXILIARES".
 begin;
+-- BLOCO I (Task 8)
+drop index if exists public.idx_cobrancas_a_faturar_painel;
+drop index if exists public.idx_faturas_emitidas_painel;
+drop index if exists public.idx_transacoes_pendentes_painel;
+-- BLOCO D (Task 8)
+drop function if exists public.resumo_de_suporte(uuid, date);
+drop function if exists public.resumo_de_faturamento(uuid, date);
+drop function if exists public.resumo_de_contratos(uuid);
 -- BLOCO C (Task 7)
 drop function if exists public.resumo_de_vendas(uuid, date);
 drop function if exists public.resumo_comercial(uuid, date);
