@@ -3,6 +3,7 @@
  * (proposta-B2-notas.md:97-99), aceita pelo dono em 27/09 -- nao reabrir.
  */
 import { expect, test } from 'playwright/test';
+import type { Metrica, Polaridade } from '../src/features/empresa/components/painel/polaridade';
 import {
   METRICAS,
   corDoFlash,
@@ -29,12 +30,75 @@ test('D13 e D25: neutros -- comissoes, a faturar, horas, % do setor, no prazo, a
   }
 });
 
+/**
+ * A polaridade ESPERADA de cada metrica declarada, copiada a mao da regra do
+ * brief/spec (D13, D25) -- NAO derivada de SOBE_RUIM/NEUTRAS do codigo. Se o
+ * codigo divergir da regra (por exemplo, se 'chamados_sem_responsavel' saisse
+ * do conjunto sobe_ruim), esta tabela continua dizendo o que deveria ser e o
+ * teste abaixo fica vermelho -- ao contrario do laco antigo, que so checava
+ * "pertence ao enum" e ficava verde com qualquer redistribuicao.
+ *
+ * sobe_ruim (D13): saidas, despesa, gasto por setor, contratos a vencer em 90
+ * dias, chamados em risco e estourados, pendencias do Hoje (inclui chamado
+ * sem responsavel); a_pagar e realizado_do_orcamento sao saidas na forma.
+ * neutro (D13/D25): comissoes, a faturar, horas a faturar, % de cada setor,
+ * chamados no prazo, e o quarto segmento do Suporte (aguardando o cliente).
+ * sobe_bom: o resto.
+ */
+const POLARIDADE_ESPERADA: Record<Metrica, Polaridade> = {
+  saldo_do_mes: 'sobe_bom',
+  entradas_do_mes: 'sobe_bom',
+  saidas_do_mes: 'sobe_ruim',
+  acumulado_do_ano: 'sobe_bom',
+  saldo_projetado: 'sobe_bom',
+  a_receber: 'sobe_bom',
+  a_pagar: 'sobe_ruim',
+  em_contas: 'sobe_bom',
+  projetado_em_contas: 'sobe_bom',
+  receita: 'sobe_bom',
+  despesa: 'sobe_ruim',
+  resultado: 'sobe_bom',
+  margem: 'sobe_bom',
+  gasto_por_setor: 'sobe_ruim',
+  pct_do_setor: 'neutro',
+  funil_em_aberto: 'sobe_bom',
+  ganhos_no_mes: 'sobe_bom',
+  taxa_de_ganho: 'sobe_bom',
+  pedidos_aprovados: 'sobe_bom',
+  valor_aprovado: 'sobe_bom',
+  ticket_medio: 'sobe_bom',
+  comissoes: 'neutro',
+  receita_recorrente: 'sobe_bom',
+  contratos_vigentes: 'sobe_bom',
+  contratos_a_vencer_90: 'sobe_ruim',
+  faturado_no_mes: 'sobe_bom',
+  faturas_emitidas: 'sobe_bom',
+  a_faturar: 'neutro',
+  horas_a_faturar: 'neutro',
+  pct_no_sla: 'sobe_bom',
+  chamados_abertos: 'sobe_bom',
+  chamados_no_prazo: 'neutro',
+  chamados_em_risco: 'sobe_ruim',
+  chamados_estourados: 'sobe_ruim',
+  chamados_aguardando_cliente: 'neutro',
+  chamados_sem_responsavel: 'sobe_ruim',
+  centros_dentro_do_teto: 'sobe_bom',
+  orcado: 'sobe_bom',
+  realizado_do_orcamento: 'sobe_ruim',
+  ultimo_lancamento: 'sobe_bom',
+  lancamentos_do_mes: 'sobe_bom',
+  pendencia_do_hoje: 'sobe_ruim',
+};
+
 test('D13: o resto sobe bom (ancora: saldo, receita, faturado)', () => {
   expect(polaridadeDe('saldo_do_mes')).toBe('sobe_bom');
   expect(polaridadeDe('receita')).toBe('sobe_bom');
   expect(polaridadeDe('faturado_no_mes')).toBe('sobe_bom');
-  // Toda metrica declarada tem polaridade -- a tabela nao tem buraco.
-  for (const m of METRICAS) expect(['sobe_bom', 'sobe_ruim', 'neutro']).toContain(polaridadeDe(m));
+  // Toda metrica declarada tem a polaridade EXATA da tabela acima -- fica
+  // vermelha se qualquer metrica mudar de perna sem a spec mudar.
+  for (const m of METRICAS) expect(polaridadeDe(m), m).toBe(POLARIDADE_ESPERADA[m]);
+  // A tabela cobre exatamente as metricas do enum -- sem buraco e sem sobra.
+  expect(Object.keys(POLARIDADE_ESPERADA).sort()).toEqual([...METRICAS].sort());
 });
 
 test('D9/D19: despesa que sobe pisca vermelho; que desce, verde; saldo ao contrario', () => {
