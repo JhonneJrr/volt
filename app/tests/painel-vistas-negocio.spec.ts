@@ -1,0 +1,83 @@
+/**
+ * As vistas de Orcamento, Comercial, Vendas e Contratos (spec 6.5-6.7, 6.11,
+ * 6.0a, 9.3), renderizadas em Node (D-P6).
+ */
+import { createElement } from 'react';
+import { expect, test } from 'playwright/test';
+import { VistaComercial } from '../src/features/empresa/components/painel/vistas/VistaComercial';
+import { VistaContratos } from '../src/features/empresa/components/painel/vistas/VistaContratos';
+import { VistaOrcamento } from '../src/features/empresa/components/painel/vistas/VistaOrcamento';
+import { VistaVendas } from '../src/features/empresa/components/painel/vistas/VistaVendas';
+import { MarcaDeHoje } from '../src/features/empresa/components/terminal/MarcaDeHoje';
+import {
+  modeloComercial,
+  modeloContratos,
+  modeloOrcamento,
+  modeloVendas,
+} from '../src/features/empresa/components/painel/modelosDosBlocos';
+import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
+import {
+  orcadoExemplo,
+  resumoComercialExemplo,
+  resumoDeContratosExemplo,
+  resumoDeVendasExemplo,
+} from './helpers/painelRespostas';
+import { renderizar } from './helpers/renderizar';
+
+const PRONTO = { estado: 'pronto' as const };
+const base = { destino: null, recolhido: false, aoTentarDeNovo: () => undefined };
+
+test('6.11: orcamento -- "3 de 4" no lider, os centros com nome, o aviso dos 4 maiores', () => {
+  const html = renderizar(createElement(VistaOrcamento, {
+    ...base, estado: PRONTO, modelo: modeloOrcamento(orcadoExemplo(), 'setembro'),
+    nomeDoSetor: (id: string | null) => (id === null ? 'Sem setor' : id.replace('setor-', '')),
+  }));
+  expect(html).toContain('<span class="sr-only" data-testid="painel-orcamento-lider">3 de 4</span>');
+  expect(html).toContain('operacoes: realizado');
+  expect(html).toContain('Mostrando os 4 maiores de 5 centros');
+  expect(html).toContain('data-segue-o-mes');
+});
+
+test('9.3: orcamento sem centro -- "Nenhum orcamento para setembro. Planejar", sem numero-lider', () => {
+  const html = renderizar(createElement(VistaOrcamento, {
+    ...base, estado: PRONTO, modelo: modeloOrcamento({ ...orcadoExemplo(), centros: [] }, 'setembro'), nomeDoSetor: () => '',
+  }));
+  expect(html).toContain('Nenhum orçamento para setembro.');
+  expect(html).toMatch(/<a[^>]*href="\/empresa\/orcamento"[^>]*>Planejar<\/a>/);
+  expect(html).not.toContain('painel-orcamento-lider');
+});
+
+test('6.5/6.0a: comercial -- em aberto e funil DE HOJE (marca, sem variacao), ganhos e taxa do mes com variacao', () => {
+  const html = renderizar(createElement(VistaComercial, {
+    ...base, estado: PRONTO, modelo: modeloComercial(resumoComercialExemplo()),
+    marcaDeHoje: createElement(MarcaDeHoje, { hoje: '2026-09-27', mesAtivo: { ano: 2026, mes: 9 } }),
+  }));
+  expect(html).toContain(`<span class="sr-only" data-testid="painel-comercial-em-aberto">${formatarCentavos(48_000_000)}</span>`);
+  expect(html).toContain('HOJE · 27/09');
+  // Taxa de ganho: 3 ganhos e 1 perdida.
+  expect(html).toContain('75,0%');
+  expect(html).toContain('p.p.');
+  // O numero de hoje nao segue o mes; o do mes segue.
+  expect(html).toMatch(/data-testid="painel-comercial-ganhos"/);
+});
+
+test('6.6: vendas -- aprovado, ticket e comissoes com variacao; sem pedido o ticket e "—"', () => {
+  const html = renderizar(createElement(VistaVendas, { ...base, estado: PRONTO, modelo: modeloVendas(resumoDeVendasExemplo()) }));
+  expect(html).toContain(`<span class="sr-only" data-testid="painel-vendas-aprovado">${formatarCentavos(21_000_000)}</span>`);
+  expect(html).toContain(formatarCentavos(3_000_000));
+  expect(html.match(/data-variacao/g)?.length).toBeGreaterThanOrEqual(3);
+  const vazio = { ...resumoDeVendasExemplo(), mes: { aprovados_quantidade: 0, aprovados_valor_cent: 0, comissoes_cent: 0 } };
+  const semPedido = renderizar(createElement(VistaVendas, { ...base, estado: PRONTO, modelo: modeloVendas(vazio) }));
+  expect(semPedido).toMatch(/data-testid="painel-vendas-ticket"[^>]*>—</);
+});
+
+test('6.7/6.0a: contratos -- DE HOJE (sem data-segue-o-mes, sem variacao), recorrente, a vencer e a regua', () => {
+  const html = renderizar(createElement(VistaContratos, { ...base, estado: PRONTO, modelo: modeloContratos(resumoDeContratosExemplo()) }));
+  expect(html).toContain(`<span class="sr-only" data-testid="painel-contratos-recorrente">${formatarCentavos(5_400_000)}</span>`);
+  expect(html).toContain('#12 Manutenção Acme: vence em 05/10, em 8 dias');
+  expect(html).not.toContain('data-segue-o-mes');
+  expect(html).not.toContain('data-variacao');
+  const semAVencer = { ...resumoDeContratosExemplo(), a_vencer_90: { quantidade: 0, recorrente_cent: 0, contratos: [] } };
+  expect(renderizar(createElement(VistaContratos, { ...base, estado: PRONTO, modelo: modeloContratos(semAVencer) })))
+    .toContain('Nenhum contrato vence nos próximos 90 dias.');
+});
