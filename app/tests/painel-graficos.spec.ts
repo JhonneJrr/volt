@@ -1,0 +1,122 @@
+/**
+ * Os seis graficos pequenos do Painel (spec 8.3, 8.6, 9.3). Puras de escala
+ * em Node e a primeira pintura de cada grafico (renderizacao em Node, D-P6).
+ */
+import { createElement } from 'react';
+import { expect, test } from 'playwright/test';
+import {
+  alturasDaProjecao,
+  atrasoDoPulso,
+  fracaoDoMaximo,
+  fracoesDaPilha,
+  posicaoNaRegua,
+  rotuloDeEstouro,
+} from '../src/features/empresa/components/graficos/escalas';
+import { BarrasPorSetor } from '../src/features/empresa/components/graficos/BarrasPorSetor';
+import { FunilDoPainel } from '../src/features/empresa/components/graficos/FunilDoPainel';
+import { OrcadoPorCentro } from '../src/features/empresa/components/graficos/OrcadoPorCentro';
+import { PilhaDeSla } from '../src/features/empresa/components/graficos/PilhaDeSla';
+import { Projecao13Semanas } from '../src/features/empresa/components/graficos/Projecao13Semanas';
+import { ReguaDe90Dias } from '../src/features/empresa/components/graficos/ReguaDe90Dias';
+import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
+import { renderizar } from './helpers/renderizar';
+
+const n = (cent: number) => ({ valor: cent, texto: formatarCentavos(cent) });
+
+test('8.3: escalas -- fracao presa entre 0 e 1; maximo zero nao divide; saldo negativo desce', () => {
+  expect(fracaoDoMaximo(50, 200)).toBe(0.25);
+  expect(fracaoDoMaximo(300, 200)).toBe(1);
+  expect(fracaoDoMaximo(5, 0)).toBe(0);
+  expect(alturasDaProjecao([100, -50, 0])).toEqual([
+    { fracao: 1, negativa: false }, { fracao: 0.5, negativa: true }, { fracao: 0, negativa: false },
+  ]);
+  expect(posicaoNaRegua(45)).toBe(0.5);
+  expect(posicaoNaRegua(120)).toBe(1);
+  expect(fracoesDaPilha([2, 3, 5, 0])).toEqual([0.2, 0.3, 0.5, 0]);
+  expect(fracoesDaPilha([0, 0])).toEqual([0, 0]);
+  expect(rotuloDeEstouro(1.07)).toBe('+7%');
+  expect(rotuloDeEstouro(0.9)).toBeNull();
+});
+
+test('8.3: o pulso do SLA em risco -- dois relogios que diferem por um periodo pulsam em FASE', () => {
+  expect(atrasoDoPulso(1_000, 2_000)).toBe(-1_000);
+  expect(atrasoDoPulso(3_000, 2_000)).toBe(atrasoDoPulso(1_000, 2_000));
+});
+
+test('8.6: projecao de 13 semanas -- um item navegavel por semana, com o nome completo', () => {
+  const semanas = Array.from({ length: 13 }, (_, i) => ({ inicio: `2026-10-${String(1 + i).padStart(2, '0')}`, saldo_cent: 1000 - i * 200 }));
+  const html = renderizar(createElement(Projecao13Semanas, { semanas }));
+  expect(html.match(/role="option"/g)).toHaveLength(13);
+  expect(html).toContain(`Semana de 01/10: saldo projetado ${formatarCentavos(1000)}`);
+  // Saldo negativo: nome com o menos tipografico.
+  expect(html).toContain(`saldo projetado ${formatarCentavos(-1400)}`);
+  expect(html).toContain('role="listbox"');
+});
+
+test('9.3: funil vazio explica e convida -- "Abrir Comercial"', () => {
+  const html = renderizar(createElement(FunilDoPainel, {
+    funil: [{ estagio: 'lead', rotulo: 'Lead', quantidade: 0, valor: n(0) }], vazio: true,
+  }));
+  expect(html).toContain('Nenhuma oportunidade no funil.');
+  expect(html).toMatch(/<a[^>]*href="\/empresa\/comercial\?aba=oportunidades"[^>]*>Abrir Comercial<\/a>/);
+  // ANCORA: com dado, as tres barras e sem o vazio.
+  const cheio = renderizar(createElement(FunilDoPainel, {
+    funil: [
+      { estagio: 'lead', rotulo: 'Lead', quantidade: 12, valor: n(100) },
+      { estagio: 'qualificado', rotulo: 'Qualificado', quantidade: 5, valor: n(50) },
+      { estagio: 'proposta', rotulo: 'Proposta', quantidade: 3, valor: n(30) },
+    ],
+    vazio: false,
+  }));
+  expect(cheio).not.toContain('Nenhuma oportunidade no funil.');
+  expect(cheio.match(/data-fracao=/g)).toHaveLength(3);
+});
+
+test('A2: gasto por setor -- escopo setor mostra "Voce ve o setor X"; vazio explica o recorte', () => {
+  const html = renderizar(createElement(BarrasPorSetor, {
+    linhas: [{ chave: 's1', nome: 'Comercial', total: n(700), fracao: 1 }], setorDoRecorte: 'Comercial',
+  }));
+  expect(html).toContain('data-testid="gasto-por-setor-rodape"');
+  expect(html).toContain('Você vê o setor Comercial');
+  const vazio = renderizar(createElement(BarrasPorSetor, { linhas: [], setorDoRecorte: 'Comercial' }));
+  expect(vazio).toContain('data-testid="estado-vazio-recorte"');
+  expect(vazio).toContain('Nenhuma saída lançada neste mês.');
+  // ANCORA: escopo amplo nao inventa recorte.
+  const amplo = renderizar(createElement(BarrasPorSetor, { linhas: [{ chave: 's1', nome: 'Comercial', total: n(700), fracao: 1 }], setorDoRecorte: null }));
+  expect(amplo).not.toContain('gasto-por-setor-rodape');
+});
+
+test('6.11: orcado por centro -- o estouro diz quanto passou', () => {
+  const html = renderizar(createElement(OrcadoPorCentro, {
+    centros: [
+      { chave: 'a', nome: 'Operações', orcado: n(1_500_000), realizado: n(1_600_000), fracao: 1.0667, estourou: true },
+      { chave: 'b', nome: 'Comercial', orcado: n(900_000), realizado: n(400_000), fracao: 0.4444, estourou: false },
+    ],
+  }));
+  expect(html).toContain('+7%');
+  expect(html).toContain(`Operações: realizado ${formatarCentavos(1_600_000)} de ${formatarCentavos(1_500_000)} orçado, acima do teto`);
+});
+
+test('6.9/9.3: pilha de SLA -- quatro segmentos com dado; nenhum aberto explica', () => {
+  const segmentos = [
+    { id: 'estourado' as const, rotulo: 'Estourado', quantidade: 2 },
+    { id: 'em_risco' as const, rotulo: 'Em risco', quantidade: 3 },
+    { id: 'no_prazo' as const, rotulo: 'No prazo', quantidade: 5 },
+    { id: 'pausado' as const, rotulo: 'Aguardando cliente', quantidade: 1 },
+  ];
+  const html = renderizar(createElement(PilhaDeSla, { segmentos, total: 11 }));
+  expect(html.match(/data-segmento=/g)).toHaveLength(4);
+  expect(html).toContain('data-pulso="em_risco"');
+  const vazio = renderizar(createElement(PilhaDeSla, { segmentos: segmentos.map((s) => ({ ...s, quantidade: 0 })), total: 0 }));
+  expect(vazio).toContain('Nenhum chamado aberto.');
+  // Sem risco nao ha pulso.
+  expect(vazio).not.toContain('data-pulso');
+});
+
+test('6.7: regua de 90 dias -- um marcador por contrato, com nome completo', () => {
+  const html = renderizar(createElement(ReguaDe90Dias, {
+    contratos: [{ id: 'k-1', rotulo: '#12 Manutenção Acme', data_fim: '05/10', dias: 8 }],
+  }));
+  expect(html).toContain('#12 Manutenção Acme: vence em 05/10, em 8 dias');
+  expect(html).toContain('data-posicao="0.0889"');
+});
