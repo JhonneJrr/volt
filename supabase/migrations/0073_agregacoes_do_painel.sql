@@ -1562,25 +1562,35 @@ begin
     raise exception '0073 M8: resumo_de_faturamento nao soma fatura_itens em codigo';
   end if;
 
-  -- M9 (fix round 1, achado 2 do Codex). Os indices que a medida (7.2.4)
-  -- pediu (>300ms) tem a FORMA exigida -- nao so o NOME: a mesma TABELA
-  -- (via indrelid, nao `like` no nome), as MESMAS COLUNAS NA MESMA ORDEM
-  -- (via indkey + pg_attribute, nao o texto de `pg_get_indexdef`) e o
-  -- PREDICADO PARCIAL certo (via `pg_get_expr(indpred, indrelid)`). Um
-  -- indice homonimo em outra tabela ou coluna, ou sem o `where`, falha aqui
-  -- -- so olhar nome + relkind (a versao anterior) deixava passar os tres.
-  --  O REGEX DO PREDICADO E TOLERANTE A ESPACO E PARENTESE, NAO AO TEXTO: o
-  -- deparse de `pg_get_expr` muda de parenteses entre PG 18.3 (PGlite) e
-  -- 17.6 (producao) -- a mesma familia de tolerancia que a 0071 usa para
-  -- `pg_get_expr` de policy (0071:1824-1830, `(public\.)?` e `\s+`).
+  -- M9 (fix round 1, achado 2 do Codex; fix round 2, re-revisao). Os indices
+  -- que a medida (7.2.4) pediu (>300ms) tem a FORMA exigida -- nao so o NOME:
+  -- a mesma TABELA (via indrelid, nao `like` no nome), as MESMAS COLUNAS NA
+  -- MESMA ORDEM (via indkey + pg_attribute, nao o texto de
+  -- `pg_get_indexdef`) e o PREDICADO PARCIAL INTEIRO (via `pg_get_expr`,
+  -- normalizado e ANCORADO com `^...$`). Um indice homonimo em outra tabela
+  -- ou coluna, ou sem o `where`, falha aqui -- so olhar nome + relkind (a
+  -- versao do fix round 0) deixava passar os tres.
+  --  ANCORAR, NAO CONTER (fix round 2): `~*` sem `^...$` so verifica que o
+  -- predicado CONTEM o fragmento -- `where not efetivada and
+  -- transferencia_id is null and tipo = 'entrada'` (um termo A MAIS, que
+  -- furaria o indice para as saidas) casava igual na versao anterior. O
+  -- CONSERTO NAO E SO enfeitar o regex com `^`/`$`: o deparse muda de
+  -- PARENTESE entre PG 18.3 (PGlite) e 17.6 (producao) (mesma familia de
+  -- tolerancia que a 0071 usa para `pg_get_expr` de policy, 0071:1824-1830),
+  -- e um `^\(?...\)?$` com parenteses OPCIONAIS ainda aceitaria o termo extra
+  -- se ele coubesse dentro do `\)?` final. O CONSERTO E NORMALIZAR: tira TODO
+  -- parentese do predicado (`regexp_replace(...,'[()]','','g')`) e colapsa
+  -- espaco antes de ancorar -- ai a comparacao e igualdade de TEXTO inteiro
+  -- (tolerante a profundidade de parenteses e espaco), e o termo extra deixa
+  -- sobra depois do `$` em qualquer profundidade de parenteses.
   for v_idx in
     select * from (values
       ('idx_transacoes_pendentes_painel', 'transacoes', 'espaco_id,tipo,data',
-       '\(?NOT\s+efetivada\)?\s+AND\s+\(?transferencia_id\s+IS\s+NULL\)?'),
+       '^NOT\s+efetivada\s+AND\s+transferencia_id\s+IS\s+NULL$'),
       ('idx_faturas_emitidas_painel', 'faturas', 'espaco_id,emitida_em',
-       'status\s*=\s*''emitida''(::\w+)?'),
+       '^status\s*=\s*''emitida''(::\w+)?$'),
       ('idx_cobrancas_a_faturar_painel', 'contrato_cobrancas', 'espaco_id,vencimento',
-       '\(?faturada_em\s+IS\s+NULL\)?\s+AND\s+\(?cancelada_em\s+IS\s+NULL\)?')
+       '^faturada_em\s+IS\s+NULL\s+AND\s+cancelada_em\s+IS\s+NULL$')
     ) as x(nome, tabela, colunas, pred_regex)
   loop
     select count(*) into v_n
@@ -1595,9 +1605,13 @@ begin
        and (select pg_catalog.string_agg(a.attname, ',' order by k.ord)
               from unnest(i.indkey) with ordinality as k(attnum, ord)
               join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum) = v_idx.colunas
-       and pg_catalog.pg_get_expr(i.indpred, i.indrelid) ~* v_idx.pred_regex;
+       --  NORMALIZA (tira parenteses, colapsa espaco, tira as pontas) ANTES
+       -- de ancorar: a igualdade e do predicado INTEIRO, nao de um fragmento.
+       and btrim(pg_catalog.regexp_replace(
+             pg_catalog.regexp_replace(pg_catalog.pg_get_expr(i.indpred, i.indrelid), '[()]', '', 'g'),
+             '\s+', ' ', 'g')) ~* v_idx.pred_regex;
     if v_n <> 1 then
-      raise exception '0073 M9: indice % nao tem a forma esperada (tabela %, colunas %, predicado parcial)',
+      raise exception '0073 M9: indice % nao tem a forma esperada (tabela %, colunas %, predicado parcial INTEIRO)',
         v_idx.nome, v_idx.tabela, v_idx.colunas;
     end if;
   end loop;
