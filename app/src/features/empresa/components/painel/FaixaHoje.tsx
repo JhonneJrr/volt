@@ -3,18 +3,28 @@
 // anotação, o `.tsx` renderiza com o JSX-runtime FALSO do próprio Playwright.
 import { useEffect, useRef, useState } from 'react';
 import { useHojeDoEspaco, useMeuVinculo, usePreferenciasDoPainel, useRegistrarPlacar, useFaixaHoje } from '../../../../lib/hooks';
-import type { IdDoItemDoHoje, ModuloDoHoje, PlacarDoDia } from '../../../../lib/painel/tipos';
+import type { IdDoItemDoHoje, ItemDoHoje, ModuloDoHoje, PlacarDoDia } from '../../../../lib/painel/tipos';
 import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { itemAoAlcance } from './destinosDoHoje';
 import { AREA_DO_MODULO, itensExibidos, pendentesAposEnvio, transicaoDaFaixa } from './modeloDaFaixa';
-import type { ItemExibido, MemoriaViva, PendentesDoPlacar } from './modeloDaFaixa';
+import type { MemoriaViva, PendentesDoPlacar, TransicaoDaFaixa } from './modeloDaFaixa';
 import { montarFaixa, novidadesDoPlacar, placarDoDia, precisaGravarPlacar, unirPlacarLocal } from './reguaDoHoje';
 import { VistaDaFaixa } from './vistas/VistaDaFaixa';
 
 const TEMPO_DA_NOVA_MS = 4_000;
 const TEMPO_DO_RESOLVIDO_MS = 1_600;
 const TEMPO_DA_TRAVESSIA_MS = 1_800;
+
+interface EstadoVivo {
+  rodadaId: string | null;
+  transicao: TransicaoDaFaixa | null;
+  mostrarNovas: boolean;
+  mostrarResolvidos: boolean;
+  mostrarTravessias: boolean;
+}
+
+const ESTADO_INICIAL: EstadoVivo = { rodadaId: null, transicao: null, mostrarNovas: false, mostrarResolvidos: false, mostrarTravessias: false };
 
 /**
  * A faixa Hoje (spec §5.4): os MESMOS resumos dos blocos (`useFaixaHoje`,
@@ -37,55 +47,77 @@ export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
   const chave = todas.map((i) => `${i.id}:${i.quantidade}`).join('|');
   //  Fix round 1, achado 2: o SINAL de rodada concluída, independente do dado
   //  ter mudado -- `dataUpdatedAt` avança a cada busca resolvida, mesmo que a
-  //  RPC volte com as MESMAS quantidades. Sem isso, uma falha do placar nunca
-  //  reenviava enquanto o refresh de 60 s trouxesse números iguais (a `chave`
-  //  não mudava, o efeito não rodava de novo).
+  //  RPC volte com as MESMAS quantidades.
   const ultimaRodada = Math.max(0, ...fontes.map((f) => f.atualizadoEm));
+  const rodadaId = `${chave}::${ultimaRodada}`;
   const exibidos = hoje === null ? [] : itensExibidos(faixa.itens, fontes, hoje);
 
   const memoria = useRef<MemoriaViva | null>(null);
+  const itensAntesRef = useRef<readonly ItemDoHoje[] | null>(null);
   const pendentes = useRef<{ dia: string | null; vistas: Set<IdDoItemDoHoje>; zeradas: Set<IdDoItemDoHoje> }>({
     dia: null,
     vistas: new Set(),
     zeradas: new Set(),
   });
-  const [mensagem, setMensagem] = useState('');
-  const [novas, setNovas] = useState<ReadonlySet<IdDoItemDoHoje>>(new Set());
-  const [resolvidos, setResolvidos] = useState<ItemExibido[]>([]);
-  const [atravessados, setAtravessados] = useState<ReadonlyMap<IdDoItemDoHoje, number>>(new Map());
   const [placarLocal, setPlacarLocal] = useState<PlacarDoDia | null>(null);
+  const [estado, setEstado] = useState<EstadoVivo>(ESTADO_INICIAL);
 
-  useEffect(() => {
-    if (faixa.carregando || hoje === null) return;
-    //  A transição (fix round 1, achado 1 e 3): PURA, extraída para
-    //  `modeloDaFaixa.transicaoDaFaixa` -- resolve os itens que ZERARAM em
-    //  ZERO (não congelados no valor antigo) e reforça a mensagem viva para
-    //  o aria-live sempre mudar de texto (achado 4).
-    const anteriorItens = memoria.current?.base.itens ?? null;
+  /**
+   * Fix round 3, achado 1: a transição precisa estar disponível NO MESMO
+   * render em que a pendência zera. Antes, `resolvidos` só era preenchido
+   * dentro de um `useEffect` -- o PRIMEIRO commit já trocava a grade pelo
+   * vazio (`faixa.vazia`, calculado aqui em cima, síncrono) e desmontava o
+   * `NumeroVivo`; o efeito remontava o item resolvido DEPOIS, já em zero,
+   * sem o valor anterior para o odômetro contar até lá.
+   *
+   * O padrão é o de "ajustar estado durante a renderização" (React): compara
+   * a `rodadaId` desta passada com a última PROCESSADA (guardada no próprio
+   * estado); se mudou, calcula a pura `transicaoDaFaixa` AGORA -- antes do
+   * JSX -- e ajusta o estado nesta MESMA chamada de render. React descarta a
+   * saída desta passada e roda a função de novo com o estado novo, sem
+   * pintar o intermediário: o commit que o usuário vê já sai com o item
+   * resolvido na mesma `key`, e o odômetro (montado, não remontado) rola do
+   * valor anterior até zero.
+   */
+  if (!faixa.carregando && hoje !== null && rodadaId !== estado.rodadaId) {
+    itensAntesRef.current = memoria.current?.base.itens ?? null;
     const r = transicaoDaFaixa(memoria.current, todas, fontes, hoje, competencia);
     memoria.current = r.memoria;
-    setMensagem(r.mensagem);
+    setEstado({
+      rodadaId,
+      transicao: r,
+      mostrarNovas: r.novas.size > 0,
+      mostrarResolvidos: r.resolvidos.length > 0,
+      mostrarTravessias: r.travessias.size > 0,
+    });
+  }
 
-    if (!menos) {
-      if (r.novas.size > 0) {
-        setNovas(r.novas);
-        window.setTimeout(() => setNovas(new Set()), TEMPO_DA_NOVA_MS);
-      }
-      if (r.resolvidos.length > 0) {
-        setResolvidos(r.resolvidos);
-        window.setTimeout(() => setResolvidos([]), TEMPO_DO_RESOLVIDO_MS);
-      }
-      if (r.travessias.size > 0) {
-        setAtravessados(r.travessias);
-        window.setTimeout(() => setAtravessados(new Map()), TEMPO_DA_TRAVESSIA_MS);
-      }
+  //  Efeitos: SÓ o que é efeito -- o timer que fecha a janela do selo
+  //  ("nova"/"resolvido"/"+N") depois que ela já apareceu no commit acima.
+  useEffect(() => {
+    if (estado.transicao === null || menos) return;
+    const rodada = estado.rodadaId;
+    const r = estado.transicao;
+    const timers: number[] = [];
+    if (r.novas.size > 0) {
+      timers.push(window.setTimeout(() => setEstado((e) => (e.rodadaId === rodada ? { ...e, mostrarNovas: false } : e)), TEMPO_DA_NOVA_MS));
     }
+    if (r.resolvidos.length > 0) {
+      timers.push(window.setTimeout(() => setEstado((e) => (e.rodadaId === rodada ? { ...e, mostrarResolvidos: false } : e)), TEMPO_DO_RESOLVIDO_MS));
+    }
+    if (r.travessias.size > 0) {
+      timers.push(window.setTimeout(() => setEstado((e) => (e.rodadaId === rodada ? { ...e, mostrarTravessias: false } : e)), TEMPO_DA_TRAVESSIA_MS));
+    }
+    return () => timers.forEach((t) => window.clearTimeout(t));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [estado.rodadaId, menos]);
 
-    //  O placar (D21): acumula o que ainda não foi gravado; retenta a cada
-    //  rodada concluída ENQUANTO houver pendente (achado 2), mesmo que a
-    //  tentativa anterior tenha falhado e o dado desta rodada seja igual.
+  //  Efeitos: o placar (D21) -- acumula o que ainda não foi gravado; retenta
+  //  a cada rodada concluída ENQUANTO houver pendente (fix round 1, achado 2).
+  useEffect(() => {
+    if (faixa.carregando || hoje === null || estado.rodadaId === null) return;
     if (pendentes.current.dia !== hoje) pendentes.current = { dia: hoje, vistas: new Set(), zeradas: new Set() };
-    const novidades = novidadesDoPlacar(anteriorItens, todas);
+    const novidades = novidadesDoPlacar(itensAntesRef.current, todas);
     for (const id of novidades.vistas) pendentes.current.vistas.add(id);
     for (const id of novidades.zeradas) pendentes.current.zeradas.add(id);
     const aEnviar = { vistas: [...pendentes.current.vistas], zeradas: [...pendentes.current.zeradas] };
@@ -93,10 +125,9 @@ export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
     if (precisaGravarPlacar(salvo, hoje, aEnviar)) {
       setPlacarLocal((antes) => unirPlacarLocal(antes ?? salvo, hoje, aEnviar));
       //  Fix round 2, achado 2: a memória de pendências é a PURA
-      //  `pendentesAposEnvio` -- sucesso limpa SÓ o que foi enviado (o que
-      //  chegou depois de `aEnviar` fica); falha mantém tudo, para o
-      //  próximo refresh reenviar (achado 2 do fix round 1). Chamada nos
-      //  DOIS desfechos, nunca só no sucesso.
+      //  `pendentesAposEnvio` -- sucesso limpa SÓ o que foi enviado; falha
+      //  mantém tudo, para o próximo refresh reenviar. Chamada nos DOIS
+      //  desfechos, nunca só no sucesso.
       const aplicarEnvio = (sucesso: boolean) => {
         const dia = pendentes.current.dia;
         const atual: PendentesDoPlacar = { vistas: [...pendentes.current.vistas], zeradas: [...pendentes.current.zeradas] };
@@ -109,11 +140,16 @@ export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chave, ultimaRodada, faixa.carregando, hoje, competencia]);
+  }, [estado.rodadaId]);
 
   const salvo = preferencias.data?.placar_do_dia ?? null;
   const exibido = hoje !== null && placarLocal !== null && placarLocal.dia === hoje ? unirPlacarLocal(salvo, hoje, placarLocal) : salvo;
   const placar = hoje === null ? { resolvidas: 0, total: 0, celulas: [] } : placarDoDia(exibido, hoje);
+  //  Movimento reduzido: troca seca (§8.3) -- sem selo temporário nenhum.
+  const resolvidos = !menos && estado.mostrarResolvidos ? estado.transicao?.resolvidos ?? [] : [];
+  const novas = !menos && estado.mostrarNovas ? estado.transicao?.novas ?? new Set<IdDoItemDoHoje>() : new Set<IdDoItemDoHoje>();
+  const atravessados = !menos && estado.mostrarTravessias ? estado.transicao?.travessias ?? new Map<IdDoItemDoHoje, number>() : new Map<IdDoItemDoHoje, number>();
+  const mensagem = estado.transicao?.mensagem ?? '';
 
   return (
     <VistaDaFaixa

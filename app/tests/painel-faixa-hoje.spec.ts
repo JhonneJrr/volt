@@ -168,14 +168,16 @@ test('fix2 (achado 2): placar pendente + refresh identico -- precisaGravarPlacar
   expect(precisaGravarPlacar(salvo, HOJE_EXEMPLO, pendentes)).toBe(true);
 });
 
-test('fix2 (achado 2): tripwire -- o efeito depende de algo alem da "chave" de quantidades', () => {
+test('fix2 (achado 2): tripwire -- a rodada (e o efeito do placar) nao depende so da "chave" de quantidades', () => {
   const src = readFileSync(join(process.cwd(), 'src', 'features', 'empresa', 'components', 'painel', 'FaixaHoje.tsx'), 'utf8');
-  // ANCORA: se a dependencia fosse SO [chave, faixa.carregando, hoje, competencia],
-  // um refresh com o MESMO dado nunca reexecutaria o efeito e o placar pendente
-  // nunca reenviaria (o bug do achado 2). `atualizadoEm` e o sinal de rodada
-  // concluida que nao depende do dado ter mudado.
+  // ANCORA: se `rodadaId` fosse SO `chave`, um refresh com o MESMO dado nunca
+  // trocaria de rodada e o placar pendente nunca reenviaria (o bug do achado
+  // 2). `atualizadoEm` e o sinal de rodada concluida que nao depende do dado
+  // ter mudado -- e o efeito do placar depende de `estado.rodadaId`, que o
+  // incorpora.
   expect(src).toContain('atualizadoEm');
-  expect(src).toMatch(/\}, \[chave, ultimaRodada, faixa\.carregando, hoje, competencia\]\);/);
+  expect(src).toContain('const rodadaId = `${chave}::${ultimaRodada}`;');
+  expect(src).toMatch(/\}, \[estado\.rodadaId\]\);/);
 });
 
 test('fix3 (achado 3): tripwire -- o container chama a pura e manda o placar acumulado ao registrar', () => {
@@ -239,4 +241,63 @@ test('fix2 round2 (achado 2): tripwire -- o container chama a pura no onSuccess 
   // dela (ou nao limparia nada) e este par de citacoes literais nao bateria.
   expect(src).toContain('onSuccess: () => aplicarEnvio(true)');
   expect(src).toContain('onError: () => aplicarEnvio(false)');
+});
+
+// ── Fix round 3 (re-revisão Codex; achado 3 ENDEREÇADO, achado 1 parcial -- ordem de render) ──
+
+function fonteUnica(quantidade: number) {
+  return [
+    {
+      modulo: 'contas' as const,
+      estado: 'pronto' as const,
+      dados: resumoDeContasExemplo(),
+      pendencias: [
+        {
+          id: 'contas.pagar_vencidos' as const,
+          quantidade,
+          valor_cent: quantidade > 0 ? 1_487_040 : 0,
+          referencia: quantidade > 0 ? '2026-09-10' : null,
+        },
+      ],
+    },
+  ];
+}
+
+test('fix1 round3 (achado 1): 3->0 com uma pendencia so -- grade com o resolvido, nao o vazio (decisao de CONTEUDO, nao so de UI)', () => {
+  const antes = fonteUnica(3);
+  const faixaAntes = montarFaixa(antes);
+  // ANCORA: com 1 pendencia (3), a faixa NAO estava vazia.
+  expect(faixaAntes.vazia).toBe(false);
+
+  const memoriaAntes = transicaoDaFaixa(null, antes[0]!.pendencias, antes, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO).memoria;
+
+  const depois = fonteUnica(0);
+  const faixaDepois = montarFaixa(depois);
+  // "vazia" SOZINHA diria vazio -- a UNICA pendencia da faixa zerou.
+  expect(faixaDepois.vazia).toBe(true);
+
+  const transicaoDepois = transicaoDaFaixa(memoriaAntes, depois[0]!.pendencias, depois, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO);
+  expect(transicaoDepois.resolvidos).toHaveLength(1);
+  expect(transicaoDepois.resolvidos[0]!.quantidade).toBe(0);
+
+  // A decisao final: as DUAS peças (vazia + resolvido) vem da MESMA chamada
+  // de dados -- e por isso podem estar disponiveis no MESMO render. Se o
+  // contêiner calculasse `resolvidos` um render depois (dentro de um
+  // `useEffect`), o commit que o usuario ve primeiro teria `vazia=true` e
+  // `resolvidos=[]` -- exatamente o `mostraVazio` abaixo, mas errado.
+  const mostraVazio = faixaDepois.vazia && transicaoDepois.resolvidos.length === 0;
+  expect(mostraVazio).toBe(false);
+});
+
+test('fix1 round3 (achado 1): tripwire -- a transicao roda ANTES do primeiro useEffect (nao preenche "resolvidos" dentro dele)', () => {
+  const src = readFileSync(join(process.cwd(), 'src', 'features', 'empresa', 'components', 'painel', 'FaixaHoje.tsx'), 'utf8');
+  const indiceDaTransicao = src.indexOf('transicaoDaFaixa(memoria.current, todas, fontes, hoje, competencia)');
+  const indiceDoPrimeiroEfeito = src.indexOf('useEffect(');
+  expect(indiceDaTransicao).toBeGreaterThan(-1);
+  expect(indiceDoPrimeiroEfeito).toBeGreaterThan(-1);
+  // ANCORA: se a chamada da pura estivesse DENTRO de um useEffect, o texto
+  // `useEffect(` que a envolve apareceria ANTES dela no arquivo -- aqui ela
+  // precisa vir ANTES do primeiro `useEffect(` (calculada no corpo da
+  // funcao, durante o render, nunca dentro de um efeito).
+  expect(indiceDaTransicao).toBeLessThan(indiceDoPrimeiroEfeito);
 });
