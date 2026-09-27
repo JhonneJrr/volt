@@ -1966,6 +1966,34 @@ export interface Database {
         Update: Partial<FornecedorInput>;
         Relationships: [];
       };
+      // ── Painel novo (0072) ────────────────────────────────────────────────
+      // Uma linha por pessoa e empresa (D7). `placar_do_dia` é `unknown` DE
+      // PROPÓSITO: só `lerLinhaDePreferencias` (lib/painel/leitores.ts) o lê.
+      preferencias_do_painel: {
+        Row: {
+          usuario_id: string;
+          espaco_id: string;
+          versao: number;
+          ordem: string[];
+          escondidos: string[];
+          recolhidos: string[];
+          placar_do_dia: unknown;
+          atualizado_em: string;
+        };
+        Insert: {
+          usuario_id: string;
+          espaco_id: string;
+          ordem?: string[];
+          escondidos?: string[];
+          recolhidos?: string[];
+        };
+        Update: {
+          ordem?: string[];
+          escondidos?: string[];
+          recolhidos?: string[];
+        };
+        Relationships: [];
+      };
     };
     Views: {
       // 0068 bloco 8C -- o título com o SALDO ao lado. `security_invoker`: a
@@ -2604,6 +2632,30 @@ export interface Database {
         Args: { p_espaco: string; p_semanas: number };
         Returns: ProjecaoDeCaixaRetorno[];
       };
+      // ── Painel novo (0072/0073) ──────────────────────────────────────────
+      // As dez devolvem `jsonb`, e `Returns` é `unknown` DE PROPÓSITO: a forma é
+      // conferida por `lib/painel/leitores.ts` e nenhum `as` existe sobre o
+      // retorno (sonda de compilação, docs/HARNESS.md §4).
+      /** 12.5/2.5/2.3 (0073) -- o bloco 1 e o bloco Resultado. */
+      totais_do_painel: { Args: { p_espaco: string; p_competencia: string }; Returns: unknown };
+      /** 2.3 (0073) -- gasto por setor; exige ver_dre_analises. */
+      gasto_por_setor: { Args: { p_espaco: string; p_de: string; p_ate: string }; Returns: unknown };
+      /** 2.1/2.6 (0073) -- orçado × realizado por centro. */
+      orcado_versus_realizado: { Args: { p_espaco: string; p_competencia: string }; Returns: unknown };
+      /** 12.1-12.5 (0073) -- o bloco Caixa e os itens de Contas do Hoje. */
+      resumo_de_contas: { Args: { p_espaco: string }; Returns: unknown };
+      /** 4.2/4.7 (0073) -- o bloco Comercial. */
+      resumo_comercial: { Args: { p_espaco: string; p_competencia: string }; Returns: unknown };
+      /** 5.1/5.3/5.6 (0073) -- o bloco Vendas. */
+      resumo_de_vendas: { Args: { p_espaco: string; p_competencia: string }; Returns: unknown };
+      /** 6.2/6.4/9.3 (0073) -- o bloco Contratos. */
+      resumo_de_contratos: { Args: { p_espaco: string }; Returns: unknown };
+      /** 10.2/10.4/8.6 (0073) -- o bloco Faturamento. */
+      resumo_de_faturamento: { Args: { p_espaco: string; p_competencia: string }; Returns: unknown };
+      /** 8.2/8.3 (0073) -- o bloco Suporte. */
+      resumo_de_suporte: { Args: { p_espaco: string; p_competencia: string }; Returns: unknown };
+      /** D21 (0072) -- grava o placar do dia, unindo com o que já está gravado. */
+      registrar_placar_do_hoje: { Args: { p_espaco: string; p_vistas: string[]; p_zeradas: string[] }; Returns: unknown };
     };
     Enums: {
       tipo_conta: Conta['tipo'];
