@@ -1,0 +1,115 @@
+/** @jsxImportSource react */
+// Ver o comentário em `components/ui/movimento.tsx` (D-P6): sem esta
+// anotação, o `.tsx` renderiza com o JSX-runtime FALSO do próprio Playwright.
+import { useEffect, useRef, useState } from 'react';
+import { useHojeDoEspaco, useMeuVinculo, usePreferenciasDoPainel, useRegistrarPlacar, useFaixaHoje } from '../../../../lib/hooks';
+import type { IdDoItemDoHoje, ModuloDoHoje, PlacarDoDia } from '../../../../lib/painel/tipos';
+import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
+import { useMesAtivo } from '../../mesAtivoContexto';
+import { itemAoAlcance } from './destinosDoHoje';
+import { AREA_DO_MODULO, atualizarFaixaViva, itensExibidos } from './modeloDaFaixa';
+import type { ItemExibido, MemoriaDaFaixa } from './modeloDaFaixa';
+import { montarFaixa, novidadesDoPlacar, placarDoDia, precisaGravarPlacar, unirPlacarLocal } from './reguaDoHoje';
+import { VistaDaFaixa } from './vistas/VistaDaFaixa';
+
+const TEMPO_DA_NOVA_MS = 4_000;
+const TEMPO_DO_RESOLVIDO_MS = 1_600;
+const TEMPO_DA_TRAVESSIA_MS = 1_800;
+
+/**
+ * A faixa Hoje (spec §5.4): os MESMOS resumos dos blocos (`useFaixaHoje`,
+ * `useQueries`), só dos módulos que o cargo vê. Viva a cada resposta (§8.3),
+ * fala uma vez por atualização (§8.6) e guarda o placar do dia no banco (D21).
+ */
+export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
+  const { competencia } = useMesAtivo();
+  const { hoje } = useHojeDoEspaco();
+  const { vinculo } = useMeuVinculo();
+  const menos = useMenosMovimento();
+  const fontes = useFaixaHoje(modulos, competencia);
+  const preferencias = usePreferenciasDoPainel();
+  const registrar = useRegistrarPlacar();
+
+  const aoAlcance = (id: IdDoItemDoHoje) => itemAoAlcance(vinculo, id);
+  const faixa = montarFaixa(fontes, aoAlcance);
+  //  TODOS os tipos (inclusive zero): é o zero que diz "resolvido" (§5.4).
+  const todas = fontes.flatMap((f) => f.pendencias ?? []).filter((i) => aoAlcance(i.id));
+  const chave = todas.map((i) => `${i.id}:${i.quantidade}`).join('|');
+  const exibidos = hoje === null ? [] : itensExibidos(faixa.itens, fontes, hoje);
+
+  const memoria = useRef<MemoriaDaFaixa | null>(null);
+  const ultimosExibidos = useRef<ItemExibido[]>([]);
+  const pendentes = useRef<{ dia: string | null; vistas: Set<IdDoItemDoHoje>; zeradas: Set<IdDoItemDoHoje> }>({
+    dia: null,
+    vistas: new Set(),
+    zeradas: new Set(),
+  });
+  const [mensagem, setMensagem] = useState('');
+  const [novas, setNovas] = useState<ReadonlySet<IdDoItemDoHoje>>(new Set());
+  const [resolvidos, setResolvidos] = useState<ItemExibido[]>([]);
+  const [atravessados, setAtravessados] = useState<ReadonlyMap<IdDoItemDoHoje, number>>(new Map());
+  const [placarLocal, setPlacarLocal] = useState<PlacarDoDia | null>(null);
+
+  useEffect(() => {
+    if (faixa.carregando || hoje === null) return;
+    const anterior = memoria.current;
+    const r = atualizarFaixaViva(anterior, todas, competencia);
+    memoria.current = r.memoria;
+    setMensagem(r.mensagem);
+
+    if (!menos) {
+      const entraram = r.mudancas.flatMap((mu) => (mu.tipo === 'entrou' ? [mu.id] : []));
+      const zeraram = r.mudancas.flatMap((mu) => (mu.tipo === 'zerou' ? [mu.id] : []));
+      const travessias = r.mudancas.flatMap((mu) => (mu.tipo === 'atravessou' ? [{ id: mu.para, quantidade: mu.quantidade }] : []));
+      if (entraram.length > 0) {
+        setNovas(new Set(entraram));
+        window.setTimeout(() => setNovas(new Set()), TEMPO_DA_NOVA_MS);
+      }
+      if (zeraram.length > 0) {
+        const saindo = ultimosExibidos.current.filter((e) => zeraram.includes(e.id));
+        setResolvidos(saindo);
+        window.setTimeout(() => setResolvidos([]), TEMPO_DO_RESOLVIDO_MS);
+      }
+      if (travessias.length > 0) {
+        setAtravessados(new Map(travessias.map((t) => [t.id, t.quantidade])));
+        window.setTimeout(() => setAtravessados(new Map()), TEMPO_DA_TRAVESSIA_MS);
+      }
+    }
+    ultimosExibidos.current = exibidos;
+
+    //  O placar (D21): acumula o que ainda não foi gravado; só grava com novidade.
+    if (pendentes.current.dia !== hoje) pendentes.current = { dia: hoje, vistas: new Set(), zeradas: new Set() };
+    const novidades = novidadesDoPlacar(anterior?.itens ?? null, todas);
+    for (const id of novidades.vistas) pendentes.current.vistas.add(id);
+    for (const id of novidades.zeradas) pendentes.current.zeradas.add(id);
+    const aEnviar = { vistas: [...pendentes.current.vistas], zeradas: [...pendentes.current.zeradas] };
+    const salvo = preferencias.data?.placar_do_dia ?? null;
+    if (precisaGravarPlacar(salvo, hoje, aEnviar)) {
+      setPlacarLocal((antes) => unirPlacarLocal(antes ?? salvo, hoje, aEnviar));
+      registrar.mutate(aEnviar, {
+        onSuccess: () => {
+          pendentes.current = { dia: hoje, vistas: new Set(), zeradas: new Set() };
+        },
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chave, faixa.carregando, hoje, competencia]);
+
+  const salvo = preferencias.data?.placar_do_dia ?? null;
+  const exibido = hoje !== null && placarLocal !== null && placarLocal.dia === hoje ? unirPlacarLocal(salvo, hoje, placarLocal) : salvo;
+  const placar = hoje === null ? { resolvidas: 0, total: 0, celulas: [] } : placarDoDia(exibido, hoje);
+
+  return (
+    <VistaDaFaixa
+      carregando={faixa.carregando || hoje === null}
+      vazia={faixa.vazia}
+      falhas={faixa.fontesComFalha.map((m) => AREA_DO_MODULO[m])}
+      trilhas={faixa.trilhas.map((t) => ({ trilha: t.trilha, filas: t.filas, itens: exibidos.filter((e) => e.trilha === t.trilha) }))}
+      resolvidos={resolvidos}
+      novas={novas}
+      atravessados={atravessados}
+      placar={placar}
+      mensagem={mensagem}
+    />
+  );
+}

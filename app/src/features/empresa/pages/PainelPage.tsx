@@ -14,6 +14,7 @@ import { LIMITE_MESES_FUTURO, mesCorrente, useMesAtivo } from '../mesAtivoContex
 import { mesesDaRegua } from '../components/painel/barraDoPainel';
 import { BarraDoPainel } from '../components/painel/BarraDoPainel.tsx';
 import { modulosDaFaixaAoAlcance } from '../components/painel/destinosDoHoje';
+import { FaixaHoje } from '../components/painel/FaixaHoje';
 import { FrenteDoTempo } from '../components/painel/FrenteDoTempo.tsx';
 import { ListaDeBlocos } from '../components/painel/ListaDeBlocos';
 import {
@@ -28,8 +29,9 @@ import {
  * Painel (microprocessos `12.5` fluxo de caixa e `2.5` forecast — ver
  * `docs/MAPA-DE-PROCESSOS.md`), spec `2026-09-26-painel-novo-design.md`.
  *
- * Em cima, a faixa Hoje (o que pede ação em todas as áreas, Task 20);
- * embaixo, os onze blocos do registro (`registroDeBlocos.ts`), cada um
+ * Em cima, a faixa Hoje (o que pede ação em todas as áreas, só dos módulos
+ * que o cargo vê — sem nenhum, ela não aparece, §9.4); embaixo, os onze
+ * blocos do registro (`registroDeBlocos.ts`), cada um
  * somado NO BANCO por uma função que devolve um `jsonb` (0073), na ordem do
  * vínculo × preferências da pessoa (`preferencias_do_painel`, 0072).
  *
@@ -71,6 +73,8 @@ export function PainelPage() {
               todosRecolhidos={todosRecolhidos}
               aoAlternarTodos={() => definirTodos(efetiva.visiveis, !todosRecolhidos)}
             />
+
+            {layout.mostrarFaixa ? <FaixaHoje modulos={modulosDaFaixa} /> : null}
 
             {preferencias.isError ? (
               <p role="status" className="text-xs text-text-muted">
