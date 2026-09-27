@@ -3,10 +3,11 @@
 **Data:** 26/09/2026 · **Base:** worktree `contas`, branch `worktree-contas`, HEAD `ba23570`
 (= `origin/master` + 1 commit de docs com as propostas visuais, a pesquisa e o inventário)
 · **Migrations desta fase:** `0072` e `0073` (a última aplicada em produção é a `0071`)
-· **Status:** **revisão 2, 27/09** — sobre o commit `5f699b2` (revisão 1): as vinte
-recomendações da §13 foram **aceitas pelo dono** e viraram as decisões D13–D32 (§2.1), e os
-dez achados da auditoria externa (Gemini e Codex) foram conferidos no código e consertados no
-lugar (o registro está na §14.1). Pronta para o plano.
+· **Status:** **revisão 3, 27/09** — sobre o commit `b0631b7` (revisão 2). Na revisão 2, as
+vinte recomendações da §13 foram **aceitas pelo dono** (D13–D32, §2.1) e os dez achados da
+auditoria externa foram consertados (§14.1). Na revisão 3, o dono fechou a última pendência
+(D33) e os cinco achados da re-auditoria do Codex foram consertados (§14.1). **Nada aberto para
+o dono.** Pronta para o plano.
 
 **Microprocessos** (`docs/MAPA-DE-PROCESSOS.md`): o Painel atende **`12.5` fluxo de caixa** e
 **`2.5` forecast e previsibilidade** (linha "Painel" da tabela de abas, `MAPA:28`). Ele
@@ -28,7 +29,7 @@ spec e o plano da Escala 1 no worktree `escala`
 | § | Assunto |
 |---|---|
 | 1 | O problema, medido |
-| 2 | Decisões do dono (D1–D12, e D13–D32 de 27/09) — fechadas, não reabrir |
+| 2 | Decisões do dono (D1–D12, e D13–D33 de 27/09) — fechadas, não reabrir |
 | 3 | Escopo: o que entra, o que fica fora e o tamanho declarado |
 | 4 | Pesquisa de mercado — o que sustenta cada decisão, e onde não há evidência |
 | 5 | Arquitetura: página, registro de blocos, faixa Hoje, personalização, recolher |
@@ -39,8 +40,8 @@ spec e o plano da Escala 1 no worktree `escala`
 | 10 | Testes, roteiro manual e portão |
 | 11 | Riscos, em ordem de dano |
 | 12 | Dívidas que a fase abre (312 em diante) e o que a Escala 1 passa a cobrir |
-| 13 | Decisões — as vinte da revisão 1, fechadas em 27/09, e o que ainda pede o dono |
-| 14 | Divergências registradas (spec × B2 × Escala 1) e os achados da auditoria da revisão 1 |
+| 13 | Decisões — as vinte da revisão 1 e a da revisão 2, todas fechadas em 27/09 |
+| 14 | Divergências registradas (spec × B2 × Escala 1) e os achados das duas auditorias |
 
 ---
 
@@ -97,7 +98,7 @@ O dono **aceitou todas as recomendações** da §13 da revisão 1, em três bloc
 (D14, D15, D16, D21, D22, D23, D24, D32), números (D13, D17, D18, D19, D25, D26, D27, D31) e
 interação (D28, D29, D30) — e **confirmou** a D20 (mesmo período). Registro do orquestrador,
 27/09: *"aceitou a recomendação"*, em todas. Numeração: a antiga "decisão aberta N" é a
-**D(N+12)**.
+**D(N+12)**. A **D33** fechou, no mesmo dia, a única confirmação que a revisão 2 abriu (§13.2).
 
 | # | Decisão (27/09, dono aceitou a recomendação) | Onde vira contrato |
 |---|---|---|
@@ -120,7 +121,8 @@ interação (D28, D29, D30) — e **confirmou** a D20 (mesmo período). Registro
 | D29 | No toque, tocar no gráfico **abre o módulo** (sem mira) | §8.3 |
 | D30 | **Sem alternador** "menos movimento" dentro do app nesta fase | §3.2 |
 | D31 | "Faturado no mês" é o **bruto emitido** (nota de crédito não abate) | §6.8 |
-| D32 | Item do Hoje segue a **régua do `ver`** (D5), mesmo para quem não tem o verbo de ação | §5.4 |
+| D32 | Item do Hoje segue a **régua do `ver`** (D5), mesmo para quem não tem o verbo de ação. *Leitura (revisão 3):* o `ver` que conta é o que a **fila de destino** exige; duas filas exigem mais que o `ver` do módulo (cobranças a faturar: `ver_contratos`; horas a faturar: `faturar`) | §5.4 |
+| D33 | **Fila de destino com mais linhas do que cabe numa consulta:** nesta fase, só o aviso *"Mostrando N de M"*; a paginação completa fica na Escala 1 (27/09, o dono escolheu a recomendação da §13.2 da revisão 2) | §8.9 |
 
 **O que essas decisões acrescentaram ao escopo** (medido em §3.3): D21 põe uma coluna e uma
 RPC de gravação atômica do placar; D23 põe dois tipos de item (a faixa passa de dezesseis para
@@ -190,9 +192,9 @@ A fase é grande, e isso está aceito. **Não há corte de escopo nesta spec.**
 | Enum/verbo novo | **nenhum** (`permissoes.spec.ts` não muda de regra) |
 | Bibliotecas novas | **2** (`motion`, `@dnd-kit/sortable`) |
 | Componentes novos ou reescritos | ~**42** arquivos: 11 blocos, 5 da faixa Hoje (com o placar), 8 do sistema de motion, 4 do modo Personalizar, o `Recolhivel` evoluído, o aviso compartilhado "Mostrando N de M", a página, serviços, hooks, leitores e puras |
-| Telas de outros módulos tocadas | **6** (os destinos filtrados da §8.9, cada um com o aviso de lista parcial) + o contexto do mês ativo (`irPara`, D28) |
-| Testes | ~**14** arquivos unit, **2** arquivos PGlite (~95 casos), **1** fumaça de browser, ~**12** specs visuais migrados, roteiro manual de 5 passos |
-| **Tarefas estimadas no plano** | **18 de execução + 1 de aplicação em produção** (lista em §10.7) — as decisões de 27/09 e os consertos da auditoria cabem nas tarefas que já existiam, que ficam maiores (T1, T2, T5, T8, T13 e T16) |
+| Telas de outros módulos tocadas | **6** (os destinos filtrados da §8.9: Contas com **quatro** parâmetros — `faixa`, `cartoes`, `conciliacao` e o `aba` que já existia —, e o aviso de lista parcial nas seis listas que podem ser cortadas) + o contexto do mês ativo (`irPara`, D28) |
+| Testes | ~**15** arquivos unit (inclui o teste-armadilha dos destinos), **2** arquivos PGlite (~95 casos), **1** fumaça de browser, ~**12** specs visuais migrados, roteiro manual de 5 passos |
+| **Tarefas estimadas no plano** | **18 de execução + 1 de aplicação em produção** (lista em §10.7) — as decisões de 27/09 e os consertos da auditoria cabem nas tarefas que já existiam, que ficam maiores (T1, T2, T4, T5, T8, T13 e T16) |
 
 É **maior que a fase Hierarquia** (12 tarefas) em front e **comparável à Fiscal** em SQL.
 
@@ -359,12 +361,12 @@ lista não se reembaralha a cada atualização, o que o motion precisa):
 
 | Trilha | Significado | Tipos |
 |---|---|---|
-| **Atrasado** | o prazo já passou | títulos a pagar vencidos · títulos a receber vencidos · fatura de cartão vencida · chamados com SLA estourado · oportunidades com fechamento vencido · contratos vencidos sem renovação · encerramentos de contrato vencidos |
-| **Em risco** | vence nos próximos 7 dias, ou está perto de estourar | títulos a pagar nos próximos 7 dias · a receber nos próximos 7 dias · fatura de cartão vencendo em 7 dias · chamados em risco de estourar o SLA · chamados sem responsável · contratos no prazo de aviso de vencimento |
+| **Atrasado** | o prazo já passou | títulos a pagar vencidos · títulos a receber vencidos · cartões com fatura vencida · chamados com SLA estourado · oportunidades com fechamento vencido · contratos vencidos sem renovação · encerramentos de contrato vencidos |
+| **Em risco** | vence nos próximos 7 dias, ou está perto de estourar | títulos a pagar nos próximos 7 dias · a receber nos próximos 7 dias · cartões com fatura vencendo em 7 dias · chamados em risco de estourar o SLA · chamados sem responsável · contratos no prazo de aviso de vencimento |
 | **Na fila** | trabalho a fazer, sem prazo estourando | pedidos com desconto esperando aprovação · contratos em análise · cobranças a faturar · horas a faturar · conciliações abertas |
 
 A régua é a da B2 (`proposta-B2.html:2628-2644`), aceita pelo dono (D14), com quatro
-acréscimos: **a receber nos próximos 7 dias** e **fatura de cartão vencida**, que a tabela da D4
+acréscimos: **a receber nos próximos 7 dias** e **cartões com fatura vencida**, que a tabela da D4
 exige e a B2 não desenhou (a B2 só tinha "a pagar"), e os **dois de contrato** da D23.
 
 **O contador de cada trilha conta filas** (tipos com quantidade > 0), não itens (D15). **A
@@ -376,6 +378,28 @@ receber e valor estimado de oportunidade daria um número sem significado contá
 caminho: `ABRIR FILA › Contas › A pagar · vencidos` (B2). O item segue a régua do `ver` (D5,
 D32): quem vê o módulo vê o item, mesmo sem o verbo de ação — o destino mostra a fila, e a aba
 já esconde o botão de quem não pode agir.
+
+**A leitura da D32, com as duas exceções nomeadas (revisão 3).** A régua da Hierarquia é *"aba,
+rota e linha do banco na mesma régua"*: o `ver` que decide o item é o que **a fila de destino
+exige para mostrar as linhas dela**. Em dezesseis dos dezoito tipos essa exigência é
+exatamente o `ver` do módulo, e a D32 vale como está. Em **dois**, a própria linha do banco
+exige mais que o `ver` do módulo — e aí **o item aparece para quem a fila de destino mostra**,
+nunca para quem abriria uma fila vazia:
+
+| Item | A fila de destino exige | Onde isso está no banco e na tela |
+|---|---|---|
+| `faturamento.cobrancas_a_faturar` | `ver_faturamento` (rota) **e `ver_contratos`** | as cobranças delegam a `contratos` (`contrato_cobrancas_select`, `0071:157-164`); sem o verbo, a lista da aba volta vazia (nota de domínio da spec da Hierarquia: *"quem FATURA precisa de `ver_contratos`"*) |
+| `faturamento.horas_a_faturar` | `ver_faturamento` (rota) **e `faturar`** no alcance | a aba lê as horas **só** pela RPC `horas_a_faturar` (`FaturamentoPage.tsx:105`), cujo portão exige `faturar` (`0071:1389-1391`); sem o verbo, a RPC levanta `42501` e a aba não mostra hora nenhuma |
+
+Isto **não reabre a D32**: a D32 impede esconder o item de quem **vê a fila e não pode agir**
+(quem tem `ver_vendas` e não `aprovar_desconto` vê os pedidos com desconto e o item deles); as
+duas exceções são casos em que a pessoa **não vê a fila**, e mostrar o item seria anunciar
+pendência que o destino não exibe. Conferido item a item para os outros dezesseis: o destino
+exige só o `ver` do módulo (títulos, cartões e conciliação — `ver_contas`; fila do Suporte —
+`ver_suporte`; oportunidades — `ver_comercial`; pedidos — `ver_vendas`, e a regra de alçada da
+D24 lê `espaco_membros` e `cargos`, que todo membro lê; contratos — `ver_contratos`). A pura
+`itemAoAlcance(vinculo, id)` decide com a mesma tabela, e o banco decide igual (as duas partes
+voltam `null`, §6.8).
 
 **O placar "zerar a faixa"** (D21): *"x de y filas resolvidas"*, uma célula por fila na cor da
 trilha (B2). **Resolvida** = um tipo que apareceu hoje com quantidade > 0 e depois zerou. O
@@ -673,9 +697,16 @@ levanta `42501` sem o verbo, e aqui a falta do verbo é `null`, não erro.
               primeira_negativa: date | null },
   proximos: [ { transacao_id: uuid, tipo: 'entrada' | 'saida', descricao: text, data: date,
                 saldo_cent } ] (até 5),
+  conciliacoes_abertas: [ { conta_id: uuid, nome: text, data_referencia: date } ]
+                        (uma por conta no máximo, da mais antiga para a mais nova),  -- revisão 3
   pendencias: [ ItemDoHoje ] }   -- contas.pagar_vencidos, receber_vencidos, cartao_vencida,
                                  --   pagar_7d, receber_7d, cartao_7d, conciliacao_aberta (§6.10)
 ```
+
+`conciliacoes_abertas` existe para o **destino** do item de conciliação (§8.9): a tela de Contas
+lê dali quais contas filtrar, da mesma resposta que deu a contagem — as duas nunca discordam.
+É limitada pelo número de contas (no máximo uma aberta por conta, `uq_conciliacoes_aberta`,
+`0068:121`).
 
 | Número | Fórmula | Fonte | Escopo |
 |---|---|---|---|
@@ -728,7 +759,7 @@ da auditoria, §14.1).
 | Ganhos no mês | `count` e `Σ valor_estimado` com `estagio = 'ganho'` e `data_fechamento` no mês ativo → `mes.ganhos_quantidade`, `mes.ganhos_valor_cent` |
 | Perdidas no mês | `count` com `estagio = 'perdido'` e `data_fechamento` no mês ativo → `mes.perdidos_quantidade` |
 | Taxa de ganho | pura no cliente, `taxaDeGanho(ganhos_quantidade, perdidos_quantidade)` = `ganhos / (ganhos + perdidas)`; denominador zero → `—` |
-| Comparação | ganhos (quantidade e valor) e taxa, nos dois recortes da §6.1 |
+| Comparação | ganhos (quantidade e valor) e taxa, nos dois períodos da §6.1 |
 
 ⚠️ **`data_fechamento` é preenchida pela tela, e o banco não a exige** (`0052:138-139`: *"O banco
 NAO policia a combinacao"*). Ganho sem data **não entra** no mês — não se inventa a data. Um
@@ -759,7 +790,7 @@ cliente (a regra da divisão por zero num lugar só).
 | Pedidos aprovados no mês (quantidade e valor) | pedidos com `status = 'aprovado'` e `aprovado_em` (no fuso da empresa) no mês ativo; **valor = `Σ pedido_parcelas.valor`** — as parcelas nascem na aprovação com o total recalculado no servidor, e é a mesma base da comissão (`0055_vendas_fase2.sql:300-303`) |
 | Ticket médio | puro no cliente: valor / quantidade; quantidade zero → `—` |
 | Comissões do mês | `Σ pedido_comissoes.valor` com `cancelada_em is null`, dos pedidos aprovados no mês ativo. É a **comissão apurada** na aprovação (`5.6`), não a liberada pelo recebimento |
-| Comparação | quantidade, valor, ticket e comissões, nos dois recortes da §6.1 |
+| Comparação | quantidade, valor, ticket e comissões, nos dois períodos da §6.1 |
 
 **A régua de alçada de desconto — existe, e é esta.** Não há alçada percentual por cargo. O que
 existe:
@@ -865,7 +896,7 @@ dos itens na emissão (`0060:1200-1206`: `sum(fi.valor) <> v_total` → `55000`)
 | Atrasadas de meses anteriores | idem com `vencimento < 1º dia do mês de hoje` → `a_faturar.anteriores`. O bloco mostra a linha *"(c) ATRASADAS DE MESES ANTERIORES ······ N · R$ X"* quando `quantidade > 0` **e o mês ativo é o mês corrente** (em outro mês ela se sobreporia ao "a faturar em {mês}" daquele mês); o dado vem sempre, a linha é que se esconde | idem |
 | A faturar até o fim do mês corrente (a faixa) | idem com `vencimento <= último dia do mês de hoje` → `a_faturar.ate_fim_do_mes_corrente` — **é o item do Hoje** (§6.10), e o rótulo diz o recorte (§5.4) | idem |
 | Horas a faturar (de hoje) | `avulsos_minutos` = `Σ minutos` dos apontamentos avulsos faturáveis ainda não fechados nem faturados; `excedente_minutos` = `round(Σ excedente_horas × 60)` dos fechamentos `fechado` com `valor_excedente > 0` ainda não faturados; `valor_cent` = `round(avulsos_minutos × valor_hora_avulsa × 100 / 60)` + `Σ round(valor_excedente × 100)` — **os mesmos conjuntos e as mesmas pernas de escopo de `horas_a_faturar`** (`0071:1392-1429`) | 🔴 **exige `faturar` no alcance**, como `horas_a_faturar` exige (`0071:1389-1391`). É a regra "o Painel não mostra o que a aba não mostra": a aba lê horas por essa RPC. Sem o verbo → `null`. `valor_hora_avulsa` nulo e minutos avulsos > 0 → `valor_cent` **`null`** (D17: não se inventa R$ 180/h, §14.2) |
-| Comparação | faturado, nos dois recortes da §6.1 | — |
+| Comparação | faturado, nos dois períodos da §6.1 | — |
 
 **Escopo:** faturado pelo recorte de **`fatura_itens_select`** (acima); cobranças pela delegação a
 `contratos_select`; horas pelas pernas de `horas_a_faturar`. **Paridade com a tela:** a soma do
@@ -903,7 +934,7 @@ segmento.
 | Abertos por situação de SLA | abertos (como a fila) agrupados por `estado_de_sla(criado_em, resolucao_vence_em, resolvido_em, status = 'aguardando_cliente', now())` — **a expressão da view, literal**: `no_prazo`, `em_risco`, `estourado`, e `pausado` (aguardando o cliente; o quarto segmento, neutro — D25) |
 | Sem responsável | abertos com `responsavel_id is null` |
 | % dentro do SLA no mês | entre os chamados com `resolvido_em` (fuso da empresa) no mês ativo e status diferente de `cancelado`, contados em `mes.resolvidos_cumprido` e `mes.resolvidos_com_atraso` pelo `estado_de_sla` da resolução; o percentual é a pura `percentualNoSla(cumprido, com_atraso)` do cliente; nenhum resolvido → `—` |
-| Comparação | %, nos dois recortes da §6.1, em p.p. |
+| Comparação | %, nos dois períodos da §6.1, em p.p. |
 
 ⚠️ **O SLA de primeira resposta não entra** no bloco nem no Hoje: a fila da aba filtra só pela
 resolução (`services/suporte.ts:144`), e o destino do Hoje tem de mostrar a mesma lista. Dívida
@@ -923,14 +954,14 @@ régua (Atrasado, Em risco, Na fila), que é a ordem de exibição dentro de cad
 |---|---|---|---|---|---|
 | `contas.pagar_vencidos` | `resumo_de_contas` | `transacoes` com `tipo = 'saida'`, `not efetivada`, `transferencia_id is null`, `saldo_do_titulo(id) > 0`, `data - hoje < 0` | `Σ saldo` | `ver_contas` | `transacoes_select` literal (`0071:960-964`) |
 | `contas.receber_vencidos` | idem | idem com `tipo = 'entrada'` | `Σ saldo` | idem | idem |
-| `contas.cartao_vencida` | idem | `fatura_de_cartao` com `paga_em is null`, **`total > 0`** e `vencimento < hoje` (`0068_contas_fase2.sql:516-546`) | `Σ total` | idem | `fatura_de_cartao_select` delega a `contas` (`0068:579-586`) → `contas_select` (`0071:420-425`) |
+| `contas.cartao_vencida` | idem | **cartões**, não faturas (revisão 3): contas `tipo = 'cartao'` e `not arquivada` cuja **fatura a pagar** — a mais antiga com `paga_em is null`, a regra única de `faturaAPagar` (`faturasDoCartao.ts:14-20`), `order by vencimento` — tem **`total > 0`** e `vencimento < hoje` (`0068_contas_fase2.sql:516-546`). É exatamente o que o bloco do cartão desenha: um cartão por linha, com a fatura que essa função escolhe, e só os ativos (`CartaoDeCredito.tsx:58`); contar faturas faria o item dizer 2 onde a fila mostra 1 — a divergência que a revisão da fase 1 já tinha achado nesta mesma tela (`faturasDoCartao.ts:7-12`) | `Σ total` da fatura a pagar de cada cartão contado | idem | `fatura_de_cartao_select` delega a `contas` (`0068:579-586`) → `contas_select` (`0071:420-425`) |
 | `suporte.sla_estourado` | `resumo_de_suporte` | abertos com `sla_resolucao = 'estourado'` (§6.9) | — | `ver_suporte` | `chamados_select` |
 | `comercial.fechamento_vencido` | `resumo_comercial` | abertas com `data_prevista < hoje` | `Σ valor_estimado` | `ver_comercial` | `oportunidades_select` |
 | `contratos.vencido` (D23) | `resumo_de_contratos` | a situação **`vencido`** de `situacaoDoContrato`, literal: `status = 'vigente'`, já iniciado, `aviso_encerramento_em is null`, `data_fim is not null` e `data_fim < hoje` | receita recorrente deles, "/mês" | `ver_contratos` | `contratos_select` |
 | `contratos.encerramento_vencido` (D23) | idem | a situação **`encerramento_vencido`**: `status = 'vigente'`, já iniciado, `aviso_encerramento_em is not null` e `aviso_encerramento_em < hoje` (o contrato avisado que ninguém efetivou — *"encerramento vencido — efetive"*, `ContratosPage.tsx`, docblock) | receita recorrente deles, "/mês" | idem | idem |
 | `contas.pagar_7d` | `resumo_de_contas` | como `pagar_vencidos`, com `0 <= data - hoje <= 7` | `Σ saldo` | `ver_contas` | idem Contas |
 | `contas.receber_7d` | idem | idem com `entrada` | `Σ saldo` | idem | idem |
-| `contas.cartao_7d` | idem | `fatura_de_cartao` com `paga_em is null`, **`total > 0`** e `0 <= vencimento - hoje <= 7` | `Σ total` | idem | idem |
+| `contas.cartao_7d` | idem | **cartões** como em `cartao_vencida`, com a fatura a pagar de **`total > 0`** e `0 <= vencimento - hoje <= 7` | `Σ total` da fatura a pagar de cada cartão contado | idem | idem |
 | `suporte.sla_em_risco` | `resumo_de_suporte` | abertos com `sla_resolucao = 'em_risco'` | — | `ver_suporte` | idem |
 | `suporte.sem_responsavel` | idem | abertos com `responsavel_id is null` | — | idem | idem |
 | `contratos.aviso_vencimento` | `resumo_de_contratos` | a situação **`a_vencer`** de `situacaoDoContrato`, literal: `status = 'vigente'`, já iniciado, `aviso_encerramento_em is null`, `data_fim is not null`, `data_fim >= hoje` e `data_fim - hoje <= aviso_dias` | receita recorrente deles, "/mês" | `ver_contratos` | `contratos_select` |
@@ -954,8 +985,11 @@ não mudam.
 (`0069_contas_travas.sql:783`, comentário de `gerar_fatura_de_cartao`): uma fatura cujas
 compras já foram todas baixadas, ou um ciclo sem compra, fica com `total = 0` e `paga_em`
 nulo. Contá-la faria o Hoje dizer *"1 fatura de cartão vencida — R$ 0,00"*, pedindo ação sobre
-nada. **Os dois itens de cartão exigem `total > 0`**, e um caso de teste prova (fatura zerada
-fora, âncora: fatura de R$ 0,01 dentro).
+nada. **Os dois itens de cartão exigem que a fatura a pagar do cartão tenha `total > 0`**, e um
+caso de teste prova (fatura zerada fora, âncora: fatura de R$ 0,01 dentro). Como a fatura a
+pagar é a mais antiga não paga (`faturaAPagar`), um cartão cuja fatura mais antiga está zerada
+não conta, mesmo com outra fatura depois — é o que a tela mostra para ele, e o item não promete
+o que a fila não exibe.
 
 ⚠️ **"Conciliação aberta" é a conciliação aberta, não linhas de extrato.** A B2 mostrava *"17
 lançamentos a conciliar"* (`proposta-B2.html:2640`), mas o extrato é lido no navegador e **não
@@ -1510,8 +1544,8 @@ valor desconhecido cai no padrão):
 |---|---|---|
 | `contas.pagar_vencidos` / `receber_vencidos` | `/empresa/contas?aba=pagar\|receber&faixa=vencidos#bloco-titulos` | parâmetro `faixa` (`vencidos`, `7dias`) no bloco de títulos, que mostra só aquele recorte com o aviso "filtrado: vencidos · limpar". Hoje há só `?aba=` (`destinoDeTitulo.ts:33-35`) |
 | `contas.pagar_7d` / `receber_7d` | `...&faixa=7dias#bloco-titulos` | idem (a janela de 7 dias da §6.10) |
-| `contas.cartao_vencida` / `cartao_7d` | `/empresa/contas#bloco-contas` | nada: a âncora já abre o bloco (fase 1) |
-| `contas.conciliacao_aberta` | `/empresa/contas#bloco-conciliacao` | nada |
+| `contas.cartao_vencida` / `cartao_7d` | `/empresa/contas?cartoes=vencida\|7dias#bloco-contas` | parâmetro **`cartoes`** (revisão 3): o bloco do cartão (`CartaoDeCredito.tsx`, que hoje desenha todo cartão ativo, `:58`) mostra **só os cartões** cuja fatura a pagar (`faturaAPagar`) casa o recorte — `vencida`: `total > 0` e vencimento antes de hoje; `7dias`: `total > 0` e vencimento de hoje a hoje + 7 —, com o aviso *"filtrado: faturas vencidas · limpar"*, e o "hoje" de `useHojeDoEspaco`. A pura `cartaoNoRecorte(fatura, recorte, hoje)` é a mesma regra do SQL (caso de paridade). A âncora `#bloco-contas` já abre as **duas** seções dela, `contas` e `cartao` (`blocosDeContas.ts:42`) |
+| `contas.conciliacao_aberta` | `/empresa/contas?conciliacao=abertas#bloco-conciliacao` | parâmetro **`conciliacao`** (revisão 3): o painel de conciliação já recebe a conta de fora (`PainelDeConciliacao({ contaId })`, `PainelDeConciliacao.tsx:89`, com o estado inicial em `:105`) e hoje a `ContasPage` passa `null` (`ContasPage.tsx:389`), caindo na primeira conta conciliável (`:106`). Com `?conciliacao=abertas`, a `ContasPage` passa a conta da conciliação aberta **mais antiga** e o seletor do painel lista **só as contas com conciliação aberta** — as de `resumo_de_contas.conciliacoes_abertas` (§6.3), da mesma resposta que deu a contagem —, com o aviso *"filtrado: conciliações abertas · limpar"* |
 | `suporte.sla_estourado` / `sla_em_risco` | `/empresa/suporte?sla=estourado\|em_risco` | o filtro da fila (`FiltroDaFila`, `services/suporte.ts:55-57`) passa a nascer da URL; hoje é só estado (`SuportePage.tsx:61-62`) |
 | `suporte.sem_responsavel` | `/empresa/suporte?responsavel=sem` | idem |
 | `comercial.fechamento_vencido` | `/empresa/comercial?aba=oportunidades&filtro=fechamento_vencido` | parâmetro `filtro` na lista de oportunidades |
@@ -1536,9 +1570,27 @@ mesma `queryKey`, servida do cache; o destino não faz conta própria), e **nenh
 visível aparece como total**. Componente compartilhado `AvisoDeListaParcial`, com
 `data-lista-parcial` para o teste.
 
+**Onde o aviso é obrigatório — as seis listas que o PostgREST pode cortar**, uma por tela de
+destino, e o arquivo que a desenha:
+
+| Tela | Lista (a leitura que pode passar de 1.000 linhas) | Arquivo |
+|---|---|---|
+| Contas | títulos filtrados por `faixa` (a view `titulos_em_aberto`, `services/titulos.ts:49-64`) | `components/financeiro/TitulosPorFaixa.tsx` |
+| Suporte | a fila (`listarFila`, `services/suporte.ts:137-148`) | `SuportePage.tsx` |
+| Comercial | oportunidades (`useOportunidades`) | `components/OportunidadesDoEspaco.tsx` |
+| Vendas | pedidos (`usePedidos`) | `components/PedidosDoEspaco.tsx` |
+| Contratos | contratos (`useContratos`) | `ContratosPage.tsx` |
+| Faturamento | cobranças faturáveis (`listarCobrancasFaturaveis`, `services/faturamento.ts:252-272`) | `FaturamentoPage.tsx` |
+
+**Não precisam** do aviso, e por quê: os cartões e as conciliações (limitados pelo número de
+contas da empresa, e a conciliação por `uq_conciliacoes_aberta`); as horas a faturar (chegam
+dentro do `jsonb` da RPC `horas_a_faturar`, uma linha só). A lista das seis é **dado** em
+`features/empresa/components/painel/destinosDoHoje.ts` (item → rota, parâmetro, arquivo da
+lista, `listaPodeCortar`), e o teste-armadilha da §10.1 lê dali.
+
 | Caminho | O que custa | O que entrega |
 |---|---|---|
-| **Este (escolhido)**: aviso de lista parcial nos seis destinos | 1 componente + ler a contagem do resumo em 6 telas (dentro da T16) | nenhuma divergência **calada**: a tela diz quantas linhas faltam e de onde vem o número |
+| **Este (D33, escolhido pelo dono em 27/09)**: aviso de lista parcial nas seis listas | 1 componente + ler a contagem do resumo em 6 telas (dentro da T16) | nenhuma divergência **calada**: a tela diz quantas linhas faltam e de onde vem o número |
 | Paginar as seis filas nesta fase | puxar para cá 6 das 20 leituras da Escala 1 (serviço com `Lista<T>`, `count`, ordenação estável, rodapé "N de M" e `optimisticList` na forma nova — as T1, T4, T6 dela), mais ~3 tarefas | a fila completa, página a página |
 
 A paginação fica na Escala 1 porque é a fase inteira dela (D10) e o volume de produção hoje está
@@ -1637,7 +1689,8 @@ responde no comentário de cima: *"consegue ficar vermelha? por qual entrada?"*.
 |---|---|
 | `painel-registro.spec.ts` | `blocosAoAlcance` (dono vê os 11; só Consultor vê `resultado_caixa` + `consultor`; vínculo em voo não vê bloco de módulo), `ordemEfetiva` (id desconhecido cai, verbo tirado cai, bloco novo entra na posição padrão, escondido vai para a gaveta, sem verbo **não** vai), `moverBloco` |
 | `painel-regua-do-hoje.spec.ts` | a trilha de cada um dos 18 tipos; ordem estável; só `quantidade > 0` aparece; faixa vazia só com todas as fontes respondidas; o contador da trilha conta filas (D15) e a trilha não soma dinheiro (D16); o placar "x de y" a partir de `{ vistas, zeradas }` (D21) |
-| `painel-destinos.spec.ts` | as puras dos filtros de destino: `esperaAprovacaoDeDesconto` (autor dono e autor com `aprovar_desconto` saem; autor desligado conta — D24), as quatro situações novas de Contratos, a janela de 7 dias de Contas, o fechamento vencido do Comercial; e `listaParcial(linhas, contagem)` (aviso só quando a lista chega menor, §8.9) |
+| `painel-destinos.spec.ts` | as puras dos filtros de destino: `esperaAprovacaoDeDesconto` (autor dono e autor com `aprovar_desconto` saem; autor desligado conta — D24), as quatro situações novas de Contratos, a janela de 7 dias de Contas, o fechamento vencido do Comercial; `cartaoNoRecorte` (vencida × 7 dias, sobre a fatura de `faturaAPagar`, fatura zerada fora); `itemAoAlcance` (as duas exceções da leitura da D32: cobranças sem `ver_contratos` e horas sem `faturar` somem, os outros dezesseis seguem só o `ver` do módulo); e `listaParcial(linhas, contagem)` (aviso só quando a lista chega menor, §8.9) |
+| `painel-destinos-armadilha.spec.ts` | 🔴 **TESTE-ARMADILHA do aviso de lista parcial** (revisão 3), no molde de `guarda-de-periodo-fechado.spec.ts:119-135` (lê as telas com `readFileSync`, como TEXTO, e cobra âncora positiva). Lê `destinosDoHoje.ts` e, para **cada** destino com `listaPodeCortar`, abre o arquivo da lista e exige: (a) `<AvisoDeListaParcial` presente; (b) a prop `contagem=` ligada a `contagemDoHoje(` — a contagem do resumo, nunca `.length` de lista; (c) o parâmetro de URL que a tabela declara lido (`get(faixa)`, `get(sla)`…). **Âncoras positivas**, para não passar por vacuidade: a lista de destinos com `listaPodeCortar` tem **exatamente os seis** arquivos da §8.9 e cada um existe no disco (`statSync`); a expressão regular **casa** um trecho-modelo correto escrito no próprio teste e **não casa** um trecho-modelo com `contagem={linhas.length}`; e `PainelPage.tsx`, que não desenha fila, **não** casa. **Prova por mutação** registrada no relatório da tarefa: tirar o aviso de uma das seis telas deixa o teste vermelho, com o nome do arquivo na mensagem. É o que pega um destino esquecido sem um segundo teste de browser |
 | `painel-hoje-ou-mes.spec.ts` | a tabela da §6.0a como dado: para cada bloco e linha, "segue o mês" ou "de hoje"; a marca `HOJE` e o texto do leitor de tela quando o mês ativo difere do corrente |
 | `painel-diff-do-hoje.spec.ts` | `diffDoHoje`: entrou, diminuiu, zerou, atravessou, nada mudou; `mensagemAoVivo`: vazia na primeira carga e sem mudança, uma frase agrupada quando muda |
 | `painel-formulas.spec.ts` | `margem`, `ticketMedio`, `taxaDeGanho`, `percentualNoSla` (denominador zero → `null`); `mensalizar` (as cinco periodicidades; `unica` = 0); `periodoDeComparacao` (mês corrente, 31/03 → 28/02 e 29/02, mês passado, mês futuro); `sentidoDaTroca` |
@@ -1698,12 +1751,16 @@ responde no comentário de cima: *"consegue ficar vermelha? por qual entrada?"*.
     mostraria a fatura inteira de R$ 1.000); o dono recebe **R$ 1.000** = `Σ faturas.total`
     (âncora); quem **emitiu** a fatura, mesmo de escopo `setor`, recebe R$ 1.000 (a perna
     `fatura_emitida_por_mim`);
-  - **a faturar em dois recortes**: cobrança de agosto não faturada e cobrança de setembro, com
+  - **a faturar nos três recortes** (`mes`, `anteriores`, `ate_fim_do_mes_corrente`): cobrança de agosto não faturada e cobrança de setembro, com
     hoje em setembro → `a_faturar.mes` (setembro) = 1, `anteriores` = 1,
     `ate_fim_do_mes_corrente` = 2 (a soma das duas, provando que bloco e faixa são medidas
     diferentes e reconciliáveis);
   - **fatura de cartão zerada**: `total = 0` e `paga_em` nulo **fora** dos dois itens de
     cartão; R$ 0,01 **dentro** (âncora);
+  - **cartões, não faturas** (revisão 3): um cartão com **duas** faturas vencidas não pagas
+    conta **1**, com o valor da mais antiga (a de `faturaAPagar`); cartão **arquivado** com fatura
+    vencida **não** conta (âncora: o mesmo cartão ativo conta); `conciliacoes_abertas` lista só
+    as contas com `fechada_em` nulo, da mais antiga para a mais nova;
   - **perdidas no mês**: `mes.perdidos_quantidade` conta só `perdido` com `data_fechamento` no
     mês; perdida sem data não conta;
   - **Suporte**: `no_prazo + em_risco + estourado + pausado = total`;
@@ -1735,6 +1792,14 @@ responde no comentário de cima: *"consegue ficar vermelha? por qual entrada?"*.
 4. **Cargo só com Consultor**: bloco 1 + Consultor, **sem** faixa Hoje e sem atalho Lançar
    (§9.4); e **nenhuma** chamada aos resumos dos módulos sai (a rede mockada registra as rotas
    chamadas — é a prova de que bloco sem verbo não busca, D3).
+
+**O registro das rotas chamadas vale para os quatro passos** (um `page.on('request')` que anota
+cada `/rest/v1/rpc/<nome>`), e com ele o passo 1 também afirma a leitura da D3 (§5.7, revisão
+3): com o dono e o bloco Resultado **na tela e com o gasto por setor desenhado** (âncora
+positiva — a lista mockada de `por_setor` aparece), **nenhuma** chamada a
+`/rest/v1/rpc/gasto_por_setor` sai, e `/rest/v1/rpc/totais_do_painel` sai **uma** vez para o
+mês ativo. Se o bloco voltar a buscar o gasto por setor sozinho, esse passo fica vermelho. Não é
+teste de browser novo: é asserção a mais no mesmo arquivo.
 
 Sem simular arrasto, ponteiro ou hover (a regra de 02/09).
 
@@ -1802,8 +1867,8 @@ pré-existente: `visual-empresa/eixo-saida-entrada.spec.ts:155`; frágeis conhec
 | T1 | Puras do Painel (registro, régua, diff, placar, fórmulas, polaridade, comparação, cascata, resumos, hoje × mês, filtros de destino) + unit | puro |
 | T2 | `0072` (tabela com o placar, RLS, gatilho, `ids_de_bloco_validos` com `execute`, a RPC `registrar_placar_do_hoje`, rollback) + `migration-0072.spec.ts` | migração/RLS |
 | T3 | `0073` parte 1: auxiliares, `totais_do_painel`, `gasto_por_setor`, `orcado_versus_realizado`, bloco M parcial + casos | migração/RLS |
-| T4 | `0073` parte 2: `resumo_de_contas`, `resumo_comercial`, `resumo_de_vendas` + casos | migração/RLS |
-| T5 | `0073` parte 3: `resumo_de_contratos` (com os dois itens da D23), `resumo_de_faturamento` (faturado por item, os dois recortes de "a faturar"), `resumo_de_suporte`, bloco M completo, índices medidos + casos | migração/RLS |
+| T4 | `0073` parte 2: `resumo_de_contas` (com `conciliacoes_abertas` e os itens de cartão contando **cartões**), `resumo_comercial`, `resumo_de_vendas` + casos | migração/RLS |
+| T5 | `0073` parte 3: `resumo_de_contratos` (com os dois itens da D23), `resumo_de_faturamento` (faturado por item, os três recortes de "a faturar": `mes`, `anteriores`, `ate_fim_do_mes_corrente`), `resumo_de_suporte`, bloco M completo, índices medidos + casos | migração/RLS |
 | T6 | Tipos, leitores, serviços, hooks, invalidação, atualização ao vivo | fronteira de tipo |
 | T7 | Sistema de motion: dependências, provedor, tokens, `NumeroVivo`, `useApareceu`, `Esqueleto`, frente do tempo | UI |
 | T8 | Casca da página, barra com a régua clicável (`irPara`, D28), registro ligado, estados globais, troca de mês com a regra "o mês desliza, o hoje fica" (§6.0a) | UI |
@@ -1814,7 +1879,7 @@ pré-existente: `visual-empresa/eixo-saida-entrada.spec.ts:155`; frágeis conhec
 | T13 | Faixa Hoje: trilhas, itens, diff animado, `aria-live`, placar e a RPC dele (D21) | UI |
 | T14 | Recolher animado: `Recolhivel` controlado, resumos, número que viaja, estado no banco | UI |
 | T15 | Personalizar: modo, esconder, gaveta, arrastar + teclado, restaurar, gravar | UI |
-| T16 | Destinos filtrados nas seis telas (inclusive os quatro valores novos de Contratos e a pura de Vendas) e o `AvisoDeListaParcial` | UI |
+| T16 | Destinos filtrados nas seis telas (inclusive os quatro valores novos de Contratos, a pura de Vendas e, em Contas, os parâmetros `cartoes` e `conciliacao`), o `AvisoDeListaParcial` nas seis listas, `destinosDoHoje.ts` e o teste-armadilha `painel-destinos-armadilha.spec.ts` | UI |
 | T17 | Migração dos testes do Painel atual + a fumaça nova | teste |
 | T18 | Fecho: portão, sonda, `ROADMAP-EMPRESA`, `PENDENTE-DO-DONO`, `RETOMAR-AQUI`, dívidas | fecho |
 | T19 | Aplicar `0072`/`0073` em produção e publicar (§7.3) | **fora da execução — palavra do dono** |
@@ -1852,7 +1917,7 @@ A numeração continua da **311** (a última do `ROADMAP-EMPRESA.md`, "Dívidas 
 | 314 | **Não existe "enviado para aprovação" no pedido**: mesmo com a D24 (autor com alçada fora), o Hoje conta o rascunho com desconto que o vendedor ainda está montando |
 | 315 | **SLA de primeira resposta** fora do bloco e do Hoje (a fila filtra só a resolução) |
 | 316 | **`gasto_por_setor` passa a exigir `ver_dre_analises`**: quando a Escala 1 levar a função para a `HierarquiaPage` (que é de `gerir_pessoas`), terá de decidir o portão |
-| 317 | **As filas de destino do Hoje não paginam** (Contas por faixa, Suporte, oportunidades, pedidos, contratos, cobranças faturáveis): acima de 1.000 linhas no recorte a tela mostra as primeiras e o aviso *"Mostrando N de M"* (§8.9). A lista completa é a paginação da Escala 1 (`listarFila` com keyset, `listarPedidos`, `listarContratos`, `listarOportunidades`, `listarCobrancasFaturaveis`; e `listarTitulosEmAberto`, que o levantamento da Escala não tinha porque nasceu depois, na `0068`) |
+| 317 | **As filas de destino do Hoje não paginam** (Contas por faixa, Suporte, oportunidades, pedidos, contratos, cobranças faturáveis): acima de 1.000 linhas no recorte a tela mostra as primeiras e o aviso *"Mostrando N de M"* (§8.9). A lista completa é a paginação da Escala 1 (D33; `listarFila` com keyset, `listarPedidos`, `listarContratos`, `listarOportunidades`, `listarCobrancasFaturaveis`; e `listarTitulosEmAberto`, que o levantamento da Escala não tinha porque nasceu depois, na `0068`) |
 | 318 | **Placar histórico** "dias com a faixa zerada" (fora da própria B2): o placar da D21 guarda só o dia corrente |
 | 319 | **Mira por arrasto no celular** (fora da própria B2) |
 | 320 | **O motion nunca é exercitado pela suíte** (a fumaça roda com movimento reduzido, como a dívida 304): a sensação é validada só no roteiro manual |
@@ -1882,7 +1947,7 @@ filtros `?situacao=a_vencer` e `?situacao=vencido`, D23), mas continua 🟡: nã
 
 ---
 
-## 13. Decisões — as vinte da revisão 1, fechadas em 27/09, e o que ainda pede o dono
+## 13. Decisões — as vinte da revisão 1 e a da revisão 2, todas fechadas em 27/09
 
 ### 13.1 As vinte recomendações da revisão 1: aceitas
 
@@ -1913,26 +1978,22 @@ e o lugar onde cada uma vira contrato na **§2.1**. O que mudou no documento por
 | 19 | D31 | faturado bruto (§6.8) |
 | 20 | D32 | item do Hoje pela régua do `ver` (§5.4) |
 
-### 13.2 O que ainda pede o dono — uma confirmação nova desta rodada
+### 13.2 A confirmação que a revisão 2 abriu — fechada (D33)
 
-1. **A fila de destino com mais de 1.000 linhas** (achado da auditoria, §8.9). O número do
-   item do Hoje vem do banco sem teto; a fila de destino ainda não pagina. **Recomendação:
-   nesta fase, o destino diz *"Mostrando N de M — a contagem é a do banco; a lista completa
-   chega com a paginação"*, e a paginação das seis filas fica na Escala 1 (dívida 317).** Por
-   quê: é o molde que a casa já usa e que o dono já tem no ar em Contas
-   (`TitulosPorFaixa.tsx:492-497`), a divergência nunca fica calada, e o volume de produção está
-   longe do teto (15 chamados, 5 pedidos, 13 oportunidades em 24/09). Paginar agora puxaria
-   para esta fase seis das vinte leituras da Escala 1 e ~3 tarefas (a tabela de custo está na
-   §8.9). A pesquisa não cobriu como produtos avisam lista truncada.
+1. **A fila de destino com mais de 1.000 linhas.** O dono **escolheu a recomendação** em 27/09
+   (**D33**, §2.1): nesta fase, o destino diz *"Mostrando N de M — a contagem é a do banco; a
+   lista completa chega com a paginação"*, nas seis listas que o PostgREST pode cortar (§8.9); a
+   paginação completa fica na Escala 1 (dívida 317).
 
-Nenhuma outra decisão desta rodada é de produto: os dez achados da auditoria são conserto de
-correção, de forma de contrato ou de texto, e estão registrados na §14.1.
+**Não há decisão aberta para o dono nesta revisão.** Os cinco achados da re-auditoria (§14.1)
+são conserto de coerência, de destino e de prova — nenhum muda produto: a leitura da D32
+(§5.4) nomeia as duas filas que já exigiam mais que o `ver` do módulo, sem reabrir a decisão.
 
 ---
 
 ## 14. Divergências registradas e os achados da auditoria
 
-### 14.1 Os dez achados da auditoria externa da revisão 1 (27/09)
+### 14.1 Os achados das auditorias externas (27/09)
 
 Auditores: Gemini (achados 1 a 6) e Codex (7 a 10), sobre o commit `5f699b2`. O orquestrador
 conferiu as citações; **cada achado foi conferido de novo no código antes de consertar**, e
@@ -1947,9 +2008,21 @@ nenhum foi refutado.
 | 5 | menor | fatura de cartão com `total = 0` virava item de R$ 0,00 | lido: `default 0` (`0068:531`) e total recalculado pelo saldo (`0069:783`) | §6.10: os dois itens de cartão exigem `total > 0`, com caso em §10.2 |
 | 6 | menor | referência cruzada errada ("§6.1" para os portões) | lido; varredura do documento inteiro | §5.2 corrigida; todas as `§` conferidas na auto-revisão |
 | 7 | — | o roteiro usava o Painel antigo (que trunca) como oráculo | lido | §10.5 passo 1: conferência no banco como oráculo e a regra de quando a diferença é a correção |
-| 8 | — | a contagem do Hoje não tem teto e a fila de destino tem | lido | §8.9: aviso *"Mostrando N de M"* no molde da casa, com o custo dos dois caminhos; dívida 317; confirmação em §13.2 |
+| 8 | — | a contagem do Hoje não tem teto e a fila de destino tem | lido | §8.9: aviso *"Mostrando N de M"* no molde da casa, com o custo dos dois caminhos; dívida 317; fechado pelo dono como D33 (§13.2) |
 | 9 | — | o Resultado fazia duas chamadas contra a D3 "uma por módulo" | lido | D3 lida como "cada bloco lê uma resposta" (§2, sem reabrir a B); `totais_do_painel` chama `gasto_por_setor` por dentro (§5.7, §6.2, §6.4) |
 | 10 | — | `resumo_de_contas` ignora o mês ativo sem regra escrita | lido | §6.0a: quem segue o mês, quem é de hoje, e como a tela sinaliza (marca `HOJE`, a frente do tempo atravessa sem mexer) |
+
+**Re-auditoria do Codex sobre a revisão 2** (commit `b0631b7`, 27/09): cinco achados, as
+citações conferidas pelo orquestrador e de novo no documento e no código antes do conserto.
+Nenhum refutado.
+
+| # | Gravidade | Achado | Conferência | Conserto |
+|---|---|---|---|---|
+| R1 | importante | `faturamento.horas_a_faturar` exigia `faturar` e a D32 diz "régua do `ver`, mesmo sem verbo de ação": duas leituras incompatíveis | lido: a aba só lê horas pela RPC `horas_a_faturar` (`FaturamentoPage.tsx:105`), que exige `faturar` (`0071:1389-1391`); e as cobranças delegam a `contratos` (`0071:157-164`) | §5.4: a leitura da D32 — o `ver` que conta é o da **fila de destino** —, com as **duas** exceções nomeadas (horas e cobranças) e os outros dezesseis conferidos um a um; D32 anotada na §2.1 sem ser reaberta; pura `itemAoAlcance` em §10.1 |
+| R2 | importante | cartão e conciliação levavam só a âncoras, sem filtro | lido: `CartaoDeCredito.tsx:58` desenha todo cartão ativo; `PainelDeConciliacao` já aceita `contaId` (`:89`, `:105`) e a `ContasPage` passa `null` (`:389`) | §8.9: parâmetros `cartoes=vencida\|7dias` e `conciliacao=abertas`; §6.10: os itens de cartão contam **cartões** pela regra de `faturaAPagar`, como a tela; §6.3: `conciliacoes_abertas` no resumo; casos em §10.2 |
+| R3 | importante | o aviso "Mostrando N de M" era exigido nos seis destinos e só um tinha prova | lido | §8.9: as seis listas nomeadas com o arquivo de cada uma, em `destinosDoHoje.ts`; §10.1: teste-armadilha que lê as seis telas como TEXTO, com âncoras positivas e prova por mutação — sem teste de browser novo |
+| R4 | menor | a T5 e um caso PGlite ainda diziam "dois recortes" para o "a faturar", que tem três | lido | §10.2 e §10.7 alinhados (`mes`, `anteriores`, `ate_fim_do_mes_corrente`); "dois recortes" da comparação virou "dois períodos da §6.1", para não confundir |
+| R5 | menor | nada provava que o Resultado não chama `gasto_por_setor` à parte | lido | §10.3: o registro de rotas da fumaça afirma **zero** chamadas a `gasto_por_setor` e **uma** a `totais_do_painel` com o gasto por setor desenhado (âncora) |
 
 ### 14.2 Spec × B2 e spec × Escala 1
 
