@@ -3,7 +3,10 @@
 **Data:** 26/09/2026 · **Base:** worktree `contas`, branch `worktree-contas`, HEAD `ba23570`
 (= `origin/master` + 1 commit de docs com as propostas visuais, a pesquisa e o inventário)
 · **Migrations desta fase:** `0072` e `0073` (a última aplicada em produção é a `0071`)
-· **Status:** spec para auditoria externa e leitura do dono, antes do plano.
+· **Status:** **revisão 2, 27/09** — sobre o commit `5f699b2` (revisão 1): as vinte
+recomendações da §13 foram **aceitas pelo dono** e viraram as decisões D13–D32 (§2.1), e os
+dez achados da auditoria externa (Gemini e Codex) foram conferidos no código e consertados no
+lugar (o registro está na §14.1). Pronta para o plano.
 
 **Microprocessos** (`docs/MAPA-DE-PROCESSOS.md`): o Painel atende **`12.5` fluxo de caixa** e
 **`2.5` forecast e previsibilidade** (linha "Painel" da tabela de abas, `MAPA:28`). Ele
@@ -25,7 +28,7 @@ spec e o plano da Escala 1 no worktree `escala`
 | § | Assunto |
 |---|---|
 | 1 | O problema, medido |
-| 2 | Decisões do dono (D1–D12) — fechadas, não reabrir |
+| 2 | Decisões do dono (D1–D12, e D13–D32 de 27/09) — fechadas, não reabrir |
 | 3 | Escopo: o que entra, o que fica fora e o tamanho declarado |
 | 4 | Pesquisa de mercado — o que sustenta cada decisão, e onde não há evidência |
 | 5 | Arquitetura: página, registro de blocos, faixa Hoje, personalização, recolher |
@@ -36,8 +39,8 @@ spec e o plano da Escala 1 no worktree `escala`
 | 10 | Testes, roteiro manual e portão |
 | 11 | Riscos, em ordem de dano |
 | 12 | Dívidas que a fase abre (312 em diante) e o que a Escala 1 passa a cobrir |
-| 13 | Decisões abertas para o dono |
-| 14 | Divergências registradas (spec × B2 × Escala 1) |
+| 13 | Decisões — as vinte da revisão 1, fechadas em 27/09, e o que ainda pede o dono |
+| 14 | Divergências registradas (spec × B2 × Escala 1) e os achados da auditoria da revisão 1 |
 
 ---
 
@@ -77,7 +80,7 @@ visual, que marcam o conteúdo como *"decidido com o dono — não reabrir"*).
 |---|---|---|
 | D1 | O Painel faz **as duas coisas**: no topo, o que pede AÇÃO hoje em todas as áreas (faixa "Hoje"); embaixo, os NÚMEROS de cada área | Registro: *"O Painel é a tela que se abre de manhã. Faz DUAS coisas: em cima, o que pede AÇÃO hoje em todas as áreas; embaixo, os NÚMEROS de cada área"* (`brief-direcao-visual.md:37-38`) |
 | D2 | Estrutura: cabeçalho (mês ativo global com anterior/próximo + **Personalizar**) → faixa **Hoje** (só pendência > 0, por urgência, cada item leva à fila filtrada no módulo; vazio = *"nada pedindo ação hoje"*) → **blocos por área** na ordem do fluxo (Resultado e caixa do mês → Caixa → Resultado → Comercial → Vendas → Contratos → Faturamento → Suporte → Orçamento → Consultor → Últimos lançamentos) → modo Personalizar | Registro (Seção 1 aprovada; `brief-direcao-visual.md:42-76`) |
-| D3 | Abordagem de dados **B**: **uma** agregação de banco **por módulo**; cada bloco chama a sua (bloco escondido não busca — `PainelPage.tsx:75-88`); a faixa Hoje junta as dos módulos que o cargo vê, em paralelo; reutilizáveis depois na aba do módulo | Registro (abordagem B aprovada) |
+| D3 | Abordagem de dados **B**: **uma** agregação de banco **por módulo**; cada bloco chama a sua (bloco escondido não busca — `PainelPage.tsx:75-88`); a faixa Hoje junta as dos módulos que o cargo vê, em paralelo; reutilizáveis depois na aba do módulo. **Como a spec a lê (revisão 2):** *cada bloco lê UMA resposta*. Os blocos 1 e Resultado são a mesma fonte (as transações do mês), então **compartilham** a resposta de `totais_do_painel` — o gasto por setor entra nela como parte (§6.2), em vez de o Resultado fazer uma segunda chamada | Registro (abordagem B aprovada) |
 | D4 | Conteúdo de cada bloco e o que cada área manda para a faixa Hoje: a tabela da §6 | Registro (Seção 2 aprovada) |
 | D5 | Cada cargo só vê os blocos **e os itens da faixa Hoje** dos módulos em que tem `ver_<modulo>` — a régua da fase Hierarquia (aba, rota e linha do banco na mesma régua). O hero de saldo não tem verbo | Registro; a régua é a D1 da spec `2026-09-22-hierarquia-ver-por-modulo-design.md` |
 | D6 | Nasce **recolhível**: seta, resumo de uma linha que diz **o mesmo** que o corpo aberto (regra de ouro da fase 1), "recolher tudo / expandir tudo". O recolher nas **outras** abas é fase separada | Registro; regra de ouro em `2026-09-21-recolher-expandir-design.md:302-303` |
@@ -87,6 +90,42 @@ visual, que marcam o conteúdo como *"decidido com o dono — não reabrir"*).
 | D10 | O Painel novo **assume os totais do Painel da Escala 1**; a Escala 1 fica depois só com paginação e as outras telas | Registro |
 | D11 | **Fora**: Consultor com detecções B2B (dívida); notas fiscais (não existem; `11.4`/`11.6` fechados pelo dono); Metas como área (não é módulo da Empresa — metas de receita vivem em Orçamento) | Registro; `MAPA:91`; `0071_ver_por_modulo.sql:363-372` |
 | D12 | Direção visual: **proposta B2** (a B com o motion da A), como **referência a traduzir** para os tokens e componentes do Volt, nunca código a colar (`docs/HARNESS.md` §11.3) | *"gostei mais da B, mas a A tem mais motion correto? podemos aderir isso para a B?"* (`brief-refino-B2.md:4-5`) |
+
+### 2.1 Decisões de 27/09 — as vinte recomendações da revisão 1, aceitas
+
+O dono **aceitou todas as recomendações** da §13 da revisão 1, em três blocos — faixa Hoje
+(D14, D15, D16, D21, D22, D23, D24, D32), números (D13, D17, D18, D19, D25, D26, D27, D31) e
+interação (D28, D29, D30) — e **confirmou** a D20 (mesmo período). Registro do orquestrador,
+27/09: *"aceitou a recomendação"*, em todas. Numeração: a antiga "decisão aberta N" é a
+**D(N+12)**.
+
+| # | Decisão (27/09, dono aceitou a recomendação) | Onde vira contrato |
+|---|---|---|
+| D13 | Polaridades do bom e do ruim: a lista da B2 (sobe ruim — saídas, despesa, gasto por setor, contratos a vencer em 90 dias, chamados em risco e estourados, pendências do Hoje; neutros em roxo — comissões, a faturar, horas a faturar, % de cada setor, chamados no prazo; o resto sobe bom) | §8.8 |
+| D14 | Régua de urgência em três trilhas, com "a receber nos próximos 7 dias" em **Em risco** | §5.4 |
+| D15 | O contador de cada trilha conta **filas**, não itens | §5.4 |
+| D16 | "Em jogo": valor **só por item**; a trilha mostra só a contagem | §5.4 |
+| D17 | Valor das horas a faturar: o `valor_hora_avulsa` configurado e o `valor_excedente` dos fechamentos; sem valor configurado, sem valor | §6.8 |
+| D18 | Um número conta **uma vez por valor**; expandir de novo não reconta, só a chave viaja | §8.3 |
+| D19 | Flash em todo número que muda, pela polaridade; neutros em roxo | §8.3, §8.8 |
+| D20 | Comparação pelo **mesmo período** do mês anterior, com o recorte no rótulo (confirmada) | §6.1 |
+| D21 | Placar "zerar a faixa" **guardado no banco**, na linha de preferências (vale entre aparelhos) | §5.4, §7.1 |
+| D22 | Janela de **7 dias** no Hoje; Contas ganha o filtro "próximos 7 dias"; as faixas de aging não mudam | §6.10, §8.9 |
+| D23 | **Contrato vencido sem renovação** e **encerramento vencido** entram no Hoje, na trilha **Atrasado** | §5.4, §6.10 |
+| D24 | Pedido "esperando aprovação" **exclui o rascunho cujo autor já tem `aprovar_desconto` ou é o dono** | §6.6 |
+| D25 | Chamado aguardando o cliente é o **quarto segmento, neutro**, no bloco Suporte | §6.9 |
+| D26 | Contrato de **cobrança única fica fora** da receita recorrente | §6.7 |
+| D27 | **Sem variação** "vs mês anterior" em estoques nesta fase | §6.1 |
+| D28 | A régua de meses da B2 fica na barra do Painel, **clicável**, ligada ao mesmo mês global; o seletor da topbar continua | §5.1, §8.5 |
+| D29 | No toque, tocar no gráfico **abre o módulo** (sem mira) | §8.3 |
+| D30 | **Sem alternador** "menos movimento" dentro do app nesta fase | §3.2 |
+| D31 | "Faturado no mês" é o **bruto emitido** (nota de crédito não abate) | §6.8 |
+| D32 | Item do Hoje segue a **régua do `ver`** (D5), mesmo para quem não tem o verbo de ação | §5.4 |
+
+**O que essas decisões acrescentaram ao escopo** (medido em §3.3): D21 põe uma coluna e uma
+RPC de gravação atômica do placar; D23 põe dois tipos de item (a faixa passa de dezesseis para
+**dezoito**) e dois valores novos no filtro de Contratos; D24 põe uma perna no SQL do item de
+Vendas; D28 põe `irPara(ano, mes)` no contexto do mês ativo.
 
 **Duas decisões de fases anteriores que esta spec herda e respeita:** Hierarquia D2 (*"Painel
 visível a todos, bloco a bloco pelo verbo"*) e a aceitação dela (*cargo só com Consultor →
@@ -99,8 +138,9 @@ visível a todos, bloco a bloco pelo verbo"*) e a aceitação dela (*cargo só c
 
 ### 3.1 O que entra
 
-1. **Faixa Hoje** com dezesseis tipos de item vindos de seis módulos (§6.10), em três
-   trilhas de urgência (§5.4), atualização ao vivo e animação de entrada, saída e travessia.
+1. **Faixa Hoje** com dezoito tipos de item vindos de seis módulos (§6.10), em três
+   trilhas de urgência (§5.4), atualização ao vivo, animação de entrada, saída e travessia, e
+   o placar "zerar a faixa" (D21).
 2. **Onze blocos** na ordem da D2, cada um com número-líder, linhas de razão, gráfico quando
    houver, resumo recolhido e link para o módulo.
 3. **Nove funções de agregação** no banco (§7.2): as três que a Escala 1 desenhou para o
@@ -108,14 +148,16 @@ visível a todos, bloco a bloco pelo verbo"*) e a aceitação dela (*cargo só c
    módulo (`resumo_de_contas`, `resumo_comercial`, `resumo_de_vendas`, `resumo_de_contratos`,
    `resumo_de_faturamento`, `resumo_de_suporte`).
 4. **Personalização no banco**: tabela `preferencias_do_painel` (uma linha por pessoa e
-   empresa), com ordem, escondidos e recolhidos.
+   empresa), com ordem, escondidos, recolhidos e o placar do dia, mais a RPC
+   `registrar_placar_do_hoje`, que grava o placar sem perder o que outro aparelho gravou (D21).
 5. **Recolher animado** com o número-chave viajando entre corpo e resumo, evoluindo o
    `Recolhivel` da fase 1 sem quebrar a tela de Contas.
 6. **O sistema de motion** (tokens, contador de números, observador de aparição, provedor de
    movimento reduzido, esqueleto, frente do tempo, partículas do rio) e as bibliotecas `motion`
    e `@dnd-kit/sortable`.
 7. **Destinos filtrados nos módulos**: seis telas passam a aceitar o filtro da fila pela URL,
-   para que cada item do Hoje abra a lista certa (§8.9).
+   para que cada item do Hoje abra a lista certa, e mostram *"Mostrando N de M"* quando a lista
+   chega menor que a contagem do banco (§8.9).
 8. **A fita "Últimos lançamentos" com consulta própria e limitada** (40 linhas), no lugar de
    recortar a lista do mês.
 9. **Migração dos testes do Painel atual** que afirmam a estrutura que muda (§10.4).
@@ -128,11 +170,11 @@ visível a todos, bloco a bloco pelo verbo"*) e a aceitação dela (*cargo só c
 | Notas fiscais no Hoje | D11. Não existe nota no banco (`11.4`/`11.6` 🚫 no mapa) |
 | Metas como área | D11. Metas de receita vivem em `orcamentos`; o bloco Orçamento já as mostra |
 | Recolher persistido no banco nas **outras** abas | D6/D7: fase separada. Contas segue local; dívida 312 |
-| Variação "vs mês anterior" em **estoques** (receita recorrente, vigentes, funil em aberto, chamados abertos, saldo em conta) | O banco não guarda o estado passado dessas coisas (a etapa de uma oportunidade há 30 dias, a situação de SLA de um chamado há 30 dias). Reconstruir por data daria número que ninguém apurou. Dívida 313 e decisão aberta 15 |
+| Variação "vs mês anterior" em **estoques** (receita recorrente, vigentes, funil em aberto, chamados abertos, saldo em conta) | O banco não guarda o estado passado dessas coisas (a etapa de uma oportunidade há 30 dias, a situação de SLA de um chamado há 30 dias). Reconstruir por data daria número que ninguém apurou. D27; dívida 313 |
 | Placar histórico "dias com a faixa zerada", mira por arrasto no celular | Ficaram de fora da própria B2 (`proposta-B2-notas.md:109-114`); dívidas 318 e 319 |
-| Paginação das listas das outras telas | É a Escala 1 (D10) |
+| Paginação das listas das outras telas (inclusive das filas de destino do Hoje) | É a Escala 1 (D10). Nesta fase o destino só **declara** quando a lista chegou menor que a contagem do banco — *"Mostrando N de M"*, o molde que Contas já usa (§8.9); a paginação que traz as M linhas é a Escala 1. Dívida 317 |
 | Um estado "enviado para aprovação" no pedido | Mudaria o fluxo de Vendas; o Hoje usa a regra de alçada que já existe (§6.6). Dívida 314 |
-| Alternador "menos movimento" dentro do app | A D9 fala em `prefers-reduced-motion`; o alternador da B2 era controle de protótipo (`brief-refino-B2.md:73-80`). Decisão aberta 18 |
+| Alternador "menos movimento" dentro do app | D30. A D9 fala em `prefers-reduced-motion`; o alternador da B2 era controle de protótipo (`brief-refino-B2.md:73-80`) |
 
 ### 3.3 O tamanho, declarado
 
@@ -141,16 +183,16 @@ A fase é grande, e isso está aceito. **Não há corte de escopo nesta spec.**
 | Item | Quantidade |
 |---|---|
 | Migrations | **2** (`0072_preferencias_do_painel.sql`, `0073_agregacoes_do_painel.sql`) + **2** rollbacks |
-| Tabela nova | **1** (`preferencias_do_painel`, 4 policies, 1 gatilho de carimbo, checks de forma) |
-| RPCs públicas novas | **9** (3 herdadas da Escala 1 + 6 resumos por módulo) |
-| Funções internas novas (sem grant) | **4** (`ids_de_bloco_validos` na `0072`; `em_centavos`, `fuso_do_espaco`, `mensalizar_valor` na `0073`) + a função do gatilho de carimbo |
+| Tabela nova | **1** (`preferencias_do_painel`, 4 policies, 1 gatilho de carimbo, checks de forma, coluna do placar) |
+| RPCs públicas novas | **10**: 9 de leitura (3 herdadas da Escala 1 + 6 resumos por módulo) + 1 de escrita (`registrar_placar_do_hoje`, D21) |
+| Funções auxiliares novas | **4**: `ids_de_bloco_validos` (na `0072`, **com** `execute` para `authenticated` — o `check` da tabela a chama como quem grava, §7.1); `em_centavos`, `fuso_do_espaco`, `mensalizar_valor` (na `0073`, sem grant) + a função do gatilho de carimbo |
 | Índices | até **6** candidatos, criados só os que o `explain` do plano mostrar necessários (§7.2.4) |
 | Enum/verbo novo | **nenhum** (`permissoes.spec.ts` não muda de regra) |
 | Bibliotecas novas | **2** (`motion`, `@dnd-kit/sortable`) |
-| Componentes novos ou reescritos | ~**40** arquivos: 11 blocos, 5 da faixa Hoje, 8 do sistema de motion, 4 do modo Personalizar, o `Recolhivel` evoluído, a página, serviços, hooks, leitores e puras |
-| Telas de outros módulos tocadas | **6** (os destinos filtrados da §8.9) |
-| Testes | ~**12** arquivos unit, **2** arquivos PGlite (~80 casos), **1** fumaça de browser, ~**12** specs visuais migrados, roteiro manual de 5 passos |
-| **Tarefas estimadas no plano** | **18 de execução + 1 de aplicação em produção** (lista em §10.7) |
+| Componentes novos ou reescritos | ~**42** arquivos: 11 blocos, 5 da faixa Hoje (com o placar), 8 do sistema de motion, 4 do modo Personalizar, o `Recolhivel` evoluído, o aviso compartilhado "Mostrando N de M", a página, serviços, hooks, leitores e puras |
+| Telas de outros módulos tocadas | **6** (os destinos filtrados da §8.9, cada um com o aviso de lista parcial) + o contexto do mês ativo (`irPara`, D28) |
+| Testes | ~**14** arquivos unit, **2** arquivos PGlite (~95 casos), **1** fumaça de browser, ~**12** specs visuais migrados, roteiro manual de 5 passos |
+| **Tarefas estimadas no plano** | **18 de execução + 1 de aplicação em produção** (lista em §10.7) — as decisões de 27/09 e os consertos da auditoria cabem nas tarefas que já existiam, que ficam maiores (T1, T2, T5, T8, T13 e T16) |
 
 É **maior que a fase Hierarquia** (12 tarefas) em front e **comparável à Fiscal** em SQL.
 
@@ -187,11 +229,13 @@ módulo. **SNIPPET é pista, não fato**, e está marcado assim abaixo.
 | **§5.3/§8.9** — o número é o atalho para a fila | Omie: **o próprio número é link** — "Saldo previsto" abre o extrato já filtrado | LIDO | Omie, acima |
 | | Nenhum produto pesquisado usa link isolado "ver relatório completo" no rodapé do card | lacuna declarada | `pesquisa-mercado.md:135` |
 | **§5.4** — contagem por item da faixa | NetSuite Reminders mostra **contagem** por busca salva | LIDO | NetSuite, acima |
-| | ⚠️ **Trilhas de gravidade** (Atrasado / Em risco / Na fila) **não têm evidência de mercado** na pesquisa: vêm da B2, que o dono aprovou. Decisão aberta 2 | lacuna | — |
+| **§8.9** — o destino diz quando a lista está incompleta | ⚠️ A pesquisa **não cobriu** como um produto avisa lista truncada. O desenho segue o molde **da casa**, já em produção na tela de Contas: *"Mostrando N de M títulos desta faixa — o total é o do banco"* (`TitulosPorFaixa.tsx:492-497`) | lacuna | — |
+| **§6.0a** — blocos "de hoje" dentro de um período global | ⚠️ A pesquisa **não cobriu** widget que ignora o período da tela. A Omie separa o saldo "do dia" do gráfico dos próximos dias no mesmo resumo (LIDO), o que é a pista mais próxima; a regra da §6.0a é desenho desta spec | pista | Omie, acima |
+| | ⚠️ **Trilhas de gravidade** (Atrasado / Em risco / Na fila) **não têm evidência de mercado** na pesquisa: vêm da B2, e o dono as aceitou (D14) | lacuna | — |
 | **§6** — o banco agrega, o painel exibe | Stripe distingue a Home ("estimated information") dos relatórios. O Volt vai além: o Painel usa **as mesmas funções** dos módulos, então não há duas versões do número | LIDO | Stripe, acima |
 | **§9** — estados vazio e erro | **Nenhum** dos onze produtos documenta o que um widget mostra sem dado ou quando falha (`pesquisa-mercado.md:129`). Os estados desta spec seguem a regra do projeto — **nunca R$ 0 fabricado** —, não o mercado | lacuna | — |
 | **D9** — motion | A pesquisa **não cobriu** motion. O requisito é do dono; a obrigação de `prefers-reduced-motion` é do projeto (`CLAUDE.md`, Fase 22) | lacuna | — |
-| **§6.7** — receita recorrente mensal | A pesquisa **não cobriu** a definição de MRR. A mensalização por periodicidade é decisão aprovada (D4); tratar contrato de cobrança única como fora da recorrência é decisão aberta 14 | lacuna | — |
+| **§6.7** — receita recorrente mensal | A pesquisa **não cobriu** a definição de MRR. A mensalização por periodicidade é decisão aprovada (D4); tratar contrato de cobrança única como fora da recorrência é a D26 | lacuna | — |
 
 ---
 
@@ -213,9 +257,14 @@ PainelPage  (rota /empresa, microprocessos 12.5 e 2.5)
 O **mês ativo continua global**: vem de `useMesAtivo()` (`mesAtivoContexto.ts`), o mesmo que a
 topbar usa (`TopbarEmpresa.tsx:60`) e que todas as telas da Empresa leem. A seta anterior/
 próximo da topbar **é** o controle do cabeçalho da D2 — um estado só, e nenhuma segunda
-fonte. A régua de meses da B2 entra como parte da barra do Painel, ligada ao mesmo contexto
-(decisão aberta 16 sobre as duas convivendo). O limite de dois meses no futuro
-(`LIMITE_MESES_FUTURO`, `mesAtivoContexto.ts:25`) vale igual.
+fonte. A régua de meses da B2 entra na barra do Painel, **clicável** e ligada ao mesmo
+contexto (D28): o contexto ganha `irPara(ano, mes)`, com o mesmo limite de dois meses no futuro
+(`LIMITE_MESES_FUTURO`, `mesAtivoContexto.ts:25`) que `proximo()` já respeita.
+
+**O mês desliza; o hoje fica.** O mês é global, mas **nem todo número é do mês**: a faixa Hoje,
+o Caixa, os Contratos, o Consultor e as linhas de estoque de Comercial, Faturamento e Suporte
+são **de hoje** e não mudam quando o mês troca. A regra completa, bloco a bloco, e como a tela
+sinaliza isso estão na §6.0a.
 
 ### 5.2 O registro de blocos (fonte única)
 
@@ -225,7 +274,7 @@ verbo **não** é repetido aqui: sai de `MODULOS` (`app/src/lib/permissoes.ts:41
 
 | Ordem padrão | `id` | Título | `modulo` (→ verbo) | Microprocessos | Destino do título e do número-líder | Número-chave (o que viaja ao recolher) |
 |---|---|---|---|---|---|---|
-| 1 | `resultado_caixa` | Resultado e caixa do mês | — (base, sem verbo; partes internas gateadas, §6.1) | `12.5`, `2.5` | `/empresa/analises` | saldo do mês |
+| 1 | `resultado_caixa` | Resultado e caixa do mês | — (base, sem verbo; partes internas gateadas por verbo, §6.2 e §7.2.2) | `12.5`, `2.5` | `/empresa/analises` | saldo do mês |
 | 2 | `caixa` | Caixa | `contas` → `ver_contas` | `12.1`, `12.3`, `12.4`, `12.5` | `/empresa/contas` | total em contas (efetivado) |
 | 3 | `resultado` | Resultado | `dre_analises` → `ver_dre_analises` | `2.3` | `/empresa/dre` | resultado do mês |
 | 4 | `comercial` | Comercial | `comercial` → `ver_comercial` | `4.2`, `4.7` | `/empresa/comercial?aba=oportunidades` | valor em aberto no funil |
@@ -234,7 +283,7 @@ verbo **não** é repetido aqui: sai de `MODULOS` (`app/src/lib/permissoes.ts:41
 | 7 | `faturamento` | Faturamento | `faturamento` → `ver_faturamento` | `10.2`, `10.4`, `8.6` | `/empresa/faturamento` | faturado no mês |
 | 8 | `suporte` | Suporte | `suporte` → `ver_suporte` | `8.2`, `8.3` | `/empresa/suporte` | % dentro do SLA no mês |
 | 9 | `orcamento` | Orçamento | `orcamento` → `ver_orcamento` | `2.1`, `2.6` | `/empresa/orcamento` | "x de 4" centros dentro do teto |
-| 10 | `consultor` | Consultor | `consultor` → `usar_consultor` | `1.5` | `/empresa/consultor` | — (o insight é texto; §14) |
+| 10 | `consultor` | Consultor | `consultor` → `usar_consultor` | `1.5` | `/empresa/consultor` | — (o insight é texto; §14.2) |
 | 11 | `lancamentos` | Últimos lançamentos | `dre_analises` → `ver_dre_analises` (como hoje) | `13.1` | `/empresa/lancamentos` | valor do último lançamento |
 
 ⚠️ **O rótulo `2.4` do gasto por setor atual sai.** `GastoPorSetor.tsx:145` escreve
@@ -274,8 +323,21 @@ Todo bloco tem a mesma casca (`BlocoDoPainel`):
 **Como junta os itens.** A faixa não tem consulta própria. Ela chama, com `useQueries`, **os
 mesmos resumos que os blocos chamam** (mesma `queryKey`, mesmo cache do TanStack Query),
 **para os módulos que o cargo vê** — e só para eles. `useQueries` aceita lista dinâmica, então
-não há hook condicional. Consequência: **o número do bloco e o número do Hoje saem da mesma
-resposta e nunca discordam** (o Suporte mostra "2 estourados" no bloco e na faixa, sempre).
+não há hook condicional. Consequência: **quando o bloco e a faixa mostram a MESMA medida, os
+dois números saem da mesma resposta e nunca discordam** (o Suporte mostra "2 estourados" no
+bloco e na faixa, sempre).
+
+⚠️ **O que esta promessa NÃO cobre, e por quê.** Há um caso em que o bloco e a faixa mostram
+**medidas diferentes do mesmo assunto**, de propósito: o **Faturamento**. O bloco mostra *"a
+faturar em {mês ativo}"* (cobranças com vencimento no mês ativo — o recorte da aba,
+`FaturamentoPage.tsx:73-77`); a faixa mostra *"cobranças a faturar até {último dia do mês
+corrente}"*, **inclusive as atrasadas de meses anteriores** (o trabalho que está na mesa hoje).
+Com uma cobrança de agosto ainda não faturada, em setembro o bloco diz 5 e a faixa diz 6 — e as
+duas estão certas. Por isso **cada uma carrega o recorte no rótulo** (§6.8, §6.10), o bloco
+mostra a linha *"atrasadas de meses anteriores: N · R$ X"* quando existir **e o mês ativo é o mês
+corrente** — aí bloco + essa linha = a faixa, e a conta fecha na tela —, e a faixa diz *"(inclui
+N de meses anteriores)"*. Nenhum outro par bloco × faixa usa recortes diferentes.
+
 Bloco escondido **por preferência** não desenha, mas a faixa continua pedindo o resumo daquele
 módulo: esconder o bloco não esconde a pendência (o Reminders do NetSuite é independente dos
 outros portlets). Bloco sem verbo não existe e o módulo não entra na faixa (D5).
@@ -297,23 +359,38 @@ lista não se reembaralha a cada atualização, o que o motion precisa):
 
 | Trilha | Significado | Tipos |
 |---|---|---|
-| **Atrasado** | o prazo já passou | títulos a pagar vencidos · títulos a receber vencidos · fatura de cartão vencida · chamados com SLA estourado · oportunidades com fechamento vencido |
+| **Atrasado** | o prazo já passou | títulos a pagar vencidos · títulos a receber vencidos · fatura de cartão vencida · chamados com SLA estourado · oportunidades com fechamento vencido · contratos vencidos sem renovação · encerramentos de contrato vencidos |
 | **Em risco** | vence nos próximos 7 dias, ou está perto de estourar | títulos a pagar nos próximos 7 dias · a receber nos próximos 7 dias · fatura de cartão vencendo em 7 dias · chamados em risco de estourar o SLA · chamados sem responsável · contratos no prazo de aviso de vencimento |
 | **Na fila** | trabalho a fazer, sem prazo estourando | pedidos com desconto esperando aprovação · contratos em análise · cobranças a faturar · horas a faturar · conciliações abertas |
 
-A régua é a da B2 (`proposta-B2.html:2628-2644`), com dois acréscimos que a tabela da D4 exige
-e a B2 não desenhou: **a receber nos próximos 7 dias** e **fatura de cartão vencida** (a B2 só
-tinha "a pagar"). A régua inteira é a decisão aberta 2.
+A régua é a da B2 (`proposta-B2.html:2628-2644`), aceita pelo dono (D14), com quatro
+acréscimos: **a receber nos próximos 7 dias** e **fatura de cartão vencida**, que a tabela da D4
+exige e a B2 não desenhou (a B2 só tinha "a pagar"), e os **dois de contrato** da D23.
+
+**O contador de cada trilha conta filas** (tipos com quantidade > 0), não itens (D15). **A
+trilha não soma dinheiro**: o valor em jogo aparece só em cada item (D16) — somar a pagar, a
+receber e valor estimado de oportunidade daria um número sem significado contábil.
 
 **Cada item** mostra área, o que é (singular/plural), quantidade, valor quando houver, e leva à
 **fila filtrada** no módulo (destinos em §8.9). No foco ou no hover, a linha de área vira o
-caminho: `ABRIR FILA › Contas › A pagar · vencidos` (B2).
+caminho: `ABRIR FILA › Contas › A pagar · vencidos` (B2). O item segue a régua do `ver` (D5,
+D32): quem vê o módulo vê o item, mesmo sem o verbo de ação — o destino mostra a fila, e a aba
+já esconde o botão de quem não pode agir.
+
+**O placar "zerar a faixa"** (D21): *"x de y filas resolvidas"*, uma célula por fila na cor da
+trilha (B2). **Resolvida** = um tipo que apareceu hoje com quantidade > 0 e depois zerou. O
+estado do dia (quais tipos já apareceram, quais zeraram) é **guardado no banco**, na coluna
+`placar_do_dia` de `preferencias_do_painel` (§7.1), e gravado pela RPC
+`registrar_placar_do_hoje`, que **une** o que chega com o que já está gravado — dois aparelhos
+abertos no mesmo dia não apagam o que o outro viu. O dia é o `hoje` do fuso da empresa, decidido
+**no servidor**: virou o dia, o placar recomeça sozinho. Um tipo que apareceu e zerou sem nenhum
+aparelho aberto não entra no placar (ninguém o viu); é a regra, não defeito.
 
 ### 5.5 A personalização
 
 **Onde vive:** tabela `preferencias_do_painel` (§7.1), uma linha por `(usuario_id, espaco_id)`,
-com `ordem text[]`, `escondidos text[]` e `recolhidos text[]`. Guardada no banco, vale entre
-aparelhos (D7).
+com `ordem text[]`, `escondidos text[]`, `recolhidos text[]` e o `placar_do_dia` (§5.4).
+Guardada no banco, vale entre aparelhos (D7).
 
 **A regra da ordem efetiva** (`ordemEfetiva`, pura):
 
@@ -367,11 +444,11 @@ parte é `null`, §6):
 |---|---|---|
 | `resultado_caixa` | **Saldo R$ X** · entradas R$ Y · saídas R$ Z · projetado R$ W | `totais_do_painel.mes` e `.projecao` |
 | `caixa` | **Em contas R$ X** · projetado R$ Y · 1ª semana negativa DD/MM (ou "positivo nas 13 semanas") | `resumo_de_contas.posicao` e `.projecao` |
-| `resultado` | **Resultado R$ X** · margem Y% · receita R$ · despesa R$ | `totais_do_painel.mes` |
+| `resultado` | **Resultado R$ X** · margem Y% · receita R$ · despesa R$ | `totais_do_painel.mes` (a mesma resposta do bloco 1) |
 | `comercial` | **Em aberto R$ X** (N oportunidades) · ganhos no mês R$ Y · taxa Z% | `resumo_comercial` |
 | `vendas` | **Aprovado R$ X** (N pedidos) · ticket R$ Y · comissões R$ Z | `resumo_de_vendas.mes` |
 | `contratos` | **Recorrente R$ X/mês** · N vigentes · M a vencer em 90 dias | `resumo_de_contratos` |
-| `faturamento` | **Faturado R$ X** · a faturar R$ Y · H h a faturar | `resumo_de_faturamento` |
+| `faturamento` | **Faturado R$ X** · a faturar em {mês} R$ Y · H h a faturar hoje | `resumo_de_faturamento` |
 | `suporte` | **P% no SLA** · N abertos · E estourados · R em risco | `resumo_de_suporte` |
 | `orcamento` | **x de 4 centros dentro do teto** · realizado R$ de R$ orçado | `orcado_versus_realizado` |
 | `consultor` | a própria frase do insight, numa linha | `useInsightProativo` |
@@ -387,8 +464,7 @@ roda sem alteração e é a prova. A divergência (Contas local, Painel no banco
 
 ```
                  ┌── totais_do_painel(espaco, competencia) ──► bloco 1 (hero, rio, projeção, acumulado)
-                 │                                         └──► bloco Resultado (receita, despesa, margem)
-                 ├── gasto_por_setor(espaco, de, ate) ─────────► bloco Resultado (por setor)
+                 │     └─ chama gasto_por_setor por dentro ─► bloco Resultado (receita, despesa, margem, por setor)
                  ├── orcado_versus_realizado(espaco, comp) ────► bloco Orçamento
                  ├── resumo_de_contas(espaco) ─────────────────► bloco Caixa   + faixa Hoje
  PainelPage ─────┼── resumo_comercial(espaco, comp) ───────────► bloco Comercial + faixa Hoje
@@ -398,11 +474,22 @@ roda sem alteração e é a prova. A divergência (Contas local, Painel no banco
                  ├── resumo_de_suporte(espaco, comp) ──────────► bloco Suporte + faixa Hoje
                  ├── useInsightProativo (como hoje) ───────────► bloco Consultor
                  ├── transacoes .order(criado_em desc).limit(40) ► bloco Últimos lançamentos
-                 └── preferencias_do_painel (tabela, RLS) ─────► ordem, escondidos, recolhidos
+                 ├── preferencias_do_painel (tabela, RLS) ─────► ordem, escondidos, recolhidos, placar
+                 └── registrar_placar_do_hoje(espaco, ...) ────► grava o placar do dia (união)
 ```
 
-O bloco Resultado lê receita, despesa e resultado de `totais_do_painel.mes` — **o mesmo número
-do hero**, da mesma resposta —, como o Mini-DRE faz hoje com a mesma lista (`MiniDre.tsx`).
+**Cada bloco lê uma resposta** (a leitura da D3 na revisão 2). O bloco Resultado lê receita,
+despesa, resultado **e o gasto por setor** de `totais_do_painel` — **o mesmo número do hero, da
+mesma resposta**, como o Mini-DRE faz hoje com a mesma lista (`MiniDre.tsx`). Na revisão 1 ele
+fazia uma segunda chamada (`gasto_por_setor`); agora `totais_do_painel` chama
+`gasto_por_setor` **por dentro** e devolve a parte `por_setor` (§6.2). Três ganhos de negócio:
+o bloco nunca fica meio carregado (receita na tela e setores em erro), o resumo recolhido sai de
+um objeto só (D6), e o hero e o Resultado não podem divergir entre duas respostas. A função
+`gasto_por_setor` continua existindo como está (contrato da Escala 1), porque a
+`HierarquiaPage` a usará (§12.1). Custo declarado: a parte `por_setor` é calculada sempre que o
+cargo tem `ver_dre_analises`, **inclusive com o bloco Resultado escondido por preferência** —
+é uma soma agrupada sobre o mesmo conjunto do mês, e a regra "bloco escondido não busca" da D3
+é a do bloco **sem verbo** (`PainelPage.tsx:75-88`), que continua valendo.
 
 ---
 
@@ -416,7 +503,7 @@ do hero**, da mesma resposta —, como o Mini-DRE faz hoje com a mesma lista (`M
   de toda transferência (`lib/filtroTransacoes.ts:85`: `if (!filtro.incluirTransferencias) c =
   c.is('transferencia_id', null)`). Toda soma de `transacoes` aqui leva `transferencia_id is
   null`. ⚠️ **O desenho da Escala 1 não tinha essa perna** — a coluna nasceu na `0067`, depois
-  dele (§14).
+  dele (§14.2).
 - **"Hoje" é o do fuso da empresa**, `public.hoje_no_espaco(p_espaco)`
   (`0064_suporte.sql:313-324`), o mesmo que `titulos_por_faixa` usa (`0071:947`). **Nunca
   `current_date`**: a sessão do PostgREST roda em UTC (dívida 244-C). Datas guardadas como
@@ -437,7 +524,22 @@ do hero**, da mesma resposta —, como o Mini-DRE faz hoje com a mesma lista (`M
   `projecao_de_caixa`) são chamadas **dentro** do SQL, nunca pelo PostgREST. Um caso de volume
   no PGlite (1.500 títulos) prova que nenhuma soma tem `limit` escondido (§10.2), e uma
   varredura unit prova que nenhum arquivo do Painel importa hook de lista crua para somar
-  (§10.1).
+  (§10.1). ⚠️ **O número do Painel não tem teto, mas a fila de destino ainda tem** (a
+  paginação é da Escala 1): o tratamento está na §8.9.
+
+**As formas comuns a todas as funções** (a forma de cada uma está na seção do seu bloco; o
+leitor puro do cliente, `lib/painel/leitores.ts`, recusa qualquer desvio, §8.1):
+
+| Tipo | Forma no `jsonb` |
+|---|---|
+| dinheiro | chave terminada em `_cent`, **número inteiro** de centavos (`bigint` no SQL; cabe com folga nos 2⁵³ do JavaScript) |
+| contagem | número inteiro (`integer`) |
+| duração | chave terminada em `_minutos`, número inteiro |
+| data | texto `AAAA-MM-DD` (`date` serializado pelo `jsonb`) |
+| percentual | **nunca** vem do banco: o banco devolve as contagens, e a pura do cliente divide (margem, taxa de ganho, % no SLA) — uma regra de divisão por zero num lugar só |
+| `Comparacao<M>` | `null` \| `{ de, ate, anterior_de, anterior_ate, atual: M, anterior: M }`, onde `M` tem **as mesmas chaves** das métricas comparadas daquele bloco (§6.1) |
+| `ItemDoHoje` | `{ id: text, quantidade: integer, valor_cent: bigint \| null, referencia: date \| null }` — `referencia` é a data mais antiga do conjunto ("venceu há 12 dias"); **sempre dentro da chave `pendencias`**, um array na raiz do objeto, com **todos** os tipos do módulo ao alcance, inclusive com `quantidade = 0` (§5.4) |
+| parte sem alcance | a chave existe e vale `null` (nunca some, nunca zero) |
 
 ### 6.0 O que faltava no banco, e onde passa a existir
 
@@ -457,10 +559,47 @@ pede ficam fora.
 | Contagem por estado de SLA | `resumo_de_suporte` | nova |
 | Faturas emitidas não pagas; `periodos_a_fechar` da empresa inteira; detecções B2B do Consultor | — | **fora**: a D4 não os pede (o Consultor é a D11) |
 
+### 6.0a O mês desliza, o hoje fica — quem segue o mês ativo
+
+O mês ativo é global (D2), mas o Painel mostra **dois tipos de número**: os **do mês** (fluxos:
+o que entrou, saiu, foi vendido, faturado, resolvido **naquele mês**) e os **de hoje**
+(estoques e pendências: o que está em conta, em aberto, vigente, na fila **agora**). Trocar o
+mês para agosto não pode fazer o saldo em conta "voltar a agosto" — o banco não guarda o saldo
+de agosto (D27) e mostrar o de hoje com rótulo de agosto seria mentira.
+
+| Bloco | Segue o mês ativo | É de hoje |
+|---|---|---|
+| Faixa Hoje | — | **tudo** |
+| 1 Resultado e caixa do mês | saldo, entradas, saídas, acumulado (até o mês ativo), rio (6 meses até o ativo), projeção de fim do mês ativo | — |
+| 2 Caixa | — | **tudo**: saldo por conta, projeção de 13 semanas, próximos vencimentos |
+| 3 Resultado | tudo | — |
+| 4 Comercial | ganhos no mês, taxa de ganho | funil por estágio, valor em aberto |
+| 5 Vendas | tudo | — |
+| 6 Contratos | — | **tudo**: vigentes, receita recorrente, a vencer em 90 dias |
+| 7 Faturamento | faturado, a faturar em {mês} | horas a faturar; atrasadas de meses anteriores (contadas a partir do mês de hoje) |
+| 8 Suporte | % dentro do SLA | abertos por situação de SLA, sem responsável |
+| 9 Orçamento | tudo | — |
+| 10 Consultor | — | o insight do dia |
+| 11 Últimos lançamentos | a fita do mês ativo | — |
+
+**Como a tela sinaliza:**
+
+- Todo número ou bloco **de hoje** leva a marca `HOJE · 27/09` (mono, maiúscula espaçada, no
+  vocabulário do `RotuloDeMicroprocesso`): no cabeçalho do bloco quando o bloco inteiro é de
+  hoje (Caixa, Contratos, Consultor), na linha de razão quando só a linha é (Comercial,
+  Faturamento, Suporte). A data vem do `useHojeDoEspaco` (`hooks/useExtrato.ts:72`).
+- Com o mês ativo **diferente** do mês corrente, a marca ganha destaque de acento e o texto
+  completo para leitor de tela: *"de hoje, 27/09 — não segue o mês de agosto"*.
+- **Na troca de mês**, a frente do tempo (§8.3) **passa por cima** dos números de hoje sem
+  mexer neles: eles não rolam, não piscam, não deslizam — **não mudaram**. Só o que é do mês
+  anima. É o movimento que explica a regra sem texto.
+- Nenhum número de hoje recebe linha de variação "vs mês anterior" (D27).
+
 ### 6.1 A comparação "vs mês anterior" — decidida: mesmo período
 
 A orientação do brief é o mercado (**mesmo período do mês anterior**), e a B2 fez diferente
-(mês anterior inteiro, `proposta-B2-notas.md:106`). **Fica o mesmo período**, e a regra é:
+(mês anterior inteiro, `proposta-B2-notas.md:106`). **Fica o mesmo período** — confirmado pelo
+dono em 27/09 (D20) —, e a regra é:
 
 | Mês ativo | Período atual | Período de comparação | Rótulo na tela |
 |---|---|---|---|
@@ -484,9 +623,9 @@ de mês cheio seria uma comparação que ninguém apurou.
 - **Recebem linha de variação (fluxos do período):** saldo, entradas e saídas do mês; receita,
   despesa, resultado e margem; ganhos no mês e taxa de ganho; pedidos aprovados, valor, ticket
   médio e comissões; faturado no mês; % dentro do SLA.
-- **Não recebem (estoques):** saldo em conta, receita recorrente, vigentes, a vencer, funil em
-  aberto, chamados abertos, a faturar, horas a faturar, orçado × realizado, acumulado do ano.
-  Motivo em §3.2; dívida 313.
+- **Não recebem (estoques e números de hoje, §6.0a):** saldo em conta, receita recorrente,
+  vigentes, a vencer, funil em aberto, chamados abertos, a faturar, horas a faturar, orçado ×
+  realizado, acumulado do ano. Motivo em §3.2; D27; dívida 313.
 - A função pura do cliente é `periodoDeComparacao(competencia, hoje)` e o SQL repete a mesma
   conta; um caso de paridade compara as duas (§10.2).
 
@@ -496,15 +635,19 @@ de mês cheio seria uma comparação que ninguém apurou.
 Contrato herdado da Escala 1 (plano, T3, chaves exatas), com os acréscimos marcados 🆕.
 
 ```
-{ competencia, hoje 🆕,
+{ competencia: date, hoje: date 🆕,
   mes:        { receita_cent, despesa_cent, saldo_cent, quantidade 🆕 },
-  comparacao: null | { de, ate, anterior_de, anterior_ate,
-                       atual:    { receita_cent, despesa_cent, saldo_cent },
-                       anterior: { receita_cent, despesa_cent, saldo_cent } } 🆕,
-  ano:        null | { receita_cent, despesa_cent, saldo_cent },           -- exige ver_dre_analises 🆕
-  serie:      null | [ { mes_ref, entradas_cent, saidas_cent } ] x6,        -- exige ver_dre_analises 🆕
+  comparacao: Comparacao<{ receita_cent, despesa_cent, saldo_cent }> 🆕,
+  ano:        null | { receita_cent, despesa_cent, saldo_cent },            -- exige ver_dre_analises 🆕
+  serie:      null | [ { mes_ref: 'AAAA-MM', entradas_cent, saidas_cent } ] (6, em ordem),  -- exige ver_dre_analises 🆕
+  por_setor:  null | { total_cent, linhas: [ { setor_id: uuid | null, total_cent } ] },   -- exige ver_dre_analises 🆕 (revisão 2)
   projecao:   null | { a_receber_cent, a_pagar_cent, saldo_projetado_cent } -- exige ver_contas 🆕 }
 ```
+
+`por_setor` é **a resposta de `public.gasto_por_setor(p_espaco, ini_mes, fim_mes)`, chamada
+por dentro e devolvida sem mudança** (contrato da Escala 1, §6.4). A guarda de
+`ver_dre_analises` de `totais_do_painel` decide **antes** de chamar, porque `gasto_por_setor`
+levanta `42501` sem o verbo, e aqui a falta do verbo é `null`, não erro.
 
 | Número | Fórmula exata | No Painel atual | Verbo | Escopo |
 |---|---|---|---|---|
@@ -513,21 +656,25 @@ Contrato herdado da Escala 1 (plano, T3, chaves exatas), com os acréscimos marc
 | Comparação | §6.1, mesmas somas nos dois intervalos | — (novo) | nenhum | idem |
 | Acumulado do ano | `Σ` por `tipo`, `data between 01/01 do ano and fim_mes`, `transferencia_id is null` | `AcumuladoDoAno` (`blocosDeTendencia.tsx:28-32`) | `ver_dre_analises` (`PainelPage.tsx:223`) | idem |
 | Rio de 6 meses | seis meses terminando no ativo, `Σ` entradas e saídas por mês, meses vazios com zero | `serieMensal` (`lib/agregacao.ts:182-211`), janela `PainelPage.tsx:97-100` | `ver_dre_analises` (`PainelPage.tsx:237`) | idem |
-| Projeção de fim de mês e 7º ponto do rio | `a_receber = Σ saldo_do_titulo(t.id)` dos `entrada` com `not efetivada`, `transferencia_id is null`, `data < ini_mes`; `a_pagar` idem para `saida`; `saldo_projetado = mes.saldo + a_receber − a_pagar`. O 7º ponto = último ponto real + `a_receber`/`a_pagar` | `projecaoFimDoMes` (`lib/agregacao.ts:301-326`) sobre `titulos_em_aberto` com `efetivada = false` e `transferencia_id is null` (`services/titulos.ts:49-60`); 7º ponto em `blocosDeTendencia.tsx:105-117` | `ver_contas` (`PainelPage.tsx:183`, `blocosDeTendencia.tsx:165`) | idem. **`saldo_do_titulo`, nunca `valor`** (`0067_contas.sql:135-148`): a Escala usava `valor`, desenho anterior à `0067` (§14) |
+| Projeção de fim de mês e 7º ponto do rio | `a_receber = Σ saldo_do_titulo(t.id)` dos `entrada` com `not efetivada`, `transferencia_id is null`, `data < ini_mes`; `a_pagar` idem para `saida`; `saldo_projetado = mes.saldo + a_receber − a_pagar`. O 7º ponto = último ponto real + `a_receber`/`a_pagar` | `projecaoFimDoMes` (`lib/agregacao.ts:301-326`) sobre `titulos_em_aberto` com `efetivada = false` e `transferencia_id is null` (`services/titulos.ts:49-60`); 7º ponto em `blocosDeTendencia.tsx:105-117` | `ver_contas` (`PainelPage.tsx:183`, `blocosDeTendencia.tsx:165`) | idem. **`saldo_do_titulo`, nunca `valor`** (`0067_contas.sql:135-148`): a Escala usava `valor`, desenho anterior à `0067` (§14.2) |
+| Gasto por setor (bloco Resultado) | a de `gasto_por_setor`, §6.4 | `GastoPorSetor.tsx:99-107` sobre a mesma lista do mês | `ver_dre_analises` (`PainelPage.tsx:287`) | idem |
 
 ### 6.3 Bloco Caixa (`resumo_de_contas`, `ver_contas`)
 
-**Assinatura:** `public.resumo_de_contas(p_espaco uuid) returns jsonb` — nada aqui depende do
-mês ativo.
+**Assinatura:** `public.resumo_de_contas(p_espaco uuid) returns jsonb` — o bloco inteiro é
+**de hoje** (§6.0a) e não recebe competência.
 
 ```
-{ hoje,
+{ hoje: date,
   posicao:  { efetivado_cent, projetado_cent,
-              contas: [ { conta_id, nome, tipo, efetivado_cent, projetado_cent, entra_no_total } ] },
-  projecao: { semanas: [ { inicio, entradas_cent, saidas_cent, saldo_cent } ] x13,
+              contas: [ { conta_id: uuid, nome: text, tipo: text, efetivado_cent, projetado_cent,
+                          entra_no_total: boolean } ] },              -- todas as não arquivadas, por nome
+  projecao: { semanas: [ { inicio: date, entradas_cent, saidas_cent, saldo_cent } ] (13, em ordem),
               primeira_negativa: date | null },
-  proximos: [ { transacao_id, tipo, descricao, data, saldo_cent } ] (até 5),
-  pendencias: [ ...itens de Contas, §6.10 ] }
+  proximos: [ { transacao_id: uuid, tipo: 'entrada' | 'saida', descricao: text, data: date,
+                saldo_cent } ] (até 5),
+  pendencias: [ ItemDoHoje ] }   -- contas.pagar_vencidos, receber_vencidos, cartao_vencida,
+                                 --   pagar_7d, receber_7d, cartao_7d, conciliacao_aberta (§6.10)
 ```
 
 | Número | Fórmula | Fonte | Escopo |
@@ -541,14 +688,16 @@ Reusar `posicao_de_caixa` e `projecao_de_caixa` **por dentro** garante que o blo
 mesmos números** do bloco 1 e do bloco 6 da tela de Contas. O verbo é cobrado duas vezes (na
 guarda do resumo e na das funções chamadas), sem efeito colateral.
 
-### 6.4 Bloco Resultado (`ver_dre_analises`)
+### 6.4 Bloco Resultado (`ver_dre_analises`) — lê só `totais_do_painel`
+
+O bloco **não tem chamada própria**: lê a mesma resposta do bloco 1 (§5.7, a leitura da D3).
 
 | Número | Fonte | Fórmula |
 |---|---|---|
 | Receita, despesa, resultado | `totais_do_painel.mes` (§6.2) | a mesma do hero; o Mini-DRE atual já fazia assim (`MiniDre.tsx`, docblock) |
 | Margem | pura no cliente, `margem(receita, resultado)` | `resultado / receita`; receita zero → `—` (`MiniDre.tsx`, `margem = receita > 0 ? ... : null`) |
 | Comparação | `totais_do_painel.comparacao` | §6.1; margem em p.p. |
-| Gasto por setor | `public.gasto_por_setor(p_espaco, ini_mes, fim_mes)` | contrato da Escala 1 (`{ total_cent, linhas: [{ setor_id, total_cent }] }`): **só saídas** (`lib/agregacao.ts:261-272`, `if (t.tipo !== 'saida') continue`), balde `setor_id is null` = "Sem setor", ordem do maior para o menor, `transferencia_id is null`. Recorte `transacoes_select`. **Verbo `ver_dre_analises` cobrado na função** (🆕 em relação à Escala: a régua D1 da Hierarquia chega ao banco) |
+| Gasto por setor | `totais_do_painel.por_setor`, que é a resposta de `public.gasto_por_setor(p_espaco, ini_mes, fim_mes)` chamada por dentro | contrato da Escala 1 (`{ total_cent, linhas: [{ setor_id, total_cent }] }`): **só saídas** (`lib/agregacao.ts:261-272`, `if (t.tipo !== 'saida') continue`), balde `setor_id is null` = "Sem setor", ordem do maior para o menor, `transferencia_id is null`. Recorte `transacoes_select`. **Verbo `ver_dre_analises` cobrado dentro de `gasto_por_setor`** (🆕 em relação à Escala: a régua D1 da Hierarquia chega ao banco) — a função segue pública para a `HierarquiaPage` da Escala 1 (§12.1) |
 
 ### 6.5 Bloco Comercial (`resumo_comercial`, `ver_comercial`)
 
@@ -559,12 +708,26 @@ Confirmado no código: estágios `lead, qualificado, proposta, ganho, perdido`
 `oportunidades` (`0052:114-132`); "aberta" = estágio diferente de `ganho` e `perdido`
 (`lib/comercial.ts:49-51`).
 
+```
+{ hoje: date, competencia: date,
+  funil:     [ { estagio: 'lead' | 'qualificado' | 'proposta', quantidade, valor_cent } ]
+             (sempre os três, nesta ordem, inclusive com zero),                  -- de hoje
+  em_aberto: { quantidade, valor_cent },                                         -- de hoje
+  mes:       { ganhos_quantidade, ganhos_valor_cent, perdidos_quantidade },      -- do mês ativo
+  comparacao: Comparacao<{ ganhos_quantidade, ganhos_valor_cent, perdidos_quantidade }>,
+  pendencias: [ ItemDoHoje ] }   -- comercial.fechamento_vencido
+```
+
+`perdidos_quantidade` é o que a taxa de ganho precisa e que a revisão 1 não entregava (achado
+da auditoria, §14.1).
+
 | Número | Fórmula |
 |---|---|
 | Funil por estágio | para `lead`, `qualificado`, `proposta`: `count` e `Σ valor_estimado`, **com os estágios vazios presentes** (`agruparPorEstagio`, `lib/comercial.ts:65-76`: *"um funil sem nenhum qualificado é um FATO"*) |
 | Valor em aberto | `count` e `Σ valor_estimado` das abertas (`totalDoFunil`, `lib/comercial.ts:82-94`) |
-| Ganhos no mês | `count` e `Σ valor_estimado` com `estagio = 'ganho'` e `data_fechamento` no mês ativo |
-| Taxa de ganho | pura no cliente: `ganhos / (ganhos + perdidos)` no mês ativo, contando `perdido` com `data_fechamento` no mês ativo; denominador zero → `—` |
+| Ganhos no mês | `count` e `Σ valor_estimado` com `estagio = 'ganho'` e `data_fechamento` no mês ativo → `mes.ganhos_quantidade`, `mes.ganhos_valor_cent` |
+| Perdidas no mês | `count` com `estagio = 'perdido'` e `data_fechamento` no mês ativo → `mes.perdidos_quantidade` |
+| Taxa de ganho | pura no cliente, `taxaDeGanho(ganhos_quantidade, perdidos_quantidade)` = `ganhos / (ganhos + perdidas)`; denominador zero → `—` |
 | Comparação | ganhos (quantidade e valor) e taxa, nos dois recortes da §6.1 |
 
 ⚠️ **`data_fechamento` é preenchida pela tela, e o banco não a exige** (`0052:138-139`: *"O banco
@@ -580,6 +743,16 @@ caso de teste prova isso, e a ficha do Comercial já preenche a data ao marcar o
 
 Confirmado: `status_pedido` = `rascunho, aprovado, cancelado` (`0054_vendas.sql:107`);
 `desconto_pct`, `aprovado_em`, `criado_por` em `pedidos` (`0054:140`, `:162`).
+
+```
+{ hoje: date, competencia: date,
+  mes: { aprovados_quantidade, aprovados_valor_cent, comissoes_cent },          -- do mês ativo
+  comparacao: Comparacao<{ aprovados_quantidade, aprovados_valor_cent, comissoes_cent }>,
+  pendencias: [ ItemDoHoje ] }   -- vendas.desconto_a_aprovar
+```
+
+O ticket médio não vem do banco: é `aprovados_valor_cent / aprovados_quantidade` na pura do
+cliente (a regra da divisão por zero num lugar só).
 
 | Número | Fórmula |
 |---|---|
@@ -599,12 +772,29 @@ existe:
    `0055_vendas_fase2.sql:114-131`): não bloqueia a aprovação; é gravado como
    `acima_da_politica` na comissão (`0055:323-327`).
 
-Logo, **"pedido com desconto esperando aprovação" = `status = 'rascunho'` e `desconto_pct > 0`**.
-O valor em jogo é o total do rascunho pela mesma conta do servidor:
+Logo, **"pedido com desconto esperando aprovação" = `status = 'rascunho'`, `desconto_pct > 0`
+e o autor NÃO pode aprová-lo sozinho** (D24): fica de fora o rascunho cujo `criado_por` é o
+dono do espaço ou tem `aprovar_desconto` no cargo — esse não espera ninguém. A perna é o corpo
+de `espacos_onde_posso` (`0032_motor_de_permissao.sql:95-110`) escrito para o **autor** em vez
+de `auth.uid()`:
+
+```sql
+and not exists (
+  select 1 from public.espaco_membros m
+    left join public.cargos c on c.id = m.cargo_id and c.espaco_id = m.espaco_id
+   where m.espaco_id = p.espaco_id
+     and m.usuario_id = p.criado_por
+     and m.ativo
+     and ( m.papel = 'dono'::public.papel_espaco
+           or 'aprovar_desconto'::public.permissao_cargo = any (c.permissoes) ) )
+```
+
+Autor desligado (`ativo = false`) ou apagado (`criado_por` nulo) **conta**: o pedido dele
+espera outra pessoa. O valor em jogo é o total do rascunho pela mesma conta do servidor:
 `Σ round(quantidade × valor_unitario × 100)` dos itens menos
 `round(total × desconto_pct / 100)` (`0054:597-602`). ⚠️ Não existe estado "enviado para
-aprovação": um rascunho com desconto que o vendedor ainda está montando também conta. Refinar
-isso é a decisão aberta 12 e a dívida 314.
+aprovação": um rascunho com desconto que o vendedor ainda está montando também conta — a
+dívida 314.
 
 **Escopo:** pedidos pela `pedidos_select` (`0071:84-95`, verbo + quatro pernas);
 `pedido_parcelas` delega a `pedidos` (`0071:97-100`); comissões pela `pedido_comissoes_select`
@@ -623,10 +813,20 @@ o atualizam (`0058_contratos_fase2.sql:460`). A situação derivada é a de `sit
 futuro) → aviso de encerramento → `vencido` → `a_vencer` (`data_fim` dentro de `aviso_dias`) →
 `vigente`.
 
+```
+{ hoje: date,                                             -- o bloco inteiro é de hoje (§6.0a)
+  vigentes:    { quantidade, recorrente_cent },
+  a_vencer_90: { quantidade, recorrente_cent,
+                 contratos: [ { contrato_id: uuid, numero: integer | null, titulo: text,
+                                data_fim: date, dias: integer } ] (até 10, por data_fim, id) },
+  pendencias:  [ ItemDoHoje ] }   -- contratos.vencido, contratos.encerramento_vencido,
+                                  --   contratos.aviso_vencimento, contratos.em_analise
+```
+
 | Número | Fórmula |
 |---|---|
 | Vigentes | `status = 'vigente'` e já iniciado (`vigente_desde is null or vigente_desde <= hoje`) — todas as situações de `vigente` menos `a_iniciar` |
-| Receita recorrente mensal | `Σ mensalizar_valor(valor_periodo, periodicidade)` dos vigentes: `mensal` ×1, `trimestral` ÷3, `semestral` ÷6, `anual` ÷12, **`unica` = 0** (decisão aberta 14), arredondado em centavos por contrato antes de somar. A pura `mensalizar()` do cliente repete a regra e um caso compara as duas |
+| Receita recorrente mensal | `Σ mensalizar_valor(valor_periodo, periodicidade)` dos vigentes: `mensal` ×1, `trimestral` ÷3, `semestral` ÷6, `anual` ÷12, **`unica` = 0** (D26), arredondado em centavos por contrato antes de somar. A pura `mensalizar()` do cliente repete a regra e um caso compara as duas |
 | A vencer em 90 dias (régua de 90 dias) | vigentes já iniciados com `data_fim between hoje and hoje + 90`: quantidade, receita recorrente deles e os até 10 mais próximos (`contrato_id, numero, titulo, data_fim, dias`) para a régua |
 
 **Escopo:** `contratos_select` (`0071:126-137`): verbo `ver_contratos` + as quatro pernas.
@@ -640,17 +840,39 @@ Confirmado: `faturas.status` ∈ `emitida, cancelada`, `emitida_em timestamptz`,
 `vencimento`, `valor`, `cancelada_em`, `faturada_em` (`0058:135-174`); a lista de faturáveis da
 aba filtra `cancelada_em is null`, `faturada_em is null` e `vencimento` no período
 (`services/faturamento.ts:252-272`), com o período padrão = mês corrente
-(`FaturamentoPage.tsx:72-77`).
+(`FaturamentoPage.tsx:72-77`); `faturas.total` é **materializado e conferido** contra a soma
+dos itens na emissão (`0060:1200-1206`: `sum(fi.valor) <> v_total` → `55000`); o setor mora
+**no item**, não na fatura (`0060:105-107`).
+
+```
+{ hoje: date, competencia: date,
+  mes: { faturado_cent, faturas_quantidade },                                  -- do mês ativo
+  comparacao: Comparacao<{ faturado_cent, faturas_quantidade }>,
+  a_faturar: null | {                                          -- exige também ver_contratos
+      mes:        { quantidade, valor_cent },                  -- vencimento no mês ativo (o bloco)
+      anteriores: { quantidade, valor_cent },                  -- vencimento antes do 1º dia do mês de
+                                                               --   hoje (atrasadas de meses anteriores)
+      ate_fim_do_mes_corrente: { quantidade, valor_cent, mais_antigo: date | null } },  -- o Hoje
+  horas: null | { avulsos_minutos, excedente_minutos, valor_cent: bigint | null },     -- exige faturar
+  pendencias: [ ItemDoHoje ] }   -- faturamento.cobrancas_a_faturar (só se a_faturar ≠ null),
+                                 --   faturamento.horas_a_faturar (só se horas ≠ null)
+```
 
 | Número | Fórmula | Gate extra |
 |---|---|---|
-| Faturado no mês | `Σ total` das faturas `status = 'emitida'` com `emitida_em` (fuso da empresa) no mês ativo. **Bruto emitido**: nota de crédito (`10.5`) não abate aqui (decisão aberta 19) | — |
-| A faturar no período | `count` e `Σ valor` das cobranças não canceladas e não faturadas com `vencimento` no mês ativo | 🔴 **exige também `ver_contratos`**: `contrato_cobrancas_select` **delega a `contratos`** (`0071:157-164`), e a nota de domínio da Hierarquia diz que *"quem FATURA precisa de `ver_contratos`"*. Sem ele, a aba mostra a lista vazia; o Painel devolve **`null`** e omite a linha, nunca "R$ 0,00" |
-| Horas a faturar | `Σ minutos` dos apontamentos avulsos faturáveis ÷ 60 + `Σ excedente_horas` dos fechamentos; valor = horas avulsas × `valor_hora_avulsa` configurado + `Σ valor_excedente` — **os mesmos conjuntos e as mesmas pernas de escopo de `horas_a_faturar`** (`0071:1392-1429`) | 🔴 **exige `faturar` no alcance**, como `horas_a_faturar` exige (`0071:1389-1391`). É a regra "o Painel não mostra o que a aba não mostra": a aba lê horas por essa RPC. Sem o verbo → `null`. `valor_hora_avulsa` nulo → valor `null` (não se inventa R$ 180/h, §14) |
+| Faturado no mês | 🔴 **`Σ fatura_itens.valor` dos itens que o membro alcança**, das faturas com `status = 'emitida'` e `emitida_em` (fuso da empresa) no mês ativo; `faturas_quantidade` = faturas distintas com pelo menos um item alcançado. O recorte é o de **`fatura_itens_select`** (`0071:292-303`): verbo + (escopo tudo, ou **item** do meu setor, ou item sem setor em empresa sem setor, ou fatura que eu emiti — `fatura_emitida_por_mim`, `0060:631-642`). **Nunca `Σ faturas.total`**: a `faturas_select` (`0071:266-284`) deixa passar a fatura **inteira** quando **qualquer** item é do meu setor, e o total dela carrega os itens de outros setores — um membro de escopo `setor` veria faturamento que não é dele (achado da auditoria, §14.1). Para o dono e o escopo `tudo`, a soma dos itens **é** a soma dos totais (a conferência da emissão garante). **Bruto emitido**: nota de crédito (`10.5`) não abate aqui (D31) | — |
+| A faturar em {mês ativo} (o bloco) | `count` e `Σ valor` das cobranças não canceladas e não faturadas com `vencimento` no mês ativo → `a_faturar.mes`. É o recorte padrão da aba | 🔴 **exige também `ver_contratos`**: `contrato_cobrancas_select` **delega a `contratos`** (`0071:157-164`), e a nota de domínio da Hierarquia diz que *"quem FATURA precisa de `ver_contratos`"*. Sem ele, a aba mostra a lista vazia; o Painel devolve **`null`** e omite a linha, nunca "R$ 0,00" |
+| Atrasadas de meses anteriores | idem com `vencimento < 1º dia do mês de hoje` → `a_faturar.anteriores`. O bloco mostra a linha *"(c) ATRASADAS DE MESES ANTERIORES ······ N · R$ X"* quando `quantidade > 0` **e o mês ativo é o mês corrente** (em outro mês ela se sobreporia ao "a faturar em {mês}" daquele mês); o dado vem sempre, a linha é que se esconde | idem |
+| A faturar até o fim do mês corrente (a faixa) | idem com `vencimento <= último dia do mês de hoje` → `a_faturar.ate_fim_do_mes_corrente` — **é o item do Hoje** (§6.10), e o rótulo diz o recorte (§5.4) | idem |
+| Horas a faturar (de hoje) | `avulsos_minutos` = `Σ minutos` dos apontamentos avulsos faturáveis ainda não fechados nem faturados; `excedente_minutos` = `round(Σ excedente_horas × 60)` dos fechamentos `fechado` com `valor_excedente > 0` ainda não faturados; `valor_cent` = `round(avulsos_minutos × valor_hora_avulsa × 100 / 60)` + `Σ round(valor_excedente × 100)` — **os mesmos conjuntos e as mesmas pernas de escopo de `horas_a_faturar`** (`0071:1392-1429`) | 🔴 **exige `faturar` no alcance**, como `horas_a_faturar` exige (`0071:1389-1391`). É a regra "o Painel não mostra o que a aba não mostra": a aba lê horas por essa RPC. Sem o verbo → `null`. `valor_hora_avulsa` nulo e minutos avulsos > 0 → `valor_cent` **`null`** (D17: não se inventa R$ 180/h, §14.2) |
 | Comparação | faturado, nos dois recortes da §6.1 | — |
 
-**Escopo:** faturas pela `faturas_select` (`0071:266-284`, verbo + quatro pernas por itens);
-cobranças pela delegação a `contratos_select`; horas pelas pernas de `horas_a_faturar`.
+**Escopo:** faturado pelo recorte de **`fatura_itens_select`** (acima); cobranças pela delegação a
+`contratos_select`; horas pelas pernas de `horas_a_faturar`. **Paridade com a tela:** a soma do
+Painel bate com a soma dos itens que `listarFaturasDoPeriodo` devolve para o mesmo membro
+(`services/faturamento.ts:171-199`, que lê `fatura_itens` sob a RLS) — não com a soma dos
+`fatura.total` que cada linha da aba exibe (`FaturamentoPage.tsx:526`), porque aquele total é
+o do documento inteiro. A diferença só existe para escopo `setor`/`proprios` e é o conserto.
 
 ### 6.9 Bloco Suporte (`resumo_de_suporte`, `ver_suporte`)
 
@@ -664,11 +886,23 @@ em_atendimento, aguardando_cliente` (`SuportePage.tsx:24`); o `status_efetivo` p
 `resolvido` a `encerrado` depois do prazo (`0064:758-771`); a fila filtra SLA por
 `sla_resolucao` (`services/suporte.ts:144`).
 
+```
+{ hoje: date, competencia: date,
+  abertos: { total, no_prazo, em_risco, estourado, pausado, sem_responsavel },   -- de hoje
+  mes:     { resolvidos_cumprido, resolvidos_com_atraso },                        -- do mês ativo
+  comparacao: Comparacao<{ resolvidos_cumprido, resolvidos_com_atraso }>,
+  pendencias: [ ItemDoHoje ] }   -- suporte.sla_estourado, sla_em_risco, sem_responsavel
+```
+
+`abertos.total = no_prazo + em_risco + estourado + pausado` (um caso de teste prova que os quatro
+segmentos fecham o total); `sem_responsavel` é um recorte **dentro** do total, não um quinto
+segmento.
+
 | Número | Fórmula |
 |---|---|
-| Abertos por situação de SLA | abertos (como a fila) agrupados por `estado_de_sla(criado_em, resolucao_vence_em, resolvido_em, status = 'aguardando_cliente', now())` — **a expressão da view, literal**: `no_prazo`, `em_risco`, `estourado`, e `pausado` (aguardando o cliente; decisão aberta 13) |
+| Abertos por situação de SLA | abertos (como a fila) agrupados por `estado_de_sla(criado_em, resolucao_vence_em, resolvido_em, status = 'aguardando_cliente', now())` — **a expressão da view, literal**: `no_prazo`, `em_risco`, `estourado`, e `pausado` (aguardando o cliente; o quarto segmento, neutro — D25) |
 | Sem responsável | abertos com `responsavel_id is null` |
-| % dentro do SLA no mês | entre os chamados com `resolvido_em` (fuso da empresa) no mês ativo e status diferente de `cancelado`: `cumprido / (cumprido + cumprido_com_atraso)`, pelo `estado_de_sla` da resolução; nenhum resolvido → `—` |
+| % dentro do SLA no mês | entre os chamados com `resolvido_em` (fuso da empresa) no mês ativo e status diferente de `cancelado`, contados em `mes.resolvidos_cumprido` e `mes.resolvidos_com_atraso` pelo `estado_de_sla` da resolução; o percentual é a pura `percentualNoSla(cumprido, com_atraso)` do cliente; nenhum resolvido → `—` |
 | Comparação | %, nos dois recortes da §6.1, em p.p. |
 
 ⚠️ **O SLA de primeira resposta não entra** no bloco nem no Hoje: a fila da aba filtra só pela
@@ -679,39 +913,49 @@ resolução (`services/suporte.ts:144`), e o destino do Hoje tem de mostrar a me
 ou responsável = eu ou `criado_por` = eu). `chamados.setor_id` é `not null` (`0071:343-345`):
 sem perna de nulo estrutural.
 
-### 6.10 A faixa Hoje — os dezesseis itens
+### 6.10 A faixa Hoje — os dezoito itens
 
-Forma comum de cada item no `jsonb`: `{ id, quantidade, valor_cent | null, referencia | null }`
-(`referencia` = a data mais antiga do conjunto, para "venceu há 12 dias"). Trilha, rótulo e
-destino são do cliente (§5.4, §8.9) — o banco devolve fatos, não apresentação.
+Forma de cada item: `ItemDoHoje` (§6, formas comuns). Trilha, rótulo e destino são do cliente
+(§5.4, §8.9) — o banco devolve fatos, não apresentação. Os tipos aparecem aqui na ordem da
+régua (Atrasado, Em risco, Na fila), que é a ordem de exibição dentro de cada trilha.
 
 | `id` | Fonte | Quantidade — fórmula exata | Valor em jogo | Verbo | Escopo |
 |---|---|---|---|---|---|
 | `contas.pagar_vencidos` | `resumo_de_contas` | `transacoes` com `tipo = 'saida'`, `not efetivada`, `transferencia_id is null`, `saldo_do_titulo(id) > 0`, `data - hoje < 0` | `Σ saldo` | `ver_contas` | `transacoes_select` literal (`0071:960-964`) |
 | `contas.receber_vencidos` | idem | idem com `tipo = 'entrada'` | `Σ saldo` | idem | idem |
-| `contas.cartao_vencida` | idem | `fatura_de_cartao` com `paga_em is null` e `vencimento < hoje` (`0068_contas_fase2.sql:516-546`) | `Σ total` | idem | `fatura_de_cartao_select` delega a `contas` (`0068:579-586`) → `contas_select` (`0071:420-425`) |
+| `contas.cartao_vencida` | idem | `fatura_de_cartao` com `paga_em is null`, **`total > 0`** e `vencimento < hoje` (`0068_contas_fase2.sql:516-546`) | `Σ total` | idem | `fatura_de_cartao_select` delega a `contas` (`0068:579-586`) → `contas_select` (`0071:420-425`) |
 | `suporte.sla_estourado` | `resumo_de_suporte` | abertos com `sla_resolucao = 'estourado'` (§6.9) | — | `ver_suporte` | `chamados_select` |
 | `comercial.fechamento_vencido` | `resumo_comercial` | abertas com `data_prevista < hoje` | `Σ valor_estimado` | `ver_comercial` | `oportunidades_select` |
+| `contratos.vencido` (D23) | `resumo_de_contratos` | a situação **`vencido`** de `situacaoDoContrato`, literal: `status = 'vigente'`, já iniciado, `aviso_encerramento_em is null`, `data_fim is not null` e `data_fim < hoje` | receita recorrente deles, "/mês" | `ver_contratos` | `contratos_select` |
+| `contratos.encerramento_vencido` (D23) | idem | a situação **`encerramento_vencido`**: `status = 'vigente'`, já iniciado, `aviso_encerramento_em is not null` e `aviso_encerramento_em < hoje` (o contrato avisado que ninguém efetivou — *"encerramento vencido — efetive"*, `ContratosPage.tsx`, docblock) | receita recorrente deles, "/mês" | idem | idem |
 | `contas.pagar_7d` | `resumo_de_contas` | como `pagar_vencidos`, com `0 <= data - hoje <= 7` | `Σ saldo` | `ver_contas` | idem Contas |
 | `contas.receber_7d` | idem | idem com `entrada` | `Σ saldo` | idem | idem |
-| `contas.cartao_7d` | idem | `fatura_de_cartao` com `paga_em is null` e `0 <= vencimento - hoje <= 7` | `Σ total` | idem | idem |
+| `contas.cartao_7d` | idem | `fatura_de_cartao` com `paga_em is null`, **`total > 0`** e `0 <= vencimento - hoje <= 7` | `Σ total` | idem | idem |
 | `suporte.sla_em_risco` | `resumo_de_suporte` | abertos com `sla_resolucao = 'em_risco'` | — | `ver_suporte` | idem |
 | `suporte.sem_responsavel` | idem | abertos com `responsavel_id is null` | — | idem | idem |
 | `contratos.aviso_vencimento` | `resumo_de_contratos` | a situação **`a_vencer`** de `situacaoDoContrato`, literal: `status = 'vigente'`, já iniciado, `aviso_encerramento_em is null`, `data_fim is not null`, `data_fim >= hoje` e `data_fim - hoje <= aviso_dias` | receita recorrente deles, "/mês" | `ver_contratos` | `contratos_select` |
-| `vendas.desconto_a_aprovar` | `resumo_de_vendas` | `status = 'rascunho'` e `desconto_pct > 0` (§6.6) | `Σ` total do rascunho | `ver_vendas` | `pedidos_select` |
+| `vendas.desconto_a_aprovar` | `resumo_de_vendas` | `status = 'rascunho'`, `desconto_pct > 0` e o autor sem alçada (§6.6, D24) | `Σ` total do rascunho | `ver_vendas` | `pedidos_select` |
 | `contratos.em_analise` | `resumo_de_contratos` | `status = 'em_analise'` | — (só contagem: um contrato de cobrança única mostraria "R$ 0/mês") | `ver_contratos` | `contratos_select` |
-| `faturamento.cobrancas_a_faturar` | `resumo_de_faturamento` | cobranças não canceladas e não faturadas com `vencimento <= último dia do mês de hoje` (inclui as atrasadas de meses anteriores) | `Σ valor` | `ver_faturamento` **+ `ver_contratos`** (§6.8) | delegação a `contratos_select` |
-| `faturamento.horas_a_faturar` | idem | horas a faturar (§6.8), `quantidade` = horas inteiras arredondadas para cima | valor da §6.8 ou `null` | `ver_faturamento` **+ `faturar`** (§6.8) | pernas de `horas_a_faturar` |
+| `faturamento.cobrancas_a_faturar` | `resumo_de_faturamento` | `a_faturar.ate_fim_do_mes_corrente`: cobranças não canceladas e não faturadas com `vencimento <= último dia do mês de hoje` (inclui as atrasadas de meses anteriores). **Rótulo:** *"N cobranças a faturar até 30/09"*, com *"(inclui M de meses anteriores)"* quando `a_faturar.anteriores.quantidade > 0` — o recorte é diferente do "a faturar em {mês}" do bloco, e o rótulo diz qual é (§5.4) | `Σ valor` | `ver_faturamento` **+ `ver_contratos`** (§6.8) | delegação a `contratos_select` |
+| `faturamento.horas_a_faturar` | idem | horas a faturar (§6.8), `quantidade` = `ceil((avulsos_minutos + excedente_minutos) / 60)` (hora inteira arredondada para cima: 20 minutos pendentes são uma pendência, não zero) | `horas.valor_cent` ou `null` | `ver_faturamento` **+ `faturar`** (§6.8) | pernas de `horas_a_faturar` |
 | `contas.conciliacao_aberta` | `resumo_de_contas` | `conciliacoes` com `fechada_em is null` (no máximo uma por conta, `uq_conciliacoes_aberta`, `0068:121`) | — | `ver_contas` | `conciliacoes_select` delega a `contas` (`0068:138-145`) |
 
 ⚠️ **"Vencendo em 7 dias" não é uma faixa do aging.** As cinco faixas de Contas são as do código
 — `a_vencer` (> 5 dias), `vence_em_5` (0 a 5), `vencido_30`, `vencido_60`, `vencido_60_mais`
 (`lib/aging.ts:37-52`, `0071:969-973`) — e **nenhuma muda** (o aviso da §4.1 da Escala 1).
 **"Vencidos" é exatamente a soma das três faixas `vencido_*`** (dias < 0), e um caso de paridade
-compara com `titulos_por_faixa`. **A janela de 7 dias é do Hoje**, decidida pelo dono na D4, com
-a mesma forma da faixa de 5 (`0 <= dias <= 7`, hoje incluído). Para o destino, Contas ganha o
-filtro "próximos 7 dias" na lista de títulos (§8.9). A divergência 5 × 7 é a decisão aberta 10,
-para confirmação.
+compara com `titulos_por_faixa`. **A janela de 7 dias é do Hoje**, decidida pelo dono na D4 e
+confirmada na D22, com a mesma forma da faixa de 5 (`0 <= dias <= 7`, hoje incluído). Para o
+destino, Contas ganha o filtro "próximos 7 dias" na lista de títulos (§8.9); as faixas de aging
+não mudam.
+
+⚠️ **Fatura de cartão com total zero não é pendência.** `fatura_de_cartao.total` nasce com
+`default 0` (`0068_contas_fase2.sql:531`), e o total é recalculado pelo saldo das compras
+(`0069_contas_travas.sql:783`, comentário de `gerar_fatura_de_cartao`): uma fatura cujas
+compras já foram todas baixadas, ou um ciclo sem compra, fica com `total = 0` e `paga_em`
+nulo. Contá-la faria o Hoje dizer *"1 fatura de cartão vencida — R$ 0,00"*, pedindo ação sobre
+nada. **Os dois itens de cartão exigem `total > 0`**, e um caso de teste prova (fatura zerada
+fora, âncora: fatura de R$ 0,01 dentro).
 
 ⚠️ **"Conciliação aberta" é a conciliação aberta, não linhas de extrato.** A B2 mostrava *"17
 lançamentos a conciliar"* (`proposta-B2.html:2640`), mas o extrato é lido no navegador e **não
@@ -750,10 +994,10 @@ recentes **das primeiras 1.000 por data** — os errados.
 Toda migration desta fase: **ASCII puro** (acento em constante `U&'...'` dentro de `declare`;
 `raise exception U&'...'` não compila, `42601`), uma transação, `set search_path = ''` em toda
 função `security definer`, tudo qualificado com `public.`/`pg_catalog.`, e o **marcador**
-`-- 0073 ` (um espaço) na primeira linha do corpo de toda função, que as asserções cobram
-(molde da `0071`, cabeçalho `:42-44`).
+da migration (`-- 0072 ` ou `-- 0073 `, um espaço) na primeira linha do corpo de toda função
+nova, que as asserções cobram (molde da `0071`, cabeçalho `:42-44`).
 
-### 7.1 `0072_preferencias_do_painel.sql` — a tabela
+### 7.1 `0072_preferencias_do_painel.sql` — a tabela e a gravação do placar
 
 ```sql
 create table public.preferencias_do_painel (
@@ -764,6 +1008,7 @@ create table public.preferencias_do_painel (
   ordem         text[]      not null default '{}',
   escondidos    text[]      not null default '{}',
   recolhidos    text[]      not null default '{}',
+  placar_do_dia jsonb,                                   -- D21; nulo = nenhum placar ainda
   atualizado_em timestamptz not null default now(),
   primary key (usuario_id, espaco_id),
   constraint preferencias_do_painel_ordem_forma
@@ -771,20 +1016,68 @@ create table public.preferencias_do_painel (
   constraint preferencias_do_painel_escondidos_forma
     check (cardinality(escondidos) <= 40 and public.ids_de_bloco_validos(escondidos)),
   constraint preferencias_do_painel_recolhidos_forma
-    check (cardinality(recolhidos) <= 40 and public.ids_de_bloco_validos(recolhidos))
+    check (cardinality(recolhidos) <= 40 and public.ids_de_bloco_validos(recolhidos)),
+  constraint preferencias_do_painel_placar_forma
+    check (placar_do_dia is null
+           or (jsonb_typeof(placar_do_dia) = 'object'
+               and pg_column_size(placar_do_dia) <= 4096))
 );
 ```
 
 - **`ids_de_bloco_validos(text[]) returns boolean`**, `immutable`, `language sql`,
-  `set search_path = ''`, criada **antes** da tabela (o `check` a referencia):
-  `array_position(p, null) is null and coalesce(bool_and(x ~ '^[a-z][a-z_]{0,39}$'), true)`
-  sobre `unnest(p)`. A perna do nulo é **explícita**: `bool_and` ignora nulo, e sem ela um
-  `{null}` passaria. **Não** conhece a lista de blocos: o registro
-  vive no cliente, que descarta id desconhecido (§5.5). O banco garante **forma**, não
+  `security invoker`, `set search_path = ''`, criada **antes** da tabela (o `check` a
+  referencia): `array_position(p, null) is null and coalesce(bool_and(x ~
+  '^[a-z][a-z_]{0,39}$'), true)` sobre `unnest(p)`. A perna do nulo é **explícita**:
+  `bool_and` ignora nulo, e sem ela um `{null}` passaria. **Não** conhece a lista de blocos: o
+  registro vive no cliente, que descarta id desconhecido (§5.5). O banco garante **forma**, não
   semântica — um id novo numa versão futura não exige migration.
+- 🔴 **`ids_de_bloco_validos` tem `execute` para `authenticated` — MEDIDO, não suposto.** A
+  revisão 1 mandava revogar tudo e não dar grant, e **todo salvar de preferência cairia em
+  `42501`**: função chamada num `check` roda com o privilégio **de quem faz o `insert`/`update`**.
+  Medido em 27/09 no PGlite do app (PostgreSQL 18.3, `@electric-sql/pglite` 0.5.4), com papel
+  sem `execute` na função e com `insert`/`update` na tabela:
+
+  | Caso | Resultado |
+  |---|---|
+  | função `invoker`, sem grant ao papel — `insert` válido | **`42501` permission denied for function** |
+  | função `security definer`, sem grant ao papel — `insert` válido | **`42501`** (o `definer` muda o papel **dentro** da função, não a checagem de `execute` para chamá-la) |
+  | função `invoker` **com** `grant execute` ao papel — `insert` válido | OK (âncora positiva) |
+  | idem — `insert` inválido (`{Caixa}`) | `23514` (o `check` continua barrando) |
+  | função `invoker`, sem grant — `update` válido | **`42501`** |
+  | função de **gatilho** sem `execute` para o papel — `update` que dispara o gatilho | **OK**, e o carimbo muda: `execute` de função de gatilho **não** é cobrado de quem dispara |
+
+  A checagem de `execute` na inicialização da expressão é comportamento antigo do executor do
+  PostgreSQL, não novidade do 18 — o repositório já dependia dela: o comentário de
+  `fatura_emitida_por_mim` diz *"Precisa de EXECUTE para authenticated: a policy roda COMO O
+  USUARIO"* (`0060_faturamento.sql:645`). Mesmo assim, como a produção é 17.6, a asserção da
+  migration **mede no banco real** (`has_function_privilege('authenticated', ..., 'execute') =
+  true`) e o passo 5 da §7.3 grava uma preferência pela conta QA. Sonda descartável em
+  `scratchpad/painel/sonda-check/` (fora do repositório).
+  **Desenho:** `revoke all ... from public, anon, authenticated` e **então** `grant execute ...
+  to authenticated`. A função não expõe dado nenhum — valida o formato de um array de texto.
+  (A alternativa — pôr a expressão inteira dentro do `check`, sem função — foi medida e
+  descartada: com `array_to_string` + regex, um elemento `"a,b"` passa como se fossem dois ids.)
 - **Gatilho de carimbo** `tg_preferencias_do_painel_carimbo` (`before update`, `security
   invoker`): `new.atualizado_em := now()`. Próprio, porque o `set_atualizado_em` do projeto
-  roda por lista fixa de tabelas (`0052_comercial.sql:60-63`) e coluna sem gatilho mente.
+  roda por lista fixa de tabelas (`0052_comercial.sql:60-63`) e coluna sem gatilho mente. Ela
+  **não** precisa de `execute` para `authenticated` (medido, tabela acima).
+- **RPC `registrar_placar_do_hoje(p_espaco uuid, p_vistas text[], p_zeradas text[]) returns
+  jsonb`** (D21), `volatile security definer`, `set search_path = ''`, marcador `-- 0072 `.
+  **Por que `definer`:** o dia do placar é o `hoje` do fuso da empresa, e `hoje_no_espaco` é
+  revogada de `authenticated` (`0064_suporte.sql:4912`); o dia **não** pode vir do cliente, ou
+  dois aparelhos em fusos diferentes gravariam dias diferentes. **Por que RPC e não `update`
+  direto:** a gravação é uma **união** (o que chega + o que já está gravado), feita numa
+  instrução só (`insert ... on conflict (usuario_id, espaco_id) do update`) — um `update` do
+  cliente com o que ele tem em cache apagaria o que outro aparelho gravou no meio. Guardas, na
+  ordem: `p_espaco`, `p_vistas` ou `p_zeradas` nulos → `22023` (lista vazia é dado: "nada
+  novo"); não membro → `42501` (`coalesce(p_espaco in (select espacos_meus()), false)`); algum
+  id fora de `^[a-z]+\.[a-z0-9_]+$` ou mais de 32 ids → `22023`. Grava **só** a linha de
+  `auth.uid()` (a chave vem de `auth.uid()`, nunca de parâmetro). A regra: `v_dia :=
+  hoje_no_espaco(p_espaco)`; se o `dia` gravado é outro (ou não há placar), começa do zero;
+  `vistas := vistas ∪ p_vistas ∪ p_zeradas`; `zeradas := (zeradas ∪ p_zeradas) ∩ vistas`;
+  devolve `{ dia, vistas, zeradas }`. A forma do placar é `{ dia: date, vistas: text[],
+  zeradas: text[] }`. Grants: `revoke all ... from public, anon, authenticated` e `grant
+  execute ... to authenticated`.
 - **RLS**: `enable row level security`; quatro policies `to authenticated`, todas com o mesmo
   predicado, **só a própria linha**:
 
@@ -801,20 +1094,21 @@ create table public.preferencias_do_painel (
   privilégios padrão da `0016` (`0016_fase19_fk_composta_deny_default.sql:93-96`). O arquivo
   **repete o estado por doutrina**, grant fino depois do martelo: `revoke all on
   public.preferencias_do_painel from public, anon;` e `grant select, insert, update, delete ...
-  to authenticated;`. As funções `ids_de_bloco_validos` e a do gatilho: `revoke all ... from
-  public, anon, authenticated` (a lição da `0071`/F2: sem `authenticated` no revoke, o grant do
-  martelo sobrevive) e **nenhum grant**.
+  to authenticated;`. Funções: **todas** começam por `revoke all ... from public, anon,
+  authenticated` (a lição da `0071`/F2: sem `authenticated` no revoke, o grant do martelo
+  sobrevive); depois, `grant execute ... to authenticated` **só** em `ids_de_bloco_validos`
+  (o `check` precisa, medido acima) e `registrar_placar_do_hoje` (é chamada pelo app). A do
+  gatilho fica sem grant.
 - **Índice**: a chave primária `(usuario_id, espaco_id)` é o único acesso.
 - **Asserções (bloco M, último executável)**: a tabela existe com `relrowsecurity`; existem as
   quatro policies pelo nome, e cada `qual`/`with_check` contém `auth.uid()`; `anon` sem nenhum
-  privilégio (`has_table_privilege`); os três checks existem; as duas funções sem `execute` para
-  `anon` e `authenticated`.
-- **Rollback `rollback/0072_down.sql`**: `drop table public.preferencias_do_painel` (leva
-  policies e gatilho), `drop function` das duas. Provado sobe-desce-sobe no PGlite.
-
-Se o dono aprovar o **placar "zerar a faixa"** guardado no banco (decisão aberta 9), a tabela
-nasce com mais uma coluna, `placar_do_dia jsonb` (dia + filas vistas + filas zeradas), **antes**
-do plano — a spec não deixa coluna condicional para a execução decidir.
+  privilégio (`has_table_privilege`); os quatro checks existem; `ids_de_bloco_validos` e
+  `registrar_placar_do_hoje` **com** `execute` para `authenticated` e **sem** para `anon`; a
+  função do gatilho sem `execute` para `anon` e `authenticated`; `registrar_placar_do_hoje` é
+  `prosecdef`, com `search_path=""` e o marcador `-- 0072 `.
+- **Rollback `rollback/0072_down.sql`**: `drop function` da RPC, `drop table
+  public.preferencias_do_painel` (leva policies e gatilho), `drop function` da do gatilho e de
+  `ids_de_bloco_validos` (por último: o `check` depende dela). Provado sobe-desce-sobe no PGlite.
 
 ### 7.2 `0073_agregacoes_do_painel.sql` — as nove funções
 
@@ -880,7 +1174,7 @@ v_hoje := public.hoje_no_espaco(p_espaco);
 
 | Função | Assinatura | Verbo da guarda | Herdada? |
 |---|---|---|---|
-| `totais_do_painel` | `(p_espaco uuid, p_competencia date) returns jsonb` | nenhum (partes: `ver_dre_analises`, `ver_contas`) | Escala 1, com os 🆕 da §6.2 |
+| `totais_do_painel` | `(p_espaco uuid, p_competencia date) returns jsonb` | nenhum (partes: `ver_dre_analises`, `ver_contas`); chama `gasto_por_setor` por dentro para a parte `por_setor` | Escala 1, com os 🆕 da §6.2 |
 | `gasto_por_setor` | `(p_espaco uuid, p_de date, p_ate date) returns jsonb` | `ver_dre_analises` 🆕 | Escala 1 |
 | `orcado_versus_realizado` | `(p_espaco uuid, p_competencia date) returns jsonb` | `ver_orcamento` 🆕 | Escala 1 |
 | `resumo_de_contas` | `(p_espaco uuid) returns jsonb` | `ver_contas` | nova |
@@ -968,7 +1262,7 @@ tabela, funções, índices); nada é apagado ou renomeado, então a regra 5.2 d
 `ROADMAP-EMPRESA.md` (frontend primeiro quando a migration apaga RPC) não se aplica.
 
 **O que fica no ar entre a aplicação e o deploy:** o Painel antigo, **intacto**. Ele não chama
-nenhuma das nove funções nem lê a tabela nova. Nenhum número muda para ninguém nesse
+nenhuma das dez funções novas nem lê a tabela nova. Nenhum número muda para ninguém nesse
 intervalo. Se o deploy sair **antes** da migration por engano, o Painel novo degrada (§9.2):
 cada bloco mostra o erro próprio (`PGRST202`/`42P01` reconhecidos por `ehTabelaAusente`,
 `lib/tabelaAusente.ts`), a personalização cai no padrão sem gravar, com um aviso — **nunca R$
@@ -986,15 +1280,19 @@ cada bloco mostra o erro próprio (`PGRST202`/`42P01` reconhecidos por `ehTabela
 3. **Aplicar pelo pooler** (`aws-1-sa-east-1`, sessão, `lock_timeout`), **instrução por
    instrução**, conferindo o `rowCount`, `0072` e depois `0073`. As asserções rodam no fim de
    cada uma **contra o banco real** — foi assim que a F2 da `0071` foi pega.
-4. **Foto de depois**: nove funções com o marcador, a tabela com quatro policies, grants como o
-   esperado, dados de negócio **idênticos** aos de antes.
+4. **Foto de depois**: nove funções com o marcador `-- 0073 ` e uma com `-- 0072 `
+   (`registrar_placar_do_hoje`), a tabela com quatro policies, grants como o esperado
+   (inclusive `execute` de `authenticated` em `ids_de_bloco_validos`), dados de negócio
+   **idênticos** aos de antes.
 5. **Prova por comportamento, sem escrever nada**: numa transação com `rollback` no fim,
    `set local role authenticated` e `set local request.jwt.claims` com o `sub` da **conta de
    teste QA** (a dona, que já existe — nenhum usuário é criado), chamar cada função para o
    espaço de teste e comparar com a soma da lista lida sob a mesma sessão. Se a conta QA de
    funcionário tiver cargo sem algum `ver_*`, a função daquele módulo tem de responder `42501`;
    se não tiver, o passo fica só com a dona — **não se altera cargo em produção para provar**.
-   E um `select` na tabela nova com o `sub` da dona devolve só as linhas dela.
+   E um `select` na tabela nova com o `sub` da dona devolve só as linhas dela; um `insert` de
+   preferência com o mesmo `sub` **passa** (é a prova, no 17.6, de que o `check` alcança
+   `ids_de_bloco_validos` como `authenticated` — §7.1) e some no `rollback`.
 6. Só então o **push** que publica o front (auto-deploy da Vercel).
 
 ---
@@ -1006,20 +1304,21 @@ cada bloco mostra o erro próprio (`PGRST202`/`42P01` reconhecidos por `ehTabela
 | Onde | O que |
 |---|---|
 | `features/empresa/pages/PainelPage.tsx` | reescrita: a casca da §5.1. O docblock cita `12.5`/`2.5` e esta spec |
-| `features/empresa/components/painel/` | `registroDeBlocos.ts`, `reguaDoHoje.ts`, `resumosDoPainel.ts`, `formulasDoPainel.ts` (puras); `BarraDoPainel.tsx`, `BlocoDoPainel.tsx`, `ListaDeBlocos.tsx`, `ModoPersonalizar.tsx`, `GavetaDeEscondidos.tsx`; a faixa (`FaixaHoje.tsx`, `TrilhaDoHoje.tsx`, `ItemDoHoje.tsx`, `PlacarDoHoje.tsx` se a decisão 9 aprovar, `AvisoAoVivoDoHoje.tsx`); os onze corpos (`CorpoResultadoCaixa.tsx` … `CorpoUltimosLancamentos.tsx`) |
+| `features/empresa/components/painel/` | `registroDeBlocos.ts`, `reguaDoHoje.ts`, `resumosDoPainel.ts`, `formulasDoPainel.ts` (puras); `BarraDoPainel.tsx`, `BlocoDoPainel.tsx`, `ListaDeBlocos.tsx`, `ModoPersonalizar.tsx`, `GavetaDeEscondidos.tsx`; a faixa (`FaixaHoje.tsx`, `TrilhaDoHoje.tsx`, `ItemDoHoje.tsx`, `PlacarDoHoje.tsx` (D21), `AvisoAoVivoDoHoje.tsx`); os onze corpos (`CorpoResultadoCaixa.tsx` … `CorpoUltimosLancamentos.tsx`) |
 | `features/empresa/components/graficos/` | `RioFluxo.tsx` evoluído (morph, mira, rótulos que andam, partículas em canvas); novos pequenos gráficos: `Projecao13Semanas.tsx`, `FunilDoPainel.tsx`, `BarrasPorSetor.tsx`, `OrcadoPorCentro.tsx`, `PilhaDeSla.tsx`, `ReguaDe90Dias.tsx` |
-| `components/ui/` (compartilhados) | `Recolhivel.tsx` evoluído (§5.6); `NumeroVivo.tsx` (odômetro); `Esqueleto.tsx`; `movimento.tsx` (provedor + `useMenosMovimento`); `useApareceu.ts` (observador de aparição) |
+| `components/ui/` (compartilhados) | `Recolhivel.tsx` evoluído (§5.6); `NumeroVivo.tsx` (odômetro); `Esqueleto.tsx`; `AvisoDeListaParcial.tsx` (o *"Mostrando N de M"* dos destinos, §8.9, extraído do molde de `TitulosPorFaixa.tsx:492-497`); `movimento.tsx` (provedor + `useMenosMovimento`); `useApareceu.ts` (observador de aparição) |
 | `features/empresa/components/terminal/` (compartilhados da Empresa) | `NumeroLider.tsx` (número com faixa de acento), `LinhaDeRazao.tsx` (razão pontilhada em mono, indexada `(a) (b)`), `LinhaDeVariacao.tsx`, `SeloDeTrilha.tsx`. `CabecalhoDeBloco` (`components/financeiro/CabecalhoDeBloco.tsx:23-36`) é **reusado**; se o plano o mover para uma pasta comum, é mover puro |
 | `lib/services/painel.ts` | uma função por RPC, cada uma passando a resposta por um **leitor** |
 | `lib/painel/leitores.ts` | leitores puros que validam a forma do `jsonb` e devolvem tipos do app. **Nenhum `as` sobre retorno de RPC** — a sonda de compilação do fecho (`docs/HARNESS.md` §4) não terá o que remover |
-| `lib/services/preferenciasDoPainel.ts` | `lerPreferencias`, `salvarPreferencias` (upsert por `usuario_id,espaco_id`) |
+| `lib/services/preferenciasDoPainel.ts` | `lerPreferencias`, `salvarPreferencias` (upsert por `usuario_id,espaco_id`), `registrarPlacar` (a RPC `registrar_placar_do_hoje`, D21) |
 | `lib/services/transacoes.ts` | `listarUltimosLancamentos` (§6.11) |
-| `lib/hooks/usePainel.ts` | `useTotaisDoPainel`, `useGastoPorSetor`, `useOrcadoVersusRealizado`, `useResumoDe<Modulo>`, `useFaixaHoje` (`useQueries`), `useUltimosLancamentos` |
+| `lib/hooks/usePainel.ts` | `useTotaisDoPainel` (que serve os blocos 1 e Resultado), `useOrcadoVersusRealizado`, `useResumoDe<Modulo>`, `useFaixaHoje` (`useQueries`), `useUltimosLancamentos` |
 | `lib/hooks/usePreferenciasDoPainel.ts` | leitura + mutações otimistas (ordem/escondidos no Concluir; recolhidos agrupados) |
 | `lib/hooks/invalidacaoFinanceira.ts` e mutações dos módulos | passam a invalidar a raiz `['painel']` |
-| `types/database.ts` | as nove RPCs e a tabela |
+| `types/database.ts` | as dez RPCs e a tabela |
 | `index.css` | tokens de motion novos (§8.3) |
-| seis telas de módulo | os destinos filtrados (§8.9) |
+| seis telas de módulo | os destinos filtrados e o aviso de lista parcial (§8.9) |
+| `features/empresa/mesAtivoContexto.ts` e `MesAtivoEmpresa.tsx` | `irPara(ano, mes)`, para a régua clicável (D28), com o limite de `LIMITE_MESES_FUTURO` |
 
 **Chaves de cache:** raiz `['painel', espacoId, ...]`, com a competência e o `hoje` do fuso
 (`useHojeDoEspaco`, `hooks/useExtrato.ts:72`) na chave de quem depende deles — a virada do dia
@@ -1084,17 +1383,17 @@ TS `lib/movimento.ts`, com **um teste que compara os dois** (a lição da dívid
   recolhido e bloco escondido.
 - **`NumeroVivo`** — o odômetro: cada dígito é uma fita vertical movida **só por
   `transform`**, `tabular-nums`, largura final reservada desde o zero. **Conta ao aparecer**,
-  uma vez por valor (volta a animar só quando o valor muda, e, se mudou fora da tela, rola
+  uma vez por valor (D18; volta a animar só quando o valor muda, e, se mudou fora da tela, rola
   quando a pessoa chegar nele). Contagem honesta: cada dígito sobe do 0 ao seu valor, sem volta
   extra; em dinheiro só os centavos dão uma volta (crítica da passada 2 da B2). Datas, horas,
   códigos (`12.5`) e anos **não contam**. O **flash** é uma camada por cima com a cor do
-  bom/ruim animando **`opacity`** (animar `color` sairia da regra transform/opacity).
+  bom/ruim animando **`opacity`** (animar `color` sairia da regra transform/opacity), em todo número que muda, neutros em roxo (D19).
 - **`Esqueleto`** — cada corpo de bloco sabe se desenhar em `carregando` com **a mesma grade**
   do estado pronto (clone, não retângulos soltos), alturas mínimas iguais; a troca é por
   opacidade. O brilho vive menos de 1 s.
 - **Frente do tempo** — na troca de mês, `sentidoDaTroca(de, para)` (pura) decide o lado; uma
   linha de acento varre a página pelo lado de onde o mês vem, e cada elemento atualiza no
-  instante em que a frente passa pela sua posição horizontal (atraso lido de uma vez só, antes de
+  instante em que a frente passa pela sua posição horizontal — **menos os números de hoje, que ela atravessa sem mexer** (§6.0a) — (atraso lido de uma vez só, antes de
   mexer no DOM, como a B2 faz para não forçar layout por elemento).
 - **Chegada** — `atrasosDaCascata(n, passo, teto)` (pura): cabeçalho, itens do Hoje um a um,
   blocos de cima para baixo; tudo acima da dobra termina em até 1,2 s. Abaixo da dobra, cada
@@ -1109,7 +1408,7 @@ TS `lib/movimento.ts`, com **um teste que compara os dois** (a lição da dívid
   nas listas de barras, faixa horizontal que desliza entre as linhas; o item em foco cresce, os
   vizinhos recuam, a etiqueta entra e sai com movimento. **No teclado**, Tab entra no gráfico e
   as setas percorrem os itens (a etiqueta vira o nome acessível). **No toque**, sem mira: tocar
-  abre o módulo (decisão aberta 17).
+  abre o módulo (D29).
 - **Partículas do rio** — `canvas` atrás do SVG. **Entradas correm para a direita acima da base,
   saídas para a esquerda abaixo** (D9, sentidos opostos; o rio atual faz as duas para a direita,
   `RioFluxo.tsx:309-326`). 62% na linha, maiores e com rastro, o resto derivando por dentro
@@ -1158,7 +1457,7 @@ Direção de design na execução: skill **`impeccable`**, a única de interface
 
 `nome da empresa · mês ativo · N lançamentos` (a barra de status atual,
 `PainelPage.tsx:151-162`, com o **N vindo de `totais_do_painel.mes.quantidade`**), a régua de
-meses da B2 (decisão aberta 16), **Recolher tudo / Expandir tudo** e **Personalizar**.
+meses da B2, clicável (D28), **Recolher tudo / Expandir tudo** e **Personalizar**.
 Personalizar só aparece com dois ou mais blocos ao alcance.
 
 ### 8.6 Acessibilidade
@@ -1199,7 +1498,7 @@ faixa e dos blocos nos dois temas.
 
 `polaridadeDe(metrica)` (pura) devolve `sobe_bom`, `sobe_ruim` ou `neutro`, e a cor do flash e
 do triângulo sai dela: **despesa que sobe = vermelho** (D9). A lista inicial é a da B2
-(`proposta-B2-notas.md:97-99`) e é a decisão aberta 1.
+(`proposta-B2-notas.md:97-99`), aceita pelo dono (D13).
 
 ### 8.9 Os destinos filtrados nos módulos
 
@@ -1216,14 +1515,36 @@ valor desconhecido cai no padrão):
 | `suporte.sla_estourado` / `sla_em_risco` | `/empresa/suporte?sla=estourado\|em_risco` | o filtro da fila (`FiltroDaFila`, `services/suporte.ts:55-57`) passa a nascer da URL; hoje é só estado (`SuportePage.tsx:61-62`) |
 | `suporte.sem_responsavel` | `/empresa/suporte?responsavel=sem` | idem |
 | `comercial.fechamento_vencido` | `/empresa/comercial?aba=oportunidades&filtro=fechamento_vencido` | parâmetro `filtro` na lista de oportunidades |
-| `vendas.desconto_a_aprovar` | `/empresa/vendas?aba=pedidos&filtro=desconto_a_aprovar` | parâmetro `filtro` na lista de pedidos |
-| `contratos.aviso_vencimento` / `em_analise` | `/empresa/contratos?situacao=a_vencer\|em_analise` | dois valores novos em `FiltroDeContrato` (`services/contratos.ts:110`, hoje `andamento`/`encerrados`/`todos`) |
-| `faturamento.cobrancas_a_faturar` | `/empresa/faturamento?de=<vencimento mais antigo>&ate=<fim do mês corrente>` | o período (`FaturamentoPage.tsx:73-74`) passa a nascer da URL |
+| `vendas.desconto_a_aprovar` | `/empresa/vendas?aba=pedidos&filtro=desconto_a_aprovar` | parâmetro `filtro` na lista de pedidos, com a regra da D24 numa pura `esperaAprovacaoDeDesconto(pedido, vinculos, cargos)`: o autor sem alçada sai de `vinculosDoEspaco` (`services/espacos.ts:95`) e `listarCargos` (`services/hierarquia.ts:224`), que todo membro lê (`espaco_membros_select`, `0022_tenancy.sql:277-279`; `cargos_select`, `0030_setores_e_cargos.sql:139-140`). Um caso de paridade compara a pura com o SQL da §6.6 |
+| `contratos.vencido` / `encerramento_vencido` / `aviso_vencimento` / `em_analise` | `/empresa/contratos?situacao=vencido\|encerramento_vencido\|a_vencer\|em_analise` | **quatro** valores novos em `FiltroDeContrato` (`services/contratos.ts:110`, hoje `andamento`/`encerrados`/`todos`): os três derivados filtram por `situacaoDoContrato` sobre o recorte `andamento`; `em_analise` é o status gravado |
+| `faturamento.cobrancas_a_faturar` | `/empresa/faturamento?de=<vencimento mais antigo>&ate=<fim do mês corrente>` | o período (`FaturamentoPage.tsx:73-74`) passa a nascer da URL — com `de` = `a_faturar.ate_fim_do_mes_corrente.mais_antigo`, a lista mostra exatamente o recorte do item |
 | `faturamento.horas_a_faturar` | `/empresa/faturamento#horas-a-faturar` | âncora na seção de horas |
 
-**Regra de coerência:** a contagem do item e o tamanho da lista filtrada **batem** para a mesma
-pessoa — é o que a paridade da §10.2 garante do lado do banco, e o roteiro manual confere do lado
-da tela.
+**Regra de coerência — o que vale, e o que não vale ainda.** O **critério** do filtro é o
+mesmo do item (a paridade da §10.2 prova do lado do banco; as puras de destino têm caso de
+paridade com o SQL). Mas o **tamanho** da lista só bate com a contagem **enquanto a lista
+couber numa consulta**: o número do Hoje vem do banco sem teto (§6), e a fila de destino ainda
+lê lista crua, que o PostgREST corta em **1.000 linhas** (a paginação é a Escala 1, D10). Com
+mais de 1.000 no recorte, o item diria 1.234 e a fila mostraria 1.000 — calada.
+
+**O tratamento desta fase** é o molde que a casa já usa em Contas: quando a lista chega **menor
+que a contagem do banco**, o destino diz, no lugar do rodapé, *"Mostrando 1.000 de 1.234 — a
+contagem é a do banco; a lista completa chega com a paginação."*
+(`TitulosPorFaixa.tsx:492-497`: *"Mostrando {n} de {m} títulos desta faixa — o total é o do
+banco"*). A contagem **M** que o destino compara é a do **mesmo resumo** que o Painel leu (a
+mesma `queryKey`, servida do cache; o destino não faz conta própria), e **nenhuma soma da lista
+visível aparece como total**. Componente compartilhado `AvisoDeListaParcial`, com
+`data-lista-parcial` para o teste.
+
+| Caminho | O que custa | O que entrega |
+|---|---|---|
+| **Este (escolhido)**: aviso de lista parcial nos seis destinos | 1 componente + ler a contagem do resumo em 6 telas (dentro da T16) | nenhuma divergência **calada**: a tela diz quantas linhas faltam e de onde vem o número |
+| Paginar as seis filas nesta fase | puxar para cá 6 das 20 leituras da Escala 1 (serviço com `Lista<T>`, `count`, ordenação estável, rodapé "N de M" e `optimisticList` na forma nova — as T1, T4, T6 dela), mais ~3 tarefas | a fila completa, página a página |
+
+A paginação fica na Escala 1 porque é a fase inteira dela (D10) e o volume de produção hoje está
+**longe do teto** (foto de 24/09: 15 chamados, 5 pedidos, 13 oportunidades, 6 contratos, 17
+faturas, 478 transações em 28 espaços — `ROADMAP-EMPRESA.md`, "Aplicação em produção — 24/09").
+Dívida 317 registra o que a Escala 1 fecha.
 
 ---
 
@@ -1251,6 +1572,9 @@ monta e o atalho "Lançar" não pisca (`PainelPage.tsx:120-141`).
 - **Função ausente** (deploy antes da migration): o erro do bloco, e a personalização em padrão
   com o aviso *"Não consegui guardar suas preferências agora."*
 - **Gravar preferência falhou**: aviso de erro, rascunho volta ao salvo (§5.5).
+- **Gravar o placar falhou**: sem aviso — o placar é motivação, não dado de negócio; a próxima
+  atualização manda de novo o que ainda não foi gravado (a RPC une, então repetir não
+  duplica). A faixa continua mostrando o placar que o aparelho viu.
 
 ### 9.3 Vazio que explica
 
@@ -1312,7 +1636,9 @@ responde no comentário de cima: *"consegue ficar vermelha? por qual entrada?"*.
 | Arquivo | Prova |
 |---|---|
 | `painel-registro.spec.ts` | `blocosAoAlcance` (dono vê os 11; só Consultor vê `resultado_caixa` + `consultor`; vínculo em voo não vê bloco de módulo), `ordemEfetiva` (id desconhecido cai, verbo tirado cai, bloco novo entra na posição padrão, escondido vai para a gaveta, sem verbo **não** vai), `moverBloco` |
-| `painel-regua-do-hoje.spec.ts` | a trilha de cada um dos 16 tipos; ordem estável; só `quantidade > 0` aparece; faixa vazia só com todas as fontes respondidas |
+| `painel-regua-do-hoje.spec.ts` | a trilha de cada um dos 18 tipos; ordem estável; só `quantidade > 0` aparece; faixa vazia só com todas as fontes respondidas; o contador da trilha conta filas (D15) e a trilha não soma dinheiro (D16); o placar "x de y" a partir de `{ vistas, zeradas }` (D21) |
+| `painel-destinos.spec.ts` | as puras dos filtros de destino: `esperaAprovacaoDeDesconto` (autor dono e autor com `aprovar_desconto` saem; autor desligado conta — D24), as quatro situações novas de Contratos, a janela de 7 dias de Contas, o fechamento vencido do Comercial; e `listaParcial(linhas, contagem)` (aviso só quando a lista chega menor, §8.9) |
+| `painel-hoje-ou-mes.spec.ts` | a tabela da §6.0a como dado: para cada bloco e linha, "segue o mês" ou "de hoje"; a marca `HOJE` e o texto do leitor de tela quando o mês ativo difere do corrente |
 | `painel-diff-do-hoje.spec.ts` | `diffDoHoje`: entrou, diminuiu, zerou, atravessou, nada mudou; `mensagemAoVivo`: vazia na primeira carga e sem mudança, uma frase agrupada quando muda |
 | `painel-formulas.spec.ts` | `margem`, `ticketMedio`, `taxaDeGanho`, `percentualNoSla` (denominador zero → `null`); `mensalizar` (as cinco periodicidades; `unica` = 0); `periodoDeComparacao` (mês corrente, 31/03 → 28/02 e 29/02, mês passado, mês futuro); `sentidoDaTroca` |
 | `painel-polaridade.spec.ts` | a polaridade de cada métrica e a cor do flash (despesa que sobe = vermelho) |
@@ -1336,7 +1662,9 @@ responde no comentário de cima: *"consegue ficar vermelha? por qual entrada?"*.
 - `anon` → sem privilégio;
 - checks: id com maiúscula, com espaço, nulo no array, 41 elementos → `23514`; id válido passa
   (âncora);
+- 🔴 **o `check` alcança `ids_de_bloco_validos` como `authenticated`**: `insert` e `update` válidos **passam** sob `comoUsuario` (o caso que ficaria vermelho com a revisão 1, §7.1 — prova por mutação: revogar o `execute` no teste dá `42501`);
 - `atualizado_em` muda no `update`;
+- **`registrar_placar_do_hoje`** (D21): grava na linha de `auth.uid()` (âncora); duas chamadas no mesmo dia **unem** `vistas` e `zeradas` (a segunda não apaga a primeira); chamada com o `dia` gravado diferente do `hoje` do fuso recomeça o placar; a linha de outra pessoa **não muda** (releitura); `p_espaco`, `p_vistas` ou `p_zeradas` nulos → `22023`; id fora do formato → `22023`; não membro → `42501`; `zeradas` nunca contém id que não está em `vistas`;
 - rollback sobe-desce-sobe.
 
 **`migration-0073.spec.ts`** (as nove), para **cada** função:
@@ -1348,7 +1676,7 @@ responde no comentário de cima: *"consegue ficar vermelha? por qual entrada?"*.
 - **verbo**: sem o verbo → `42501` com o nome do verbo na mensagem; com o verbo → resposta
   (âncora); dono sem verbo marcado → resposta (`espacos_onde_posso` inclui o dono);
 - **partes gateadas**: `totais_do_painel` sem `ver_contas` → `projecao = null` e `mes`
-  preenchido (âncora); sem `ver_dre_analises` → `ano`/`serie` nulos; `resumo_de_faturamento`
+  preenchido (âncora); sem `ver_dre_analises` → `ano`, `serie` e `por_setor` nulos (e `gasto_por_setor` **não** é chamada — sem ela não há `42501` vazando da parte); `resumo_de_faturamento`
   sem `ver_contratos` → `a_faturar = null`; sem `faturar` → `horas = null`;
 - **escopo**: cargo de escopo `setor` recebe **menos** que o dono quando há linha de outro
   setor, **igual** quando não há; escopo `proprios` recebe só o que criou (e, em
@@ -1364,6 +1692,25 @@ responde no comentário de cima: *"consegue ficar vermelha? por qual entrada?"*.
   `a_vencer`; `mensalizar_valor` = `mensalizar`; comparação = `periodoDeComparacao`;
 - **volume**: 1.500 títulos pendentes → `quantidade = 1500` e a soma de todos (nenhum `limit`
   escondido);
+- **os casos que a auditoria da revisão 1 pediu**, um por achado:
+  - **faturado por item**: fatura com um item do setor A (R$ 100) e um do setor B (R$ 900); o
+    membro de escopo `setor` A recebe **R$ 100** em `faturado_cent` (a `faturas_select` lhe
+    mostraria a fatura inteira de R$ 1.000); o dono recebe **R$ 1.000** = `Σ faturas.total`
+    (âncora); quem **emitiu** a fatura, mesmo de escopo `setor`, recebe R$ 1.000 (a perna
+    `fatura_emitida_por_mim`);
+  - **a faturar em dois recortes**: cobrança de agosto não faturada e cobrança de setembro, com
+    hoje em setembro → `a_faturar.mes` (setembro) = 1, `anteriores` = 1,
+    `ate_fim_do_mes_corrente` = 2 (a soma das duas, provando que bloco e faixa são medidas
+    diferentes e reconciliáveis);
+  - **fatura de cartão zerada**: `total = 0` e `paga_em` nulo **fora** dos dois itens de
+    cartão; R$ 0,01 **dentro** (âncora);
+  - **perdidas no mês**: `mes.perdidos_quantidade` conta só `perdido` com `data_fechamento` no
+    mês; perdida sem data não conta;
+  - **Suporte**: `no_prazo + em_risco + estourado + pausado = total`;
+- **as decisões de 27/09**: desconto a aprovar **sem** o rascunho de autor dono ou com
+  `aprovar_desconto` e **com** o de autor desligado (D24); `contratos.vencido` e
+  `contratos.encerramento_vencido` batem com `situacaoDoContrato` (D23); cobrança única fora da
+  receita recorrente (D26);
 - **asserções da migration** afirmadas por leitura de catálogo; rollback sobe-desce-sobe.
 
 ⚠️ **PGlite 18.3 × produção 17.6**: nada aqui cria FK nova, mas os casos que apagam linha tratam
@@ -1378,7 +1725,9 @@ responde no comentário de cima: *"consegue ficar vermelha? por qual entrada?"*.
 1. **Dono**: o Painel monta; a faixa Hoje mostra os itens dos resumos mockados, na trilha
    certa; o saldo do hero mostra **o valor final já na primeira pintura** (é a prova de que o
    movimento reduzido desliga a contagem); clicar num item do Hoje navega para o destino com o
-   filtro na URL e a lista filtrada aparece.
+   filtro na URL e a lista filtrada aparece. Com a lista mockada **menor** que a contagem do
+   item, o destino mostra `data-lista-parcial` com *"Mostrando N de M"* (§8.9); com a lista
+   igual, não mostra (âncora).
 2. **Recolher tudo** → onze resumos visíveis, corpos com `display: none` computado; a chamada de
    gravação de `preferencias_do_painel` sai com os onze em `recolhidos`.
 3. **Personalizar** → Esconder um bloco pelo botão → Concluir → a gravação sai com o id em
@@ -1406,16 +1755,31 @@ HEAD `ba23570`.
 Com condição de parada em cada passo:
 
 1. **Abrir o Painel de manhã.** A chegada termina em pouco mais de um segundo, sem a tela pular
-   quando os dados caem. Os números contam uma vez. 🔴 **PARE** se o saldo do mês for diferente
-   do que o Painel antigo mostrava no mesmo dia, ou se algum bloco mostrar "R$ 0,00" onde há
-   movimento.
+   quando os dados caem. Os números contam uma vez. **O oráculo do saldo não é o Painel
+   antigo** — ele soma a lista crua e erra calado acima de 1.000 lançamentos no mês, que é
+   justamente o que esta fase conserta. O oráculo é a **conferência no banco**: antes do
+   roteiro, o orquestrador roda, para o espaço e o mês do dono, a soma direta de `transacoes`
+   (entradas e saídas do mês, `transferencia_id is null`, sem filtro de `efetivada`), sob a
+   sessão da dona, e entrega os dois números ao dono. Regra:
+   - mês com **menos de 1.000 lançamentos** (a barra do Painel mostra a contagem): o Painel
+     novo, o antigo e a conferência **batem os três** — divergência é defeito;
+   - mês com **1.000 ou mais**: o Painel novo tem de bater com a **conferência**; se diferir do
+     antigo, **a diferença é a correção** (o antigo parou nas primeiras 1.000 linhas).
+   Hoje nenhum espaço em produção chega perto disso (478 transações **no banco inteiro** na foto
+   de 24/09, `ROADMAP-EMPRESA.md`), então o caso esperado é o primeiro.
+   🔴 **PARE** se o saldo do mês diferir da conferência do banco, ou se algum bloco mostrar
+   "R$ 0,00" onde há movimento.
 2. **Faixa Hoje.** Os itens estão na trilha que faz sentido e clicar em um abre a fila
-   filtrada **com a mesma quantidade**. Resolver algo no módulo (uma baixa, atribuir um chamado)
-   e voltar: o item confirma e sai. 🔴 **PARE** se a quantidade do item e o tamanho da lista
-   filtrada divergirem.
+   filtrada **com a mesma quantidade** (com o volume de hoje, toda fila cabe numa consulta; se
+   um dia não couber, o destino diz *"Mostrando N de M"*, §8.9). Resolver algo no módulo (uma
+   baixa, atribuir um chamado) e voltar: o item confirma e sai, e a célula do placar fica
+   verde. 🔴 **PARE** se a quantidade do item e o tamanho da lista filtrada divergirem **sem** o
+   aviso de lista parcial.
 3. **Trocar de mês** para trás e para a frente. O conteúdo desliza do lado de onde o mês vem, os
-   números rolam, o rio se transforma, as partículas correm em sentidos opostos. A linha de
-   variação diz o recorte ("1–26/09 vs 1–26/08").
+   números do mês rolam, o rio se transforma, as partículas correm em sentidos opostos. A linha
+   de variação diz o recorte ("1–26/09 vs 1–26/08"). O Caixa, os Contratos, a faixa Hoje e as
+   linhas marcadas `HOJE` **ficam parados** (§6.0a). 🔴 **PARE** se algum número marcado
+   `HOJE` mudar com a troca de mês, ou se algum número do mês ficar parado.
 4. **Recolher e personalizar.** Recolher um bloco: o número-chave viaja até o resumo. Esconder,
    reordenar arrastando e pelo teclado, restaurar padrão, concluir. **Abrir no celular**: a
    mesma ordem e os mesmos recolhidos. 🔴 **PARE** se a ordem não chegar ao outro aparelho.
@@ -1435,22 +1799,22 @@ pré-existente: `visual-empresa/eixo-saida-entrada.spec.ts:155`; frágeis conhec
 
 | # | Tarefa | Natureza |
 |---|---|---|
-| T1 | Puras do Painel (registro, régua, diff, fórmulas, polaridade, comparação, cascata, resumos) + unit | puro |
-| T2 | `0072` (tabela, RLS, gatilho, rollback) + `migration-0072.spec.ts` | migração/RLS |
+| T1 | Puras do Painel (registro, régua, diff, placar, fórmulas, polaridade, comparação, cascata, resumos, hoje × mês, filtros de destino) + unit | puro |
+| T2 | `0072` (tabela com o placar, RLS, gatilho, `ids_de_bloco_validos` com `execute`, a RPC `registrar_placar_do_hoje`, rollback) + `migration-0072.spec.ts` | migração/RLS |
 | T3 | `0073` parte 1: auxiliares, `totais_do_painel`, `gasto_por_setor`, `orcado_versus_realizado`, bloco M parcial + casos | migração/RLS |
 | T4 | `0073` parte 2: `resumo_de_contas`, `resumo_comercial`, `resumo_de_vendas` + casos | migração/RLS |
-| T5 | `0073` parte 3: `resumo_de_contratos`, `resumo_de_faturamento`, `resumo_de_suporte`, bloco M completo, índices medidos + casos | migração/RLS |
+| T5 | `0073` parte 3: `resumo_de_contratos` (com os dois itens da D23), `resumo_de_faturamento` (faturado por item, os dois recortes de "a faturar"), `resumo_de_suporte`, bloco M completo, índices medidos + casos | migração/RLS |
 | T6 | Tipos, leitores, serviços, hooks, invalidação, atualização ao vivo | fronteira de tipo |
 | T7 | Sistema de motion: dependências, provedor, tokens, `NumeroVivo`, `useApareceu`, `Esqueleto`, frente do tempo | UI |
-| T8 | Casca da página, barra, registro ligado, estados globais, troca de mês | UI |
+| T8 | Casca da página, barra com a régua clicável (`irPara`, D28), registro ligado, estados globais, troca de mês com a regra "o mês desliza, o hoje fica" (§6.0a) | UI |
 | T9 | Bloco 1: hero, rio polido (morph, mira, rótulos, partículas), projeção, acumulado | UI |
 | T10 | Blocos Caixa, Resultado, Orçamento | UI |
 | T11 | Blocos Comercial, Vendas, Contratos | UI |
 | T12 | Blocos Faturamento, Suporte, Consultor, Últimos lançamentos (consulta própria) | UI |
-| T13 | Faixa Hoje: trilhas, itens, diff animado, `aria-live`, placar (se aprovado) | UI |
+| T13 | Faixa Hoje: trilhas, itens, diff animado, `aria-live`, placar e a RPC dele (D21) | UI |
 | T14 | Recolher animado: `Recolhivel` controlado, resumos, número que viaja, estado no banco | UI |
 | T15 | Personalizar: modo, esconder, gaveta, arrastar + teclado, restaurar, gravar | UI |
-| T16 | Destinos filtrados nas seis telas | UI |
+| T16 | Destinos filtrados nas seis telas (inclusive os quatro valores novos de Contratos e a pura de Vendas) e o `AvisoDeListaParcial` | UI |
 | T17 | Migração dos testes do Painel atual + a fumaça nova | teste |
 | T18 | Fecho: portão, sonda, `ROADMAP-EMPRESA`, `PENDENTE-DO-DONO`, `RETOMAR-AQUI`, dívidas | fecho |
 | T19 | Aplicar `0072`/`0073` em produção e publicar (§7.3) | **fora da execução — palavra do dono** |
@@ -1465,14 +1829,15 @@ T2 a T5 mexem em migração e RLS: revisão cara, pelo `HARNESS.md` §1.
 |---|---|---|
 | R1 | 🔴 Uma função `definer` **vazar** linha de outro setor ou de outro espaço (predicado copiado diferente da policy) | paridade função × lista sob RLS e caso de escopo, por função (§10.2); passo 5 do roteiro |
 | R2 | 🔴 O saldo do mês **mudar** ao sair do cliente para o banco (transferência, `efetivada`, fuso reinterpretados) | caso "bate com a soma do teste" por número; passo 1 do roteiro |
-| R3 | O Painel mostrar o que a aba não mostra (a faturar sem `ver_contratos`, horas sem `faturar`) | partes `null` com caso próprio (§6.8, §10.2) |
-| R4 | O número do item do Hoje divergir da lista filtrada do destino | o item e o destino usam o mesmo recorte (§8.9); passo 2 do roteiro |
+| R3 | O Painel mostrar o que a aba não mostra (a faturar sem `ver_contratos`, horas sem `faturar`) ou **mais do que o membro alcança** (o total da fatura inteira para quem só vê um item dela) | partes `null` com caso próprio; faturado somado **por item** sob `fatura_itens_select`, com o caso do membro de setor (§6.8, §10.2) |
+| R4 | O número do item do Hoje divergir da lista filtrada do destino | o item e o destino usam o mesmo critério, com caso de paridade das puras de destino; quando a lista não cabe numa consulta, o destino **diz** "Mostrando N de M" (§8.9); passo 2 do roteiro |
 | R5 | Zero fabricado em erro, carregamento ou parte sem verbo | leitores que recusam forma errada; estados da §9; caso de parte `null` |
 | R6 | O `Recolhivel` evoluído quebrar Contas | modo não controlado idêntico; `recolhivel-contas.spec.ts` sem alteração |
 | R7 | Motion derrubar o fps ou impedir clique | só transform/opacity, partículas pausadas fora da tela; a B2 mediu 48,7 fps pessimista na troca de mês (`proposta-B2-notas.md:83-88`); o dono sente no roteiro |
 | R8 | Movimento reduzido não desligar alguma peça | um provedor só; a fumaça roda com `reduce` e confere o valor final na primeira pintura |
 | R9 | Polling de 60 s pesar no banco | teto de 300 ms por função, medido; pausa com a aba oculta |
 | R10 | Deploy antes da migration | degradação da §9.2 e a ordem da §7.3 |
+| R11 | Gravar preferência cair em `42501` porque o `check` chama função sem `execute` para quem grava | **medido** (§7.1): grant de `execute` a `authenticated` em `ids_de_bloco_validos`; caso PGlite de `insert`/`update` sob `comoUsuario`; asserção `has_function_privilege` e `insert` pela conta QA no banco real (§7.3, passo 5) |
 
 ---
 
@@ -1484,21 +1849,21 @@ A numeração continua da **311** (a última do `ROADMAP-EMPRESA.md`, "Dívidas 
 |---|---|
 | 312 | **Recolher em dois lugares**: Contas guarda no `localStorage` (fase 1), o Painel no banco (D7). Unificar na fase do recolher nas abas (a dívida 260), com Contas migrando para `preferencias_do_painel` ou uma tabela irmã por tela |
 | 313 | **Variação de estoques** (receita recorrente, vigentes, funil em aberto, chamados abertos, saldo em conta) exige **foto diária** guardada no banco; sem ela, o "vs mês anterior" dessas linhas não existe |
-| 314 | **Não existe "enviado para aprovação" no pedido**: o Hoje conta todo rascunho com desconto, inclusive o que o vendedor ainda está montando |
+| 314 | **Não existe "enviado para aprovação" no pedido**: mesmo com a D24 (autor com alçada fora), o Hoje conta o rascunho com desconto que o vendedor ainda está montando |
 | 315 | **SLA de primeira resposta** fora do bloco e do Hoje (a fila filtra só a resolução) |
 | 316 | **`gasto_por_setor` passa a exigir `ver_dre_analises`**: quando a Escala 1 levar a função para a `HierarquiaPage` (que é de `gerir_pessoas`), terá de decidir o portão |
-| 317 | **Contrato vencido sem renovação e encerramento vencido** não entram no Hoje (a D4 não os lista); decisão aberta 11 |
-| 318 | **Placar histórico** "dias com a faixa zerada" (fora da própria B2) |
+| 317 | **As filas de destino do Hoje não paginam** (Contas por faixa, Suporte, oportunidades, pedidos, contratos, cobranças faturáveis): acima de 1.000 linhas no recorte a tela mostra as primeiras e o aviso *"Mostrando N de M"* (§8.9). A lista completa é a paginação da Escala 1 (`listarFila` com keyset, `listarPedidos`, `listarContratos`, `listarOportunidades`, `listarCobrancasFaturaveis`; e `listarTitulosEmAberto`, que o levantamento da Escala não tinha porque nasceu depois, na `0068`) |
+| 318 | **Placar histórico** "dias com a faixa zerada" (fora da própria B2): o placar da D21 guarda só o dia corrente |
 | 319 | **Mira por arrasto no celular** (fora da própria B2) |
 | 320 | **O motion nunca é exercitado pela suíte** (a fumaça roda com movimento reduzido, como a dívida 304): a sensação é validada só no roteiro manual |
-| 321 | **Faturado bruto**: nota de crédito (`10.5`) não abate a linha "faturado no mês" (decisão aberta 19) |
+| 321 | **Faturado bruto**: nota de crédito (`10.5`) não abate a linha "faturado no mês" (D31) |
 
 O Consultor continua montando o insight no cliente (cinco consultas, `limite: 500` em
 transações): isso já é a campanha do Consultor (dívidas 262–264), e a fase não abre número novo
 para ela.
 
-**O `9.3` do mapa** ("falta fila com responsável e ação") ganha a **fila** (item do Hoje +
-filtro `?situacao=a_vencer`), mas continua 🟡: não há responsável.
+**O `9.3` do mapa** ("falta fila com responsável e ação") ganha a **fila** (itens do Hoje +
+filtros `?situacao=a_vencer` e `?situacao=vencido`, D23), mas continua 🟡: não há responsável.
 
 ### 12.1 O que a Escala 1 passa a cobrir sem o Painel
 
@@ -1507,7 +1872,7 @@ filtro `?situacao=a_vencer`), mas continua 🟡: não há responsável.
 - **A Escala 1 passa a reusar** as três (não recriar) para `OrcamentoPage`,
   `AnalisesEmpresaPage` e `HierarquiaPage` (as telas da D16 dela), e herda a auxiliar
   `em_centavos`.
-- **Continua na Escala 1**: a paginação das 20 leituras e o teto das 15 de risco baixo;
+- **Continua na Escala 1**: a paginação das 20 leituras e o teto das 15 de risco baixo — **inclusive as seis filas de destino do Hoje**, que nesta fase só ganham o aviso de lista parcial (dívida 317);
   `dre_do_periodo`, `totais_de_pendencias` (se Contas ainda precisar), `saldo_da_carteira`,
   `totais_de_gastos`, `total_guardado_em_metas`, `totais_de_pedidos`; as redes anti-regressão.
 - **A numeração dela muda**: a `0065` do plano é obsoleta; a próxima livre depois desta fase é a
@@ -1517,78 +1882,76 @@ filtro `?situacao=a_vencer`), mas continua 🟡: não há responsável.
 
 ---
 
-## 13. Decisões abertas para o dono
+## 13. Decisões — as vinte da revisão 1, fechadas em 27/09, e o que ainda pede o dono
 
-Cada uma com a recomendação e o porquê. O orquestrador leva uma a uma.
+### 13.1 As vinte recomendações da revisão 1: aceitas
 
-1. **Polaridades do bom e do ruim.** A B2 decidiu sozinha (`proposta-B2-notas.md:97-99`): sobe
-   ruim — saídas, despesa, gasto por setor, contratos a vencer em 90 dias, chamados em risco e
-   estourados, pendências do Hoje; neutros (roxo) — comissões, a faturar, horas a faturar, % de
-   cada setor, chamados no prazo; o resto sobe bom. **Recomendação: aceitar como está.** É a
-   leitura de controladoria (custo que sobe é alerta); a pesquisa não trouxe evidência de
-   produto sobre cor de variação.
-2. **A régua de urgência** (a tabela da §5.4). **Recomendação: aceitar**, com "a receber nos
-   próximos 7 dias" em **Em risco** (receita prestes a vencer é o dinheiro que a régua de
-   cobrança — que o sistema não tem, `12.2` ❌ — precisaria vigiar). As trilhas não têm evidência
-   de mercado (o NetSuite lista reminders sem gravidade); vêm da B2 que o dono aprovou.
-3. **O contador de cada trilha conta filas, não itens** (B2). **Recomendação: filas.** O
-   cabeçalho da trilha responde "quantas coisas abrir"; a quantidade de itens já está em cada
-   linha, como no Reminders do NetSuite.
-4. **"Em jogo" por trilha.** A B2 soma o dinheiro de cada trilha, e isso mistura a pagar, a
-   receber e valor estimado de oportunidade. **Recomendação: valor só por item; a trilha mostra
-   a contagem.** Uma soma de naturezas diferentes não tem significado contábil.
-5. **Valor das horas a faturar.** A B2 usou R$ 180/h fixo. **Recomendação: o `valor_hora_avulsa`
-   configurado no Suporte e o `valor_excedente` já calculado dos fechamentos; sem valor
-   configurado, sem valor** (§6.8). Número inventado não entra.
-6. **Um número conta uma vez por valor** (expandir de novo não reconta; só a chave viaja).
-   **Recomendação: sim** (B2).
-7. **Flash em todo número que muda**, pela polaridade, neutros em roxo. **Recomendação: sim**
-   (B2, D9).
-8. **Comparação: mesmo período** (1–26/09 contra 1–26/08), com o recorte no rótulo, em vez do
-   mês anterior inteiro que a B2 usou. Está decidido pelo brief (mercado); fica aqui só para o
-   dono **ver** a mudança em relação à B2.
-9. **Placar "zerar a faixa"** ("x de y filas resolvidas" hoje). Para existir, alguém tem de
-   lembrar quais filas apareceram hoje. **Recomendação: guardar na linha de preferências**
-   (`placar_do_dia`), coerente com a D7 (vale entre aparelhos); a alternativa é o aparelho
-   (`localStorage`), e o placar do celular diferiria do computador. Sem evidência de mercado.
-10. **Janela de 7 dias × faixa de 5 dias do aging.** A D4 diz "vencendo em 7 dias"; a tela de
-    Contas agrupa em "vence em 5". **Recomendação: manter 7 no Hoje** (decisão dele) e criar o
-    filtro "próximos 7 dias" em Contas, **sem** mexer nas faixas de aging.
-11. **Contrato vencido sem renovação e "encerramento vencido — efetive"** no Hoje. A D4 não os
-    lista, e os dois são ação atrasada de verdade. **Recomendação: entram, na trilha Atrasado**
-    (é o `9.3`/`6.7` pedindo a mão de alguém). Sem decisão, viram a dívida 317.
-12. **Pedido "esperando aprovação".** Hoje: rascunho com desconto > 0. **Recomendação: excluir o
-    rascunho cujo autor já tem `aprovar_desconto` (ou é o dono)** — esse não espera ninguém — e
-    manter a dívida 314 para um estado "enviado para aprovação" (o fluxo de aprovação do mercado
-    tem envio explícito).
-13. **Chamado pausado (aguardando o cliente) no bloco Suporte.** A D4 lista três situações; o
-    SLA tem uma quarta. **Recomendação: quarto segmento neutro, "aguardando cliente"**, para os
-    segmentos somarem os abertos. Sem ele, o total não fecha.
-14. **Contrato de cobrança única fora da receita recorrente.** **Recomendação: fora (conta 0)**:
-    cobrança única não recorre; incluí-la inflaria a receita recorrente no mês em que o contrato
-    é vigente. A pesquisa não cobriu a definição de MRR.
-15. **Variação em estoques** (receita recorrente, vigentes, funil). **Recomendação: sem variação
-    nesta fase** e a foto diária como dívida 313; reconstruir o passado por data daria número
-    que ninguém apurou.
-16. **Régua de meses da B2 × seletor da topbar.** Os dois mudariam o mesmo mês global.
-    **Recomendação: a régua fica na barra do Painel como contexto clicável** (mostra a janela de
-    6 meses do rio e o traço "HOJE"; clicar num mês navega), **e o seletor da topbar
-    continua** — é o controle que todas as telas da Empresa usam. Um estado só (`useMesAtivo`),
-    dois pontos de entrada no Painel. A alternativa é esconder o seletor da topbar só no Painel.
-    Evidência: Stripe e Omie têm **um** controle de período global.
-17. **Toque no gráfico, no celular, abre o módulo** (sem mira). **Recomendação: sim** (B2); a
-    mira por arrasto é a dívida 319.
-18. **Alternador "menos movimento" dentro do app.** **Recomendação: não nesta fase** — a D9 fala
-    no ajuste do sistema, que é o padrão; um alternador próprio pode vir depois.
-19. **"Faturado no mês" bruto ou líquido de créditos.** **Recomendação: bruto emitido** (a
-    fatura emitida no mês, cancelada fora); o líquido aparece na DRE. Dívida 321.
-20. **Item do Hoje para quem vê mas não age** (tem `ver_vendas` e não `aprovar_desconto`, por
-    exemplo). A D5 decide pela régua do `ver`. **Recomendação: manter a D5** — o item aparece,
-    o destino mostra a fila, e a aba do módulo já esconde o botão de quem não tem a ação.
+Em 27/09 o dono **aceitou as vinte** recomendações desta seção, em três blocos, e confirmou a
+da comparação pelo mesmo período. Elas agora são **decisões fechadas**, D13 a D32, com o texto
+e o lugar onde cada uma vira contrato na **§2.1**. O que mudou no documento por causa delas:
+
+| Antiga | Decisão | O que mudou na spec |
+|---|---|---|
+| 1 | D13 | a lista de polaridades é contrato (§8.8) |
+| 2 | D14 | a régua da §5.4 é contrato |
+| 3 | D15 | contador de filas (§5.4) |
+| 4 | D16 | a trilha não soma dinheiro (§5.4) |
+| 5 | D17 | horas sem valor configurado não têm valor (§6.8) |
+| 6 | D18 | contagem uma vez por valor (§8.3) |
+| 7 | D19 | flash em todo número que muda (§8.3) |
+| 8 | D20 | mesmo período, confirmado (§6.1) |
+| 9 | D21 | **escopo novo**: coluna `placar_do_dia`, RPC `registrar_placar_do_hoje` e o placar na faixa (§5.4, §7.1) |
+| 10 | D22 | 7 dias no Hoje, faixas de aging intactas (§6.10) |
+| 11 | D23 | **escopo novo**: `contratos.vencido` e `contratos.encerramento_vencido` na trilha Atrasado, e dois filtros novos em Contratos (§6.10, §8.9). A dívida que existia para o caso de não decidir **deixou de existir** — o número 317 foi reusado para outra dívida (§12) |
+| 12 | D24 | **escopo novo**: a perna do autor com alçada no SQL e a pura de destino de Vendas (§6.6, §8.9) |
+| 13 | D25 | quarto segmento neutro no Suporte (§6.9) |
+| 14 | D26 | cobrança única fora da receita recorrente (§6.7) |
+| 15 | D27 | sem variação em estoques (§6.1) |
+| 16 | D28 | **escopo novo**: `irPara(ano, mes)` no contexto do mês ativo (§5.1, §8.1) |
+| 17 | D29 | toque abre o módulo (§8.3) |
+| 18 | D30 | sem alternador no app (§3.2) |
+| 19 | D31 | faturado bruto (§6.8) |
+| 20 | D32 | item do Hoje pela régua do `ver` (§5.4) |
+
+### 13.2 O que ainda pede o dono — uma confirmação nova desta rodada
+
+1. **A fila de destino com mais de 1.000 linhas** (achado da auditoria, §8.9). O número do
+   item do Hoje vem do banco sem teto; a fila de destino ainda não pagina. **Recomendação:
+   nesta fase, o destino diz *"Mostrando N de M — a contagem é a do banco; a lista completa
+   chega com a paginação"*, e a paginação das seis filas fica na Escala 1 (dívida 317).** Por
+   quê: é o molde que a casa já usa e que o dono já tem no ar em Contas
+   (`TitulosPorFaixa.tsx:492-497`), a divergência nunca fica calada, e o volume de produção está
+   longe do teto (15 chamados, 5 pedidos, 13 oportunidades em 24/09). Paginar agora puxaria
+   para esta fase seis das vinte leituras da Escala 1 e ~3 tarefas (a tabela de custo está na
+   §8.9). A pesquisa não cobriu como produtos avisam lista truncada.
+
+Nenhuma outra decisão desta rodada é de produto: os dez achados da auditoria são conserto de
+correção, de forma de contrato ou de texto, e estão registrados na §14.1.
 
 ---
 
-## 14. Divergências registradas
+## 14. Divergências registradas e os achados da auditoria
+
+### 14.1 Os dez achados da auditoria externa da revisão 1 (27/09)
+
+Auditores: Gemini (achados 1 a 6) e Codex (7 a 10), sobre o commit `5f699b2`. O orquestrador
+conferiu as citações; **cada achado foi conferido de novo no código antes de consertar**, e
+nenhum foi refutado.
+
+| # | Gravidade | Achado | Conferência | Conserto |
+|---|---|---|---|---|
+| 1 | crítico | `ids_de_bloco_validos` no `check` sem `execute` para `authenticated` → todo salvar em `42501` | **medido** no PGlite (sonda no scratchpad): `42501` com função `invoker` e com `definer` sem grant; OK com grant; função de gatilho não precisa | §7.1 (grant + tabela da medição), §10.2, §11 R11, §7.3 passo 5 |
+| 2 | crítico | "faturado no mês" por `Σ faturas.total` sob `faturas_select` vaza os itens de outros setores | lido: `faturas_select` passa a fatura inteira se **algum** item é do setor (`0071:266-284`); o setor mora no item (`0060:105-107`) | §6.8: soma **por item** sob `fatura_itens_select`, paridade com `listarFaturasDoPeriodo`, caso do membro de setor em §10.2 |
+| 3 | importante | "a faturar" do bloco (mês ativo) × do Hoje (até o fim do mês, com atrasadas) discordavam contra a promessa da §5.4 | lido: os recortes eram mesmo diferentes | §5.4 (a promessa diz o que cobre e a exceção), §6.8 (três recortes com nomes), §6.10 (rótulo do item) |
+| 4 | importante | faltava a forma exata do `jsonb` de cinco resumos; a taxa de ganho não tinha as perdidas | lido | formas comuns em §6, forma de cada resumo em §6.5–§6.9; `perdidos_quantidade` em §6.5 |
+| 5 | menor | fatura de cartão com `total = 0` virava item de R$ 0,00 | lido: `default 0` (`0068:531`) e total recalculado pelo saldo (`0069:783`) | §6.10: os dois itens de cartão exigem `total > 0`, com caso em §10.2 |
+| 6 | menor | referência cruzada errada ("§6.1" para os portões) | lido; varredura do documento inteiro | §5.2 corrigida; todas as `§` conferidas na auto-revisão |
+| 7 | — | o roteiro usava o Painel antigo (que trunca) como oráculo | lido | §10.5 passo 1: conferência no banco como oráculo e a regra de quando a diferença é a correção |
+| 8 | — | a contagem do Hoje não tem teto e a fila de destino tem | lido | §8.9: aviso *"Mostrando N de M"* no molde da casa, com o custo dos dois caminhos; dívida 317; confirmação em §13.2 |
+| 9 | — | o Resultado fazia duas chamadas contra a D3 "uma por módulo" | lido | D3 lida como "cada bloco lê uma resposta" (§2, sem reabrir a B); `totais_do_painel` chama `gasto_por_setor` por dentro (§5.7, §6.2, §6.4) |
+| 10 | — | `resumo_de_contas` ignora o mês ativo sem regra escrita | lido | §6.0a: quem segue o mês, quem é de hoje, e como a tela sinaliza (marca `HOJE`, a frente do tempo atravessa sem mexer) |
+
+### 14.2 Spec × B2 e spec × Escala 1
 
 **Spec × B2** (a B2 é referência, não contrato):
 
@@ -1597,10 +1960,10 @@ Cada uma com a recomendação e o porquê. O orquestrador leva uma a uma.
 | Comparação com o mês anterior inteiro | mesmo período, com o recorte no rótulo | brief (mercado); §6.1 |
 | "17 lançamentos a conciliar" | contas com conciliação aberta | não existe tabela de linhas de extrato (§6.10) |
 | Sem "a receber vencendo em 7 dias" e sem "fatura vencida" | os dois entram | a tabela da D4 pede "a pagar e a receber" e "fatura de cartão a pagar" |
-| Horas a faturar a R$ 180/h | valor configurado ou nenhum | número inventado não entra (decisão aberta 5) |
+| Horas a faturar a R$ 180/h | valor configurado ou nenhum | número inventado não entra (D17) |
 | Consultor com número-chave (o 1º número da frase) | sem número-chave | o insight é texto livre; extrair número de frase é frágil. O resumo recolhido é a própria frase |
 | Rótulo `2.3/2.4` no Resultado | `2.3` | o mapa corrigiu o `2.4` em 15/09 |
-| "Em jogo" somado por trilha | só por item | decisão aberta 4 |
+| "Em jogo" somado por trilha | só por item | D16 |
 | Mola em `linear()` CSS | mola do `motion` | a animação é em JS; o `linear()` era do protótipo sem framework |
 | Botões "simular" | fora | controle de protótipo |
 
@@ -1615,3 +1978,4 @@ Cada uma com a recomendação e o porquê. O orquestrador leva uma a uma.
 | Projeção por `valor` | por `saldo_do_titulo` | a `0067` mudou a regra (`agregacao.ts:302-306`) |
 | `p_hoje` vindo da tela | `hoje_no_espaco` no servidor | a `0064` trouxe o fuso da empresa, e `titulos_por_faixa` já o usa: o Painel tem de concordar com a tela de Contas |
 | `totais_do_painel` sem `hoje`, `quantidade` e `comparacao` | com os três | a barra de status e a linha de variação precisam deles |
+| O Painel chamando `gasto_por_setor` direto | chamada por dentro de `totais_do_painel` (parte `por_setor`); a função continua pública para a `HierarquiaPage` | cada bloco lê uma resposta (D3, §5.7) |
