@@ -11,6 +11,14 @@
  *   `GavetaDeEscondidos` compartilham a MESMA chave de `layoutId`
  *   (`chaveDeApresentacaoDoBloco`) -- a base do bloco "encolher para dentro
  *   da gaveta" e do caminho inverso.
+ *
+ * Fix round 2 (re-revisao Codex): o tripwire do achado 2 procurava os
+ * tokens no ARQUIVO INTEIRO -- `ItemOrdenavel` podia voltar a aplicar
+ * `transition` direto, ou o `.map` podia sair de dentro do
+ * `<AnimatePresence>`, que o teste continuava verde. As tres provas abaixo
+ * prendem cada uma ao PONTO DE USO (o atributo, a ordem textual
+ * abre-antes/fecha-depois), cada uma com ancora positiva (casa o trecho
+ * certo) e negativa (recusa um trecho-isca com o defeito exato).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -110,20 +118,91 @@ test('fix round 1, achado 2 (motion D9/8.3): a chave de apresentacao e determini
   expect(chaveDeApresentacaoDoBloco('vendas')).not.toBe(chaveDeApresentacaoDoBloco('caixa'));
 });
 
-test('fix round 1, achado 2 (tripwire, sem simular DOM): a lista usa presenca de saida, e a lista e a gaveta compartilham o MESMO layoutId', () => {
+/** O bloco `return (` até o fim do arquivo -- onde o JSX de fato vive. */
+function retornoJsx(codigo: string): string {
+  const i = codigo.indexOf('return (');
+  if (i < 0) throw new Error('sem "return (" -- o arquivo mudou de forma');
+  return codigo.slice(i);
+}
+
+/**
+ * (a) `ItemOrdenavel.tsx`: o `style` usa o RETORNO de `estiloDoOrdenavel(`,
+ * e a `transition` crua do `useSortable` NÃO aparece em outro lugar do JSX
+ * (a regressao exata do achado 1: voltar a escrever `transition,` direto).
+ */
+const STYLE_USA_ESTILO_DO_ORDENAVEL = /style=\{\{\s*\.\.\.estiloDoOrdenavel\(/;
+function soUsaTransitionDentroDoEstiloDoOrdenavel(retorno: string): boolean {
+  if (!STYLE_USA_ESTILO_DO_ORDENAVEL.test(retorno)) return false;
+  const semAChamada = retorno.replace(/estiloDoOrdenavel\([^)]*\)/, '');
+  return !/\btransition\b/.test(semAChamada);
+}
+
+/**
+ * (b)/(c): o item usa o `layoutId` compartilhado -- aceita a forma real
+ * (gated por `menos`, ex.: `layoutId={menos ? undefined : chaveDeApresentacaoDoBloco(id)}`)
+ * sem se contentar com QUALQUER `chaveDeApresentacaoDoBloco(` solta no
+ * arquivo (o achado do round 2): a chamada tem de estar dentro do valor do
+ * PRÓPRIO atributo `layoutId={...}`.
+ */
+const LAYOUT_ID_USA_CHAVE_COMPARTILHADA = /layoutId=\{[^}]*chaveDeApresentacaoDoBloco\(/;
+
+/**
+ * (b) `ListaDeBlocos.tsx`: o `.map` dos visíveis está DENTRO do
+ * `<AnimatePresence` -- a abertura vem textualmente antes do `.map(` e o
+ * `</AnimatePresence>` depois. Prova a regressao exata do achado 2: o
+ * `<AnimatePresence>` sair do arquivo, ou o `.map` ser puxado para fora dele.
+ */
+function mapDentroDeAnimatePresence(codigo: string): boolean {
+  const abre = codigo.indexOf('<AnimatePresence');
+  if (abre < 0) return false;
+  const doMap = codigo.indexOf('.map(', abre);
+  if (doMap < 0) return false;
+  const fecha = codigo.indexOf('</AnimatePresence>', doMap);
+  return fecha > doMap;
+}
+
+test('fix round 2 (a), tripwire preso ao ponto de uso: ItemOrdenavel so usa a transicao crua DENTRO de estiloDoOrdenavel(', () => {
+  // ANCORA POSITIVA: o trecho certo casa.
+  const certo = 'return (\n  <div style={{\n    ...estiloDoOrdenavel(transform, transition, menos),\n    zIndex: 1,\n  }} />\n);';
+  expect(soUsaTransitionDentroDoEstiloDoOrdenavel(certo)).toBe(true);
+  // ANCORA NEGATIVA 1: a regressao exata do achado 1 -- `transition` direto, sem a pura.
+  const iscaSemAPura = 'return (\n  <div style={{ transform: t, transition, zIndex: 1 }} />\n);';
+  expect(soUsaTransitionDentroDoEstiloDoOrdenavel(iscaSemAPura)).toBe(false);
+  // ANCORA NEGATIVA 2: usa a pura, mas AINDA aplica `transition` em outro
+  // canto do JSX -- e o que o round 2 apontou que o tripwire antigo deixava passar.
+  const iscaComVazamento = 'return (\n  <div style={{ ...estiloDoOrdenavel(transform, transition, menos) }} data-x={transition} />\n);';
+  expect(soUsaTransitionDentroDoEstiloDoOrdenavel(iscaComVazamento)).toBe(false);
+  // O ARQUIVO REAL.
+  const item = readFileSync(join(PASTA_PAINEL, 'ItemOrdenavel.tsx'), 'utf8');
+  expect(soUsaTransitionDentroDoEstiloDoOrdenavel(retornoJsx(item))).toBe(true);
+});
+
+test('fix round 2 (b), tripwire preso ao ponto de uso: ListaDeBlocos -- o .map dos visiveis fica DENTRO do AnimatePresence, e o item usa o layoutId compartilhado', () => {
+  // ANCORA POSITIVA.
+  const certo = '<AnimatePresence initial={false}>\n{visiveis.map((id) => (\n  <m.div layoutId={menos ? undefined : chaveDeApresentacaoDoBloco(id)} />\n))}\n</AnimatePresence>';
+  expect(mapDentroDeAnimatePresence(certo)).toBe(true);
+  expect(LAYOUT_ID_USA_CHAVE_COMPARTILHADA.test(certo)).toBe(true);
+  // ANCORA NEGATIVA 1: a regressao exata do achado 2 -- o .map puxado para
+  // FORA do AnimatePresence (que sobra vazio, sem presenca de saida real).
+  const iscaMapForaDoAnimatePresence = '{visiveis.map((id) => (\n  <m.div layoutId={menos ? undefined : chaveDeApresentacaoDoBloco(id)} />\n))}\n<AnimatePresence initial={false}></AnimatePresence>';
+  expect(mapDentroDeAnimatePresence(iscaMapForaDoAnimatePresence)).toBe(false);
+  // ANCORA NEGATIVA 2: layoutId com uma chave FIXA, nao a pura compartilhada.
+  const iscaLayoutIdFixo = '<AnimatePresence>{visiveis.map((id) => (\n  <m.div layoutId="chave-fixa-sem-a-pura" />\n))}</AnimatePresence>';
+  expect(LAYOUT_ID_USA_CHAVE_COMPARTILHADA.test(iscaLayoutIdFixo)).toBe(false);
+  // O ARQUIVO REAL.
   const lista = readFileSync(join(PASTA_PAINEL, 'ListaDeBlocos.tsx'), 'utf8');
+  expect(mapDentroDeAnimatePresence(lista)).toBe(true);
+  expect(LAYOUT_ID_USA_CHAVE_COMPARTILHADA.test(lista)).toBe(true);
+});
+
+test('fix round 2 (c), tripwire preso ao ponto de uso: GavetaDeEscondidos -- o item usa o layoutId compartilhado', () => {
+  // As mesmas ancoras positiva/negativa de (b) valem para a mesma regex --
+  // reafirmadas aqui contra o conteudo desta gaveta.
+  const certo = '<m.li layoutId={menos ? undefined : chaveDeApresentacaoDoBloco(b.id)} />';
+  expect(LAYOUT_ID_USA_CHAVE_COMPARTILHADA.test(certo)).toBe(true);
+  const iscaLayoutIdFixo = '<m.li layoutId="chave-fixa-sem-a-pura" />';
+  expect(LAYOUT_ID_USA_CHAVE_COMPARTILHADA.test(iscaLayoutIdFixo)).toBe(false);
+  // O ARQUIVO REAL.
   const gaveta = readFileSync(join(PASTA_PAINEL, 'GavetaDeEscondidos.tsx'), 'utf8');
-  const USA_ANIMATE_PRESENCE = /\bAnimatePresence\b/;
-  const USA_CHAVE_COMPARTILHADA = /chaveDeApresentacaoDoBloco\s*\(/;
-  // ANCORA: as regex casam o que tem de casar, e falham quando nao ha o padrao.
-  expect(USA_ANIMATE_PRESENCE.test('<AnimatePresence initial={false}>x</AnimatePresence>')).toBe(true);
-  expect(USA_ANIMATE_PRESENCE.test('<div>sem presenca de saida</div>')).toBe(false);
-  expect(USA_CHAVE_COMPARTILHADA.test('layoutId={chaveDeApresentacaoDoBloco(id)}')).toBe(true);
-  expect(USA_CHAVE_COMPARTILHADA.test('layoutId="chave-fixa-sem-a-pura"')).toBe(false);
-  // A lista tem presenca de saida (o bloco encolhendo ao esconder).
-  expect(USA_ANIMATE_PRESENCE.test(lista)).toBe(true);
-  // A MESMA pura decide o layoutId dos dois lados -- nunca duas strings que
-  // podem divergir (o que provaria "parecido", nao "compartilhado").
-  expect(USA_CHAVE_COMPARTILHADA.test(lista)).toBe(true);
-  expect(USA_CHAVE_COMPARTILHADA.test(gaveta)).toBe(true);
+  expect(LAYOUT_ID_USA_CHAVE_COMPARTILHADA.test(gaveta)).toBe(true);
 });
