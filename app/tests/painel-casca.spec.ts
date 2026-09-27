@@ -39,6 +39,11 @@ test('8.5: a barra -- empresa, mes, N lancamentos (do banco), a regua com aria-c
     nomeDaEmpresa: 'Acme', rotuloDoMes: 'Setembro de 2026', quantidade: null, meses, aoIrPara: () => undefined,
     podeRecolher: false, todosRecolhidos: true, aoAlternarTodos: () => undefined,
   }));
+  // ANCORA (fix round 1, achado #2): a barra continua no ar -- so o
+  // controle de recolher/expandir e que some, nunca a barra inteira.
+  expect(semNumero).toContain('data-testid="barra-de-status"');
+  expect(semNumero).toContain('Acme');
+  expect(semNumero).toContain('Setembro de 2026');
   expect(semNumero).not.toContain('0 lançamentos');
   expect(semNumero).not.toContain('Recolher tudo');
   expect(semNumero).not.toContain('Expandir tudo');
