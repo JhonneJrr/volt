@@ -116,3 +116,87 @@ for (const d of CORTAVEIS) {
     if (d.parametro !== null) expect(reParametro(d.parametro).test(texto), `${d.arquivoDaLista} nao le ?${d.parametro}`).toBe(true);
   });
 }
+
+/**
+ * 🔴 Fix round 2 (achado Codex): a re-revisão achou os 6 defeitos do fix
+ * round 1 ENDEREÇADOS no código, mas os testes daquele round reproduziam as
+ * fórmulas LOCALMENTE (uma cópia da lógica, dentro do próprio teste) -- se
+ * `PedidosDoEspaco` voltasse a selecionar em `lista`, ou as outras telas
+ * voltassem ao ternário antigo sobre `hoje === null`, TUDO continuaria verde,
+ * porque nenhum teste lia o ARQUIVO DE VERDADE. As âncoras abaixo prendem no
+ * PONTO DE USO real, com backreference (a variável de `estadoDoRecorte(` tem
+ * de ser a MESMA que decide a lista -- não coincidência de texto solto).
+ */
+const RE_SELECIONADO_DE_LISTA_VISIVEL = /const\s+selecionado\s*=\s*listaVisivel\.find\(/;
+const RE_COMBINAR_ALCADA = /combinarEstados\(\s*estadoDaConsulta\(vinculosDoEspaco\)\s*,\s*estadoDaConsulta\(cargosDoEspaco\)\s*\)/;
+
+/**
+ * A lista final/visível tem de vir do RETORNO de `estadoDoRecorte(` -- uma
+ * variável CAPTURADA (`\1`) atribuída de `estadoDoRecorte(...)`, comparada a
+ * `'pronto'` perto de onde `nomeDaLista` é (re)atribuída. Um arquivo que
+ * declara a variável do estado mas decide a lista por OUTRO caminho (o
+ * defeito medido no `CartaoDeCredito.tsx` do fix round 1: a variável existia,
+ * solta, sem ninguém ler) NÃO casa -- é exatamente essa desconexão que a
+ * re-revisão pegou.
+ */
+function derivaDoRetornoDoEstadoDoRecorte(nomeDaLista: string): RegExp {
+  return new RegExp(
+    `const\\s+(\\w+)\\s*=\\s*estadoDoRecorte\\([^;]*\\);[\\s\\S]{0,600}?\\b${nomeDaLista}\\b\\s*=[\\s\\S]{0,250}?\\1\\s*===\\s*'pronto'`,
+  );
+}
+
+test('fix round 2: ancora + isca -- selecionado de Pedidos vem de listaVisivel.find(, nunca de lista.find(', () => {
+  const certo = `const selecionado = listaVisivel.find((p) => p.id === selecionadoId) ?? listaVisivel[0] ?? null;`;
+  const isca = `const selecionado = lista.find((p) => p.id === selecionadoId) ?? lista[0] ?? null;`;
+  expect(RE_SELECIONADO_DE_LISTA_VISIVEL.test(certo)).toBe(true);
+  expect(RE_SELECIONADO_DE_LISTA_VISIVEL.test(isca)).toBe(false);
+});
+
+test('fix round 2: ancora + isca -- a alcada de Pedidos combina vinculos E cargos, nunca so isPending', () => {
+  const certo = `const estadoDaAlcada = combinarEstados(estadoDaConsulta(vinculosDoEspaco), estadoDaConsulta(cargosDoEspaco));`;
+  const isca = `const alcadaPronta = !vinculosDoEspaco.isPending && !cargosDoEspaco.isPending;`;
+  expect(RE_COMBINAR_ALCADA.test(certo)).toBe(true);
+  expect(RE_COMBINAR_ALCADA.test(isca)).toBe(false);
+});
+
+test('fix round 2: ancora + isca -- a lista visivel vem do RETORNO de estadoDoRecorte(, nao de um ternario cru sobre hoje===null', () => {
+  const re = derivaDoRetornoDoEstadoDoRecorte('listaVisivel');
+  const certo = `const estadoRecorteDeX = estadoDoRecorte(fechamentoVencido, estadoDaConsulta(hojeDoEspaco));\nconst listaVisivel = estadoRecorteDeX === 'pronto' && hoje !== null ? lista.filter(f) : lista;`;
+  // ISCA REALISTA: a variável de estadoDoRecorte EXISTE no arquivo, mas a
+  // lista visível decide por OUTRO caminho -- as duas coisas NAO se ligam
+  // (o defeito medido no CartaoDeCredito.tsx antes deste fix).
+  const isca = `const estadoRecorteDeX = estadoDoRecorte(recorteAtivo, estadoDaConsulta(hojeDoEspaco));\nconst listaVisivel = recorteAtivo === null || hojeDoEspaco === null ? lista : lista.filter(f);`;
+  expect(re.test(certo), 'a forma certa nao casou').toBe(true);
+  expect(re.test(isca), 'a isca (variavel solta, sem ligacao) casou por engano').toBe(false);
+  // Sem NENHUMA variavel de estadoDoRecorte no arquivo: nem por coincidencia.
+  const semRecorte = `const listaVisivel = hoje !== null ? lista.filter(f) : lista;`;
+  expect(re.test(semRecorte)).toBe(false);
+});
+
+test('fix round 2 (prova de LIGACAO): PedidosDoEspaco.tsx -- selecionado de listaVisivel e alcada combinada (vinculos e cargos)', () => {
+  const texto = removerComentarios(readFileSync(join(SRC, 'features/empresa/components/PedidosDoEspaco.tsx'), 'utf8'));
+  expect(RE_SELECIONADO_DE_LISTA_VISIVEL.test(texto), 'selecionado nao vem de listaVisivel.find(').toBe(true);
+  expect(RE_COMBINAR_ALCADA.test(texto), 'a alcada nao combina vinculos e cargos').toBe(true);
+});
+
+test('fix round 2 (prova de LIGACAO): Oportunidades, Cartao e Contratos -- a lista visivel vem do RETORNO de estadoDoRecorte(', () => {
+  const oportunidades = removerComentarios(
+    readFileSync(join(SRC, 'features/empresa/components/OportunidadesDoEspaco.tsx'), 'utf8'),
+  );
+  const cartao = removerComentarios(
+    readFileSync(join(SRC, 'features/empresa/components/financeiro/CartaoDeCredito.tsx'), 'utf8'),
+  );
+  const contratos = removerComentarios(readFileSync(join(SRC, 'features/empresa/ContratosPage.tsx'), 'utf8'));
+  expect(
+    derivaDoRetornoDoEstadoDoRecorte('listaVisivel').test(oportunidades),
+    'OportunidadesDoEspaco: listaVisivel nao vem do retorno de estadoDoRecorte(',
+  ).toBe(true);
+  expect(
+    derivaDoRetornoDoEstadoDoRecorte('cartoesVisiveis').test(cartao),
+    'CartaoDeCredito: cartoesVisiveis nao vem do retorno de estadoDoRecorte(',
+  ).toBe(true);
+  expect(
+    derivaDoRetornoDoEstadoDoRecorte('lista').test(contratos),
+    'ContratosPage: lista nao vem do retorno de estadoDoRecorte(',
+  ).toBe(true);
+});

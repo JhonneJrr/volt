@@ -71,12 +71,17 @@ export function CartaoDeCredito({ aoPagar }: { aoPagar?: (faturaId: string) => v
   //  com o mesmo "mostra todos os cartões" -- agora o corpo abaixo trata os
   //  dois estados antes de chegar na grade.
   const estadoRecorteDeCartoes = estadoDoRecorte(recorteDeCartoes !== null, estadoDaConsulta(hojeDoEspacoConsulta));
-  const cartoesVisiveis =
-    recorteDeCartoes === null || hojeDoEspaco === null
-      ? cartoes
-      : cartoes.filter((c) =>
-          cartaoNoRecorte(faturaAPagar((faturas.data ?? []).filter((f) => f.conta_id === c.id)), recorteDeCartoes, hojeDoEspaco),
-        );
+  //  Fix round 2 (achado Codex): a lista visível deriva do RETORNO de
+  //  `estadoDoRecorte(` -- não mais de um ternário sobre `hojeDoEspaco === null`
+  //  (que confundia carregando com erro, item 4 do fix round 1). `if`, não
+  //  ternário: só filtra quando o estado é `'pronto'` de verdade; a checagem
+  //  de nulo que sobra é só a narrowing do TypeScript, nunca o discriminante.
+  let cartoesVisiveis = cartoes;
+  if (estadoRecorteDeCartoes === 'pronto' && recorteDeCartoes !== null && hojeDoEspaco !== null) {
+    cartoesVisiveis = cartoes.filter((c) =>
+      cartaoNoRecorte(faturaAPagar((faturas.data ?? []).filter((f) => f.conta_id === c.id)), recorteDeCartoes, hojeDoEspaco),
+    );
+  }
   function limparCartoes() {
     setParametros(
       (antes) => {
