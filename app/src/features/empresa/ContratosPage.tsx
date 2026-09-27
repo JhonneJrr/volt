@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import { Button, GlassCard, cn } from '../../components/ui';
+import { AvisoDeListaParcial, Button, GlassCard, cn } from '../../components/ui';
 import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
 import { AddContratoDialog } from './components/AddContratoDialog';
 import { FichaDoContrato } from './components/FichaDoContrato';
@@ -11,14 +11,19 @@ import {
   useNomesDeClientes,
   useContratos,
   useCriarContrato,
+  useHojeDoEspaco,
   useMembros,
   useMeuVinculo,
+  useResumoDeContratos,
   useSetores,
 } from '../../lib/hooks';
 import { podeGerirContrato, rotuloDePeriodicidade, rotuloDeSituacao, situacaoDoContrato } from '../../lib/contratos';
 import { traduzirErroDeContrato, type Contrato, type EntradaDeContrato, type FiltroDeContrato } from '../../lib/services/contratos';
 import { formatBRL } from '../../lib/format';
 import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
+import { contagemDoHoje, contratoNoRecorte, ehRecorteDeContratos } from './components/painel/filtrosDeDestino';
+import type { RecorteDeContratos } from './components/painel/filtrosDeDestino';
+import type { IdDoItemDoHoje } from '../../lib/painel/tipos';
 
 /**
  * Contratos (fase 1, 05/09/2026) -- a 12ª aba do Volt Empresa, abrindo o setor
@@ -61,6 +66,19 @@ import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
  * `valor_periodo` é o valor de CADA cobrança, e quem calcularia o total
  * previsto é o plano de cobrança, que é a fase 2 (§4.3, §9.2).
  */
+const ID_DO_RECORTE: Readonly<Record<RecorteDeContratos, IdDoItemDoHoje>> = {
+  vencido: 'contratos.vencido',
+  encerramento_vencido: 'contratos.encerramento_vencido',
+  a_vencer: 'contratos.aviso_vencimento',
+  em_analise: 'contratos.em_analise',
+};
+const ROTULO_DO_RECORTE: Readonly<Record<RecorteDeContratos, string>> = {
+  vencido: 'vencidos sem renovação',
+  encerramento_vencido: 'encerramento vencido',
+  a_vencer: 'no prazo de aviso de vencimento',
+  em_analise: 'em análise',
+};
+
 export function ContratosPage() {
   const { espacoId } = useEspacoAtivo();
   const { vinculo } = useMeuVinculo();
@@ -98,9 +116,21 @@ export function ContratosPage() {
   const andamento = useContratos(espacoId, 'andamento');
   const encerrados = useContratos(espacoId, 'encerrados');
   const todos = useContratos(espacoId, 'todos');
-  const ativa = situacao === 'andamento' ? andamento : situacao === 'encerrados' ? encerrados : todos;
+  //  Destino do Hoje (§8.9): o recorte tem a SUA busca (status do filtro) e,
+  //  nos três derivados, a pura `contratoNoRecorte` com o hoje do espaço.
+  const recorte = ehRecorteDeContratos(situacao) ? situacao : null;
+  const doRecorte = useContratos(espacoId, recorte ?? 'andamento');
+  const { hoje: hojeDoEspaco } = useHojeDoEspaco();
+  const resumoDeContratos = useResumoDeContratos(recorte !== null);
+  const ativa =
+    recorte !== null ? doRecorte : situacao === 'andamento' ? andamento : situacao === 'encerrados' ? encerrados : todos;
+  const lista =
+    recorte === null || recorte === 'em_analise'
+      ? (ativa.data ?? [])
+      : hojeDoEspaco === null
+        ? []
+        : (ativa.data ?? []).filter((c) => contratoNoRecorte(c, recorte, hojeDoEspaco));
 
-  const lista = ativa.data ?? [];
   const tabelaAusente = ativa.isError && ehTabelaAusente(ativa.error);
   const hoje = new Date();
   const selecionado = lista.find((c) => c.id === selecionadoId) ?? lista[0] ?? null;
@@ -109,6 +139,10 @@ export function ContratosPage() {
     andamento: andamento.data?.length ?? null,
     encerrados: encerrados.data?.length ?? null,
     todos: todos.data?.length ?? null,
+    vencido: null,
+    encerramento_vencido: null,
+    a_vencer: null,
+    em_analise: null,
   };
 
   // `podeGerirContrato` (T1) -- o `setor_id` testado e o PROPRIO setor de
@@ -156,6 +190,15 @@ export function ContratosPage() {
         </div>
 
         <SeletorDeSituacao situacao={situacao} contagens={contagens} aoMudar={irPara} />
+
+        {recorte !== null ? (
+          <p data-recorte-de-contratos={recorte} className="font-dado text-xs text-text-secondary">
+            filtrado: {ROTULO_DO_RECORTE[recorte]} ·{' '}
+            <button type="button" onClick={() => irPara('andamento')} className="min-h-11 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent">
+              limpar
+            </button>
+          </p>
+        ) : null}
       </div>
 
       {espacoId === null || ativa.isLoading ? (
@@ -172,11 +215,13 @@ export function ContratosPage() {
       ) : lista.length === 0 ? (
         <div className="p-5 sm:p-6">
           <p className="text-sm text-text-secondary">
-            {situacao === 'andamento'
-              ? 'Nenhum contrato em andamento.'
-              : situacao === 'encerrados'
-                ? 'Nenhum contrato encerrado ainda.'
-                : 'Nenhum contrato registrado ainda.'}
+            {recorte !== null
+              ? 'Nenhum contrato neste recorte.'
+              : situacao === 'andamento'
+                ? 'Nenhum contrato em andamento.'
+                : situacao === 'encerrados'
+                  ? 'Nenhum contrato encerrado ainda.'
+                  : 'Nenhum contrato registrado ainda.'}
           </p>
           <p className="pt-1 text-sm text-text-muted">
             Um contrato nasce de um pedido aprovado, na aba Vendas, ou avulso, por aqui.
@@ -215,6 +260,8 @@ export function ContratosPage() {
         </div>
       )}
 
+      <AvisoDeListaParcial linhas={lista.length} contagem={recorte === null ? null : contagemDoHoje(resumoDeContratos.data, ID_DO_RECORTE[recorte])} />
+
       {/* `key={selecionado.id}` remonta a ficha ao trocar de linha -- ver docblock do componente. */}
       {selecionado ? (
         <FichaDoContrato
@@ -244,7 +291,7 @@ export function ContratosPage() {
 }
 
 function ehSituacao(valor: string | null): valor is FiltroDeContrato {
-  return valor === 'andamento' || valor === 'encerrados' || valor === 'todos';
+  return valor === 'andamento' || valor === 'encerrados' || valor === 'todos' || ehRecorteDeContratos(valor);
 }
 
 const OPCOES_DE_SITUACAO: { id: FiltroDeContrato; rotulo: string }[] = [

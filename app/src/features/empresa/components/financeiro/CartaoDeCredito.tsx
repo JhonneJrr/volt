@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, CreditCard } from 'lucide-react';
 import { Button, GlassCard, Recolhivel, cn } from '../../../../components/ui';
 import { formatBRL } from '../../../../lib/format';
@@ -15,6 +16,7 @@ import {
 } from '../../../../lib/hooks';
 import type { Conta, FaturaDeCartao } from '../../../../types';
 import { TELA_CONTAS } from '../../blocosDeContas';
+import { cartaoNoRecorte, ehRecorteDeCartoes } from '../painel/filtrosDeDestino';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
 import { cartoesComFaturaEmAberto, faturaAPagar } from './faturasDoCartao';
 import { resumoDoCartao } from './resumosDeBloco';
@@ -56,6 +58,29 @@ export function CartaoDeCredito({ aoPagar }: { aoPagar?: (faturaId: string) => v
   const { vinculo, isPending: vinculoPendente } = useMeuVinculo();
   const podeMover = !vinculoPendente && podeMoverEntreContas(vinculo);
   const cartoes = useMemo(() => (contas.data ?? []).filter((c) => c.tipo === 'cartao' && !c.arquivada), [contas.data]);
+
+  //  Destino do Hoje (§8.9): `?cartoes=vencida|7dias` mostra SÓ os cartões cuja
+  //  fatura A PAGAR (`faturaAPagar`, a regra única) casa o recorte do item.
+  const [parametros, setParametros] = useSearchParams();
+  const cartoesDaUrl = parametros.get('cartoes');
+  const recorteDeCartoes = ehRecorteDeCartoes(cartoesDaUrl) ? cartoesDaUrl : null;
+  const { hoje: hojeDoEspaco } = useHojeDoEspaco();
+  const cartoesVisiveis =
+    recorteDeCartoes === null || hojeDoEspaco === null
+      ? cartoes
+      : cartoes.filter((c) =>
+          cartaoNoRecorte(faturaAPagar((faturas.data ?? []).filter((f) => f.conta_id === c.id)), recorteDeCartoes, hojeDoEspaco),
+        );
+  function limparCartoes() {
+    setParametros(
+      (antes) => {
+        const proximo = new URLSearchParams(antes);
+        proximo.delete('cartoes');
+        return proximo;
+      },
+      { replace: true },
+    );
+  }
 
   const cabecalho = (
     <CabecalhoDeBloco
@@ -106,18 +131,28 @@ export function CartaoDeCredito({ aoPagar }: { aoPagar?: (faturaId: string) => v
     );
   } else {
     corpo = (
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {cartoes.map((c) => (
-          <UmCartao
-            key={c.id}
-            cartao={c}
-            faturas={(faturas.data ?? []).filter((f) => f.conta_id === c.id)}
-            momento={faturas.dataUpdatedAt}
-            podeMover={podeMover}
-            aoPagar={aoPagar}
-          />
-        ))}
-      </div>
+      <>
+        {recorteDeCartoes !== null ? (
+          <p data-recorte-de-cartoes={recorteDeCartoes} className="font-dado text-xs text-text-secondary">
+            filtrado: {recorteDeCartoes === 'vencida' ? 'faturas vencidas' : 'faturas vencendo em 7 dias'} ·{' '}
+            <button type="button" onClick={limparCartoes} className="min-h-11 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent">
+              limpar
+            </button>
+          </p>
+        ) : null}
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {cartoesVisiveis.map((c) => (
+            <UmCartao
+              key={c.id}
+              cartao={c}
+              faturas={(faturas.data ?? []).filter((f) => f.conta_id === c.id)}
+              momento={faturas.dataUpdatedAt}
+              podeMover={podeMover}
+              aoPagar={aoPagar}
+            />
+          ))}
+        </div>
+      </>
     );
   }
 

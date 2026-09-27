@@ -86,7 +86,14 @@ const ROTULO_CONFIANCA: Record<Sugestao['confianca'], string> = {
   nenhuma: 'Sem título em aberto com este valor',
 };
 
-export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
+export function PainelDeConciliacao({
+  contaId,
+  somenteContas = null,
+}: {
+  contaId: string | null;
+  /** Destino do Hoje (§8.9): `?conciliacao=abertas` restringe o seletor às contas com conciliação aberta. */
+  somenteContas?: readonly string[] | null;
+}) {
   const idConta = useId();
   const idData = useId();
   const idArquivo = useId();
@@ -99,8 +106,11 @@ export function PainelDeConciliacao({ contaId }: { contaId: string | null }) {
   const podeConciliar = !vinculoPendente && podeConciliarBanco(vinculo);
 
   const contasConciliaveis = useMemo(
-    () => (contas.data ?? []).filter((c) => !c.arquivada && c.tipo !== 'cartao'),
-    [contas.data],
+    () =>
+      (contas.data ?? []).filter(
+        (c) => !c.arquivada && c.tipo !== 'cartao' && (somenteContas === null || somenteContas.includes(c.id)),
+      ),
+    [contas.data, somenteContas],
   );
   const [contaEscolhida, setContaEscolhida] = useState<string | null>(contaId);
   const conta = contaEscolhida ?? contasConciliaveis[0]?.id ?? null;

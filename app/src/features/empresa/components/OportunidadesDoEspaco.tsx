@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Plus, ShoppingCart } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { Button, GlassCard, cn } from '../../../components/ui';
+import { Link, useSearchParams } from 'react-router-dom';
+import { AvisoDeListaParcial, Button, GlassCard, cn } from '../../../components/ui';
 import { RotuloDeMicroprocesso } from './RotuloDeMicroprocesso';
 import { AddOportunidadeDialog } from './AddOportunidadeDialog';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
@@ -10,10 +10,12 @@ import {
   useAtualizarOportunidade,
   useClientes,
   useCriarOportunidade,
+  useHojeDoEspaco,
   useMembros,
   useMeuVinculo,
   useOportunidades,
   usePedidos,
+  useResumoComercial,
 } from '../../../lib/hooks';
 import { agruparPorEstagio, rotuloDoEstagio, totalDoFunil } from '../../../lib/comercial';
 import { ehTabelaAusente } from '../../../lib/tabelaAusente';
@@ -22,6 +24,8 @@ import { mensagemDoBanco } from '../../../lib/onboarding';
 import { paths } from '../../../routes/paths';
 import type { EntradaDeOportunidade, Oportunidade } from '../../../lib/services/oportunidades';
 import type { UUID } from '../../../types';
+import { useMesAtivo } from '../mesAtivoContexto';
+import { contagemDoHoje, oportunidadeComFechamentoVencido } from './painel/filtrosDeDestino';
 
 /**
  * O funil comercial (fase 1 de Comercial, 03/09/2026 -- microprocessos `4.2`
@@ -93,8 +97,26 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
     (clientes.data ?? []).find((c) => c.id === id)?.nome ?? '—';
 
   const lista = oportunidades.data ?? [];
-  const grupos = agruparPorEstagio(lista);
+  //  Destino do Hoje (§8.9): `?filtro=fechamento_vencido` — as abertas com
+  //  `data_prevista` antes de hoje, pela mesma regra do item.
+  const [parametros, setParametros] = useSearchParams();
+  const fechamentoVencido = parametros.get('filtro') === 'fechamento_vencido';
+  const { hoje } = useHojeDoEspaco();
+  const { competencia } = useMesAtivo();
+  const resumoComercial = useResumoComercial(competencia, fechamentoVencido);
+  const listaVisivel = fechamentoVencido && hoje !== null ? lista.filter((o) => oportunidadeComFechamentoVencido(o, hoje)) : lista;
+  const grupos = agruparPorEstagio(listaVisivel);
   const funil = totalDoFunil(lista);
+  function limparFiltro() {
+    setParametros(
+      (antes) => {
+        const proximo = new URLSearchParams(antes);
+        proximo.delete('filtro');
+        return proximo;
+      },
+      { replace: true },
+    );
+  }
   const tabelaAusente = oportunidades.isError && ehTabelaAusente(oportunidades.error);
   // Sem cliente cadastrado nao ha o que cadastrar: `cliente_id` e NOT NULL.
   const temCliente = (clientes.data ?? []).length > 0;
@@ -147,6 +169,15 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
           ) : null}
         </div>
       </div>
+
+      {fechamentoVencido ? (
+        <p data-recorte-de-oportunidades className="font-dado px-5 pt-2 text-xs text-text-secondary sm:px-6">
+          filtrado: fechamento vencido ·{' '}
+          <button type="button" onClick={limparFiltro} className="min-h-11 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent">
+            limpar
+          </button>
+        </p>
+      ) : null}
 
       {espacoId === null || oportunidades.isLoading ? (
         <div className="p-5 sm:p-6" role="status" aria-live="polite">
@@ -326,6 +357,11 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
           setParaExcluir(null);
           if (alvo) apagar.mutate(alvo.id);
         }}
+      />
+
+      <AvisoDeListaParcial
+        linhas={listaVisivel.length}
+        contagem={fechamentoVencido ? contagemDoHoje(resumoComercial.data, 'comercial.fechamento_vencido') : null}
       />
     </GlassCard>
   );

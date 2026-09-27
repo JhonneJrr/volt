@@ -1,11 +1,20 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Button, CLASSE_SELECT_VIDRO, GlassCard, cn } from '../../components/ui';
+import { AvisoDeListaParcial, Button, CLASSE_SELECT_VIDRO, GlassCard, cn } from '../../components/ui';
 import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
 import { RelogioDeSla } from './components/suporte/RelogioDeSla';
 import { DialogoAbrirChamado } from './components/suporte/DialogoAbrirChamado';
 import { FichaDoChamado } from './components/suporte/FichaDoChamado';
-import { ehTabelaAusente, useFilaDeChamados, useMembros, useMeuVinculo, useNomesDeClientes, usePegarProximo, useSetores } from '../../lib/hooks';
+import {
+  ehTabelaAusente,
+  useFilaDeChamados,
+  useMembros,
+  useMeuVinculo,
+  useNomesDeClientes,
+  usePegarProximo,
+  useResumoDeSuporte,
+  useSetores,
+} from '../../lib/hooks';
 import {
   ROTULO_ESTADO_SLA, ROTULO_PRIORIDADE, ROTULO_STATUS_CHAMADO,
   type EstadoDeSla, type PrioridadeChamado, type StatusChamado,
@@ -14,6 +23,9 @@ import { traduzirErroDeSuporte, type FiltroDaFila, type FiltroResponsavel } from
 import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
 import type { MeuVinculo } from '../../lib/hooks/useMeuVinculo';
 import type { Permissao } from '../../lib/permissoes';
+import { useMesAtivo } from './mesAtivoContexto';
+import { contagemDoHoje } from './components/painel/filtrosDeDestino';
+import type { IdDoItemDoHoje } from '../../lib/painel/tipos';
 
 /** Conveniência de EXIBIÇÃO, nunca segurança -- molde de `ClientesDoEspaco.tsx:25`. */
 function temVerbo(vinculo: MeuVinculo | null, verbo: Permissao): boolean {
@@ -58,13 +70,38 @@ export function SuportePage() {
   // `chamadoAberto` (por `?chamado=<id>`) abre a ficha (T11).
   const [params, setParams] = useSearchParams();
   const chamadoAberto = params.get('chamado');
+  const slaDaUrl = params.get('sla');
+  const responsavelDaUrl = params.get('responsavel');
   const [filtro, setFiltro] = useState<FiltroDaFila>({
-    setorId: null, status: ABERTOS, prioridade: null, responsavel: 'todos', estadoSla: null, usuarioId: usuarioId ?? null,
+    setorId: null,
+    status: ABERTOS,
+    prioridade: null,
+    responsavel: responsavelDaUrl === 'sem' ? 'sem' : 'todos',
+    estadoSla: slaDaUrl === 'estourado' || slaDaUrl === 'em_risco' ? slaDaUrl : null,
+    usuarioId: usuarioId ?? null,
   });
   const fila = useFilaDeChamados(espacoId, filtro);
   const pegar = usePegarProximo();
   const [abrindo, setAbrindo] = useState(false);
   const podeAtender = temVerbo(vinculo, 'atender_chamados');
+
+  const lista = fila.data ?? [];
+
+  //  A contagem do Hoje só vale quando o filtro É o do item (abertos, sem setor
+  //  nem prioridade, e o SLA/responsável do item) — §8.9.
+  const statusSaoOsAbertos = filtro.status.length === ABERTOS.length && ABERTOS.every((s) => filtro.status.includes(s));
+  const semOutroFiltro = filtro.setorId === null && filtro.prioridade === null && statusSaoOsAbertos;
+  const idDoHoje: IdDoItemDoHoje | null = !semOutroFiltro
+    ? null
+    : filtro.estadoSla === 'estourado' && filtro.responsavel === 'todos'
+      ? 'suporte.sla_estourado'
+      : filtro.estadoSla === 'em_risco' && filtro.responsavel === 'todos'
+        ? 'suporte.sla_em_risco'
+        : filtro.estadoSla === null && filtro.responsavel === 'sem'
+          ? 'suporte.sem_responsavel'
+          : null;
+  const { competencia } = useMesAtivo();
+  const resumoDeSuporte = useResumoDeSuporte(competencia, idDoHoje !== null);
 
   const nomeDe = (uid: string | null) =>
     uid === null ? 'Sem responsável' : ((membros.data ?? []).find((m) => m.usuario_id === uid)?.nome ?? '—');
@@ -80,7 +117,6 @@ export function SuportePage() {
     );
   }
 
-  const lista = fila.data ?? [];
   const tabelaAusente = fila.isError && ehTabelaAusente(fila.error);
 
   return (
@@ -250,6 +286,7 @@ export function SuportePage() {
             ))}
           </ul>
         )}
+        <AvisoDeListaParcial linhas={lista.length} contagem={idDoHoje === null ? null : contagemDoHoje(resumoDeSuporte.data, idDoHoje)} />
       </GlassCard>
 
       {chamadoAberto ? <FichaDoChamado key={chamadoAberto} chamadoId={chamadoAberto} /> : null}

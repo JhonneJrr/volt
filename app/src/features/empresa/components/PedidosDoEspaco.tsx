@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Button, GlassCard, cn } from '../../../components/ui';
+import { Link, useSearchParams } from 'react-router-dom';
+import { AvisoDeListaParcial, Button, GlassCard, cn } from '../../../components/ui';
 import { RotuloDeMicroprocesso } from './RotuloDeMicroprocesso';
 import { AddPedidoDialog } from './AddPedidoDialog';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
@@ -10,6 +10,7 @@ import {
   useAprovarPedido,
   useAtualizarPedido,
   useCancelarPedido,
+  useCargos,
   useClientesParaEscolha,
   useNomesDeClientes,
   useContasParaEscolha,
@@ -20,7 +21,9 @@ import {
   useMembros,
   useMeuVinculo,
   usePedidos,
+  useResumoDeVendas,
   useSetores,
+  useVinculos,
 } from '../../../lib/hooks';
 import { useEspacoAtivo } from '../../../lib/espacoAtivoContexto';
 import { avisar } from '../../../lib/avisos';
@@ -31,6 +34,8 @@ import { formatBRL, formatData } from '../../../lib/format';
 import { mensagemDoBanco } from '../../../lib/onboarding';
 import { paths } from '../../../routes/paths';
 import type { UUID } from '../../../types';
+import { useMesAtivo } from '../mesAtivoContexto';
+import { contagemDoHoje, esperaAprovacaoDeDesconto } from './painel/filtrosDeDestino';
 
 /**
  * A lista de pedidos e a ficha de recebíveis (fase 1 de Vendas, 04/09/2026 --
@@ -164,6 +169,31 @@ export function PedidosDoEspaco({
   }, [oportunidadeParaNovoPedido?.oportunidadeId]);
 
   const lista = pedidos.data ?? [];
+  //  Destino do Hoje (§8.9, D24): `?filtro=desconto_a_aprovar` — rascunho com
+  //  desconto cujo autor NÃO pode aprovar sozinho. O autor sem alçada sai de
+  //  `espaco_membros` e `cargos`, que todo membro lê.
+  const [parametros, setParametros] = useSearchParams();
+  const filtroDesconto = parametros.get('filtro') === 'desconto_a_aprovar';
+  const vinculosDoEspaco = useVinculos(espacoId);
+  const cargosDoEspaco = useCargos(espacoId);
+  const { competencia } = useMesAtivo();
+  const resumoDeVendas = useResumoDeVendas(competencia, filtroDesconto);
+  const alcadaPronta = !vinculosDoEspaco.isPending && !cargosDoEspaco.isPending;
+  const listaVisivel = !filtroDesconto
+    ? lista
+    : alcadaPronta
+      ? lista.filter((p) => esperaAprovacaoDeDesconto(p, vinculosDoEspaco.data ?? [], cargosDoEspaco.data ?? []))
+      : [];
+  function limparFiltro() {
+    setParametros(
+      (antes) => {
+        const proximo = new URLSearchParams(antes);
+        proximo.delete('filtro');
+        return proximo;
+      },
+      { replace: true },
+    );
+  }
   const tabelaAusente = pedidos.isError && ehTabelaAusente(pedidos.error);
   const aprovados = lista.filter((p) => p.status === 'aprovado');
   const totalAprovadoCent = aprovados.reduce(
@@ -338,6 +368,15 @@ export function PedidosDoEspaco({
         <h2 className="text-lg font-semibold text-text-primary">Pedidos</h2>
       </div>
 
+      {filtroDesconto ? (
+        <p data-recorte-de-pedidos className="font-dado px-5 pt-2 text-xs text-text-secondary sm:px-6">
+          filtrado: desconto a aprovar ·{' '}
+          <button type="button" onClick={limparFiltro} className="min-h-11 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent">
+            limpar
+          </button>
+        </p>
+      ) : null}
+
       {espacoId === null || pedidos.isLoading ? (
         <div className="p-5 sm:p-6" role="status" aria-live="polite">
           <span className="sr-only">Carregando os pedidos…</span>
@@ -375,7 +414,7 @@ export function PedidosDoEspaco({
             </tr>
           </thead>
           <tbody>
-            {lista.map((p) => {
+            {listaVisivel.map((p) => {
               const total = totalCent(subtotalCent(p.itens), p.desconto_pct);
               const aprovadorNome = nomeDoMembro(p.aprovado_por);
               const selecionadaLinha = selecionado?.id === p.id;
@@ -580,6 +619,11 @@ export function PedidosDoEspaco({
         titulo="Gerar contrato"
         descricao="Isso cria um contrato em rascunho para este pedido, com cliente, objeto e valor herdados dele. A análise e a aprovação do contrato acontecem depois, na aba Contratos."
         confirmLabel="Gerar contrato"
+      />
+
+      <AvisoDeListaParcial
+        linhas={listaVisivel.length}
+        contagem={filtroDesconto && alcadaPronta ? contagemDoHoje(resumoDeVendas.data, 'vendas.desconto_a_aprovar') : null}
       />
     </GlassCard>
   );

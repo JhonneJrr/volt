@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import { Button, GlassCard, cn } from '../../components/ui';
+import { useEffect, useMemo, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { AvisoDeListaParcial, Button, GlassCard, cn } from '../../components/ui';
 import { RotuloDeMicroprocesso } from './components/RotuloDeMicroprocesso';
 import { DialogoEmitirFatura } from './components/DialogoEmitirFatura';
 import { QuadroDeTributos } from './components/QuadroDeTributos';
@@ -21,6 +22,9 @@ import type { CobrancaFaturavel, Fatura, TituloDoPeriodo } from '../../lib/servi
 import type { MeuVinculo } from '../../lib/hooks/useMeuVinculo';
 import { formatBRL } from '../../lib/format';
 import type { ClienteParaEscolha, DataISO, UUID } from '../../types';
+import { useResumoDeFaturamento } from '../../lib/hooks';
+import { useMesAtivo } from './mesAtivoContexto';
+import { contagemDoHoje } from './components/painel/filtrosDeDestino';
 
 /**
  * Faturamento (`10.2` do mapa) -- a 13ª aba do Volt Empresa, ao FIM do grupo
@@ -58,6 +62,13 @@ import type { ClienteParaEscolha, DataISO, UUID } from '../../types';
  * A conta mora só no servidor (B14); o envio (`10.6`) é decisão do dono,
  * fora de escopo -- nem desabilitado, nem "em breve" (§1.1).
  */
+const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/** O período vindo do item do Hoje (§8.9): `?de=<vencimento mais antigo>&ate=<fim do mês corrente>`. */
+function periodoDaUrl(de: string | null, ate: string | null): { de: string; ate: string } | null {
+  return de !== null && ate !== null && DATA_ISO.test(de) && DATA_ISO.test(ate) ? { de, ate } : null;
+}
+
 export function FaturamentoPage() {
   const { espacoId } = useEspacoAtivo();
   const { vinculo } = useMeuVinculo();
@@ -70,8 +81,14 @@ export function FaturamentoPage() {
   const clientes = useClientesParaEscolha(espacoId);
 
   const hoje = new Date();
-  const [de, setDe] = useState<string>(() => isoUtc(primeiroDiaDoMesUtc(hoje)));
-  const [ate, setAte] = useState<string>(() => isoUtc(ultimoDiaDoMesUtc(hoje)));
+  const [parametros] = useSearchParams();
+  const doHoje = periodoDaUrl(parametros.get('de'), parametros.get('ate'));
+  const [de, setDe] = useState<string>(() => doHoje?.de ?? isoUtc(primeiroDiaDoMesUtc(hoje)));
+  const [ate, setAte] = useState<string>(() => doHoje?.ate ?? isoUtc(ultimoDiaDoMesUtc(hoje)));
+  //  A contagem do Hoje só vale com o período DO item na tela.
+  const noRecorteDoHoje = doHoje !== null && doHoje.de === de && doHoje.ate === ate;
+  const { competencia } = useMesAtivo();
+  const resumoDeFaturamento = useResumoDeFaturamento(competencia, noRecorteDoHoje);
 
   const cobrancas = useCobrancasFaturaveis(espacoId, de as DataISO, ate as DataISO);
   const faturasPeriodo = useFaturasDoPeriodo(de as DataISO, ate as DataISO);
@@ -110,6 +127,25 @@ export function FaturamentoPage() {
     for (const a of horas.data?.atendimentos ?? []) if (!comCobranca.has(a.cliente_id)) mapa.set(a.cliente_id, a.cliente_nome);
     return [...mapa.entries()].map(([clienteId, clienteNome]) => ({ clienteId, clienteNome }));
   }, [grupos, horas.data]);
+
+  //  D-P8: a seção de horas reagrupa por cliente o que `horas_a_faturar` JÁ
+  //  devolve (uma linha jsonb da RPC) — nenhuma consulta nova, nenhum dinheiro somado aqui.
+  const horasPorCliente = useMemo(() => {
+    const mapa = new Map<UUID, { clienteId: UUID; clienteNome: string; minutosAvulsos: number; horasExcedentes: number }>();
+    const linha = (id: UUID, nome: string) => {
+      const atual = mapa.get(id) ?? { clienteId: id, clienteNome: nome, minutosAvulsos: 0, horasExcedentes: 0 };
+      mapa.set(id, atual);
+      return atual;
+    };
+    for (const a of horas.data?.atendimentos ?? []) linha(a.cliente_id, a.cliente_nome).minutosAvulsos += a.minutos;
+    for (const e of horas.data?.excedentes ?? []) linha(e.cliente_id, e.cliente_nome).horasExcedentes += Number(e.excedente_horas);
+    return [...mapa.values()].sort((x, y) => x.clienteNome.localeCompare(y.clienteNome));
+  }, [horas.data]);
+  //  A âncora do item do Hoje: rola até a seção quando os dados chegam.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === '#horas-a-faturar' && !horas.isPending) document.getElementById('horas-a-faturar')?.scrollIntoView({ block: 'start' });
+  }, [hash, horas.isPending]);
 
   const [clienteParaEmitir, setClienteParaEmitir] = useState<GrupoDeCliente | null>(null);
 
@@ -203,6 +239,10 @@ export function FaturamentoPage() {
             ))}
           </ul>
         ) : null}
+        <AvisoDeListaParcial
+          linhas={(cobrancas.data ?? []).length}
+          contagem={noRecorteDoHoje ? contagemDoHoje(resumoDeFaturamento.data, 'faturamento.cobrancas_a_faturar') : null}
+        />
       </GlassCard>
 
       <GlassCard padding="none" className="overflow-x-auto" data-testid="faturamento-faturas-do-periodo">
@@ -235,6 +275,47 @@ export function FaturamentoPage() {
             ))}
           </ul>
         )}
+      </GlassCard>
+
+      <GlassCard padding="none" className="overflow-x-auto" data-testid="faturamento-horas">
+        <section id="horas-a-faturar" aria-labelledby="t-horas-a-faturar" className="flex flex-col gap-2 p-5 sm:p-6">
+          <h3 id="t-horas-a-faturar" className="text-base font-semibold text-text-primary">
+            Horas a faturar, por cliente
+          </h3>
+          {horas.isPending ? (
+            <div role="status" aria-live="polite" className="h-16 animate-pulse rounded-glass-sm bg-surface-sunken motion-reduce:animate-none">
+              <span className="sr-only">Carregando as horas a faturar…</span>
+            </div>
+          ) : horas.isError ? (
+            <p role="alert" className="text-sm text-negative">Não consegui carregar as horas a faturar agora.</p>
+          ) : horasPorCliente.length === 0 ? (
+            <p className="text-sm text-text-secondary">Nenhuma hora a faturar.</p>
+          ) : (
+            <ul className="flex flex-col">
+              {horasPorCliente.map((c) => (
+                <li key={c.clienteId} className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border-glass/60 py-2 text-sm last:border-0">
+                  <span className="text-text-primary">{c.clienteNome}</span>
+                  <span className="num font-dado text-xs text-text-secondary">
+                    {c.minutosAvulsos > 0 ? `${c.minutosAvulsos} min avulsos` : null}
+                    {c.minutosAvulsos > 0 && c.horasExcedentes > 0 ? ' · ' : null}
+                    {c.horasExcedentes > 0 ? `${c.horasExcedentes} h de excedente` : null}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      setClienteParaEmitir(
+                        grupos.find((g) => g.clienteId === c.clienteId) ?? { clienteId: c.clienteId, clienteNome: c.clienteNome, contratos: [], cobrancas: [] },
+                      )
+                    }
+                  >
+                    Emitir fatura
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </GlassCard>
 
       {clienteParaEmitir ? (

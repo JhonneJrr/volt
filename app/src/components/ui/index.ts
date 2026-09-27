@@ -51,6 +51,7 @@ export { recolhidoEfetivo, faseDoRecolher, painelEscondido, partesDoResumo } fro
 export type { FaseDoRecolher } from './recolhivelEstado';
 export { NumeroVivo } from './NumeroVivo';
 export type { NumeroVivoProps } from './NumeroVivo';
+export { AvisoDeListaParcial } from './AvisoDeListaParcial';
 export { Esqueleto, EsqueletoDeTexto } from './Esqueleto';
 export { ProvedorDeMovimento } from './movimento';
 export { useMenosMovimento } from './useMenosMovimento';

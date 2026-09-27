@@ -107,7 +107,16 @@ export interface Assinatura {
 }
 
 /** O recorte da lista (D3, §8.5): "em andamento" e o default, com selo pro aviso. */
-export type FiltroDeContrato = 'andamento' | 'encerrados' | 'todos';
+export type FiltroDeContrato =
+  | 'andamento'
+  | 'encerrados'
+  | 'todos'
+  //  Destinos do Hoje (painel novo, §8.9; D23): os três derivados filtram por
+  //  `situacaoDoContrato` sobre os VIGENTES; `em_analise` é o status gravado.
+  | 'vencido'
+  | 'encerramento_vencido'
+  | 'a_vencer'
+  | 'em_analise';
 
 /**
  * O que o formulario envia na criacao do caminho AVULSO. Campo omitido deixa
@@ -172,6 +181,10 @@ const STATUS_POR_FILTRO: Record<FiltroDeContrato, readonly StatusContrato[] | nu
   andamento: ['rascunho', 'em_analise', 'aprovado', 'vigente'],
   encerrados: ['encerrado', 'cancelado'],
   todos: null,
+  vencido: ['vigente'],
+  encerramento_vencido: ['vigente'],
+  a_vencer: ['vigente'],
+  em_analise: ['em_analise'],
 };
 
 // UMA STRING LITERAL SO, sem concatenacao com `+` -- mesmo motivo de

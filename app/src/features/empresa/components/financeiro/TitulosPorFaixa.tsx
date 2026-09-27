@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
-import { GlassCard, Recolhivel, cn } from '../../../../components/ui';
+import { useSearchParams } from 'react-router-dom';
+import { AvisoDeListaParcial, GlassCard, Recolhivel, cn } from '../../../../components/ui';
 import { distribuirNasFaixasDoBanco } from '../../../../lib/aging';
 import type { BaldeDoBanco, FaixaApurada } from '../../../../lib/aging';
 import { formatBRL } from '../../../../lib/format';
@@ -8,6 +9,7 @@ import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
 import {
   useHojeDoEspaco,
   useMeuVinculo,
+  useResumoDeContas,
   useSetores,
   useTitulosEmAberto,
   useTitulosPorFaixa,
@@ -19,6 +21,8 @@ import { FaixaDeAging } from '../FaixaDeAging';
 import { ListaDeLancamentos } from '../ListaDeLancamentos';
 import type { AbaDeTitulos } from '../../destinoDeTitulo';
 import { TELA_CONTAS } from '../../blocosDeContas';
+import type { IdDoItemDoHoje } from '../../../../lib/painel/tipos';
+import { contagemDoHoje, ehRecorteDeTitulos, tituloNoRecorte } from '../painel/filtrosDeDestino';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
 import { resumoDosTitulos } from './resumosDeBloco';
 
@@ -183,6 +187,36 @@ export function TitulosPorFaixa({
   //  punha, num espaço fora de SP, a linha numa faixa e o total do banco noutra.
   const { hoje, isPending: hojePendente, isError: hojeFalhou } = useHojeDoEspaco();
   const hojeISO = hoje ?? '1970-01-01';
+
+  //  O destino do Hoje (spec 2026-09-26-painel-novo §8.9): `?faixa=vencidos|7dias`
+  //  mostra SÓ aquele recorte da aba (pagar/receber), pela mesma regra do item
+  //  (`tituloNoRecorte`); as cinco faixas de aging NÃO mudam.
+  const [parametros, setParametros] = useSearchParams();
+  const faixaDaUrl = parametros.get('faixa');
+  const recorte = aba !== 'conferir' && ehRecorteDeTitulos(faixaDaUrl) ? faixaDaUrl : null;
+  const resumoDeContas = useResumoDeContas(recorte !== null);
+  const idDoHoje: IdDoItemDoHoje | null =
+    recorte === null
+      ? null
+      : aba === 'pagar'
+        ? recorte === 'vencidos' ? 'contas.pagar_vencidos' : 'contas.pagar_7d'
+        : recorte === 'vencidos' ? 'contas.receber_vencidos' : 'contas.receber_7d';
+  const doRecorte =
+    recorte === null
+      ? []
+      : (aba === 'pagar' ? (titulosAPagar.data ?? []) : (titulosAReceber.data ?? []))
+          .filter((t) => tituloNoRecorte({ data: t.data, saldo: t.saldo }, recorte, hojeISO))
+          .sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+  function limparRecorte() {
+    setParametros(
+      (antes) => {
+        const proximo = new URLSearchParams(antes);
+        proximo.delete('faixa');
+        return proximo;
+      },
+      { replace: true },
+    );
+  }
 
   //  Sem o hoje do espaço não dá para dizer em que faixa uma linha cai: o bloco
   //  fica CARREGANDO (e ERRO se o fuso não resolve), nunca com a faixa de 1970.
@@ -375,21 +409,48 @@ export function TitulosPorFaixa({
           {/* Só o painel ativo é MONTADO, como em `PendenciasPage`. */}
           <div id={`painel-${aba}`} role="tabpanel" aria-labelledby={`aba-${aba}`}>
             <EstadoDaBusca carregando={estadoDaAba.carregando} erro={estadoDaAba.erro}>
-              <PainelPorFaixas
-                faixas={paineis[aba].faixas}
-                semFaixa={paineis[aba].semFaixa}
-                vazio={configDaAba[aba].vazio}
-                idDoTotalBase={configDaAba[aba].idDoTotalBase}
-                acao={acaoConferir}
-                setores={setores}
-                edicaoInline={edicaoInline}
-                podeEditar={podeEditar}
-                podeBaixar={podeBaixar}
-                acaoDetalhada={acaoDetalhada}
-                ocupado={(t: Transacao) => tituloOcupado?.(t.id) ?? false}
-                saldoDe={saldoDe}
-                guardaDoFace={guardaDoFace}
-              />
+              {recorte !== null ? (
+                <div data-recorte-de-titulos={recorte} className="flex flex-col gap-2">
+                  <p className="font-dado text-xs text-text-secondary">
+                    filtrado: {recorte === 'vencidos' ? 'vencidos' : 'próximos 7 dias'} ·{' '}
+                    <button type="button" onClick={limparRecorte} className="min-h-11 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent">
+                      limpar
+                    </button>
+                  </p>
+                  <ListaDeLancamentos
+                    filtro={{}}
+                    acao={acaoConferir}
+                    setores={setores}
+                    edicaoInline={edicaoInline}
+                    podeEditar={podeEditar}
+                    vazio={recorte === 'vencidos' ? 'Nenhum título vencido.' : 'Nenhum título nos próximos 7 dias.'}
+                    guardaDoFace={guardaDoFace}
+                    itensPreCarregados={doRecorte.map(comoLinhaDaLista)}
+                    idDoTotal={`${configDaAba[aba].idDoTotalBase}-recorte`}
+                    modoTitulo={{ saldoDe, podeBaixar, acaoDetalhada, ocupado: (t: Transacao) => tituloOcupado?.(t.id) ?? false }}
+                  />
+                  <AvisoDeListaParcial
+                    linhas={doRecorte.length}
+                    contagem={idDoHoje === null ? null : contagemDoHoje(resumoDeContas.data, idDoHoje)}
+                  />
+                </div>
+              ) : (
+                <PainelPorFaixas
+                  faixas={paineis[aba].faixas}
+                  semFaixa={paineis[aba].semFaixa}
+                  vazio={configDaAba[aba].vazio}
+                  idDoTotalBase={configDaAba[aba].idDoTotalBase}
+                  acao={acaoConferir}
+                  setores={setores}
+                  edicaoInline={edicaoInline}
+                  podeEditar={podeEditar}
+                  podeBaixar={podeBaixar}
+                  acaoDetalhada={acaoDetalhada}
+                  ocupado={(t: Transacao) => tituloOcupado?.(t.id) ?? false}
+                  saldoDe={saldoDe}
+                  guardaDoFace={guardaDoFace}
+                />
+              )}
             </EstadoDaBusca>
           </div>
         </div>

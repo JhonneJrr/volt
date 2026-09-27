@@ -11,6 +11,7 @@ import {
   useMeuVinculo,
   usePosicaoDeCaixa,
   useRemoverConta,
+  useResumoDeContas,
   useTituloEmAberto,
   useTitulosEmAberto,
   useTitulosPorFaixa,
@@ -231,6 +232,13 @@ export function ContasPage() {
   const transferenciaAberta = searchParams.get('transferencia') === '1';
   const pagarFaturaId = searchParams.get('pagarFatura');
 
+  //  Destino do Hoje (§8.9): `?conciliacao=abertas` passa a conta da conciliação
+  //  aberta MAIS ANTIGA e restringe o seletor às contas com conciliação aberta —
+  //  as de `resumo_de_contas.conciliacoes_abertas`, a mesma resposta da contagem.
+  const conciliacaoFiltrada = searchParams.get('conciliacao') === 'abertas';
+  const resumoDeContas = useResumoDeContas(conciliacaoFiltrada);
+  const conciliacoesAbertas = resumoDeContas.data?.conciliacoes_abertas ?? [];
+
   //  O título do diálogo de baixa é a LINHA DA VIEW: `saldo` e `conta_id`
   //  prontos do banco. Busca o título ESPECÍFICO (`buscarTituloEmAberto`),
   //  nunca procura numa lista que pode ter parado no teto de 1.000 linhas.
@@ -386,7 +394,19 @@ export function ContasPage() {
       </Bloco>
 
       <Bloco id="bloco-conciliacao">
-        <PainelDeConciliacao contaId={null} />
+        {conciliacaoFiltrada ? (
+          <p data-recorte-de-conciliacao className="font-dado text-xs text-text-secondary">
+            filtrado: conciliações abertas ·{' '}
+            <button type="button" onClick={() => mudarParametro('conciliacao', null)} className="min-h-11 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent">
+              limpar
+            </button>
+          </p>
+        ) : null}
+        <PainelDeConciliacao
+          key={conciliacaoFiltrada ? `abertas-${conciliacoesAbertas[0]?.conta_id ?? 'nenhuma'}` : 'todas'}
+          contaId={conciliacaoFiltrada ? (conciliacoesAbertas[0]?.conta_id ?? null) : null}
+          somenteContas={conciliacaoFiltrada ? conciliacoesAbertas.map((c) => c.conta_id) : null}
+        />
       </Bloco>
 
       <Bloco id="bloco-extrato">
