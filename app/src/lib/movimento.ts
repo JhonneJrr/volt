@@ -18,3 +18,36 @@ export const DURACAO_DO_ITEM_DA_CHEGADA_MS = 300;
 
 /** A cor do flash de um número que mudou (D19): bom, ruim ou neutro (roxo). */
 export type TomDoFlash = 'positivo' | 'negativo' | 'neutro';
+
+/** As durações de movimento, em ms — o espelho TS dos tokens de `index.css` (§8.3). */
+export const DURACAO = {
+  rapida: 120,
+  base: 180,
+  lenta: 240,
+  folha: 400,
+  contagem: 800,
+  frente: 620,
+  folgaDaFrente: 170,
+  chegada: DURACAO_DA_CHEGADA_MS,
+} as const;
+
+/**
+ * Token CSS → valor em ms. `movimento-tokens.spec.ts` compara cada entrada com
+ * o `index.css`: um lado não muda sem o outro (a lição da dívida 303).
+ */
+export const TOKENS_DE_MOVIMENTO: Readonly<Record<string, number>> = {
+  '--duration-fast': DURACAO.rapida,
+  '--duration-base': DURACAO.base,
+  '--duration-slow': DURACAO.lenta,
+  '--duration-folha': DURACAO.folha,
+  '--duration-contagem': DURACAO.contagem,
+  '--duration-frente': DURACAO.frente,
+  '--duration-folga-frente': DURACAO.folgaDaFrente,
+  '--duration-chegada': DURACAO.chegada,
+  '--passo-cascata': PASSO_DA_CASCATA_MS,
+};
+
+/** A mola da B2 (`proposta-B2.html:823`): o FLIP do Personalizar, o recolher, a faixa. */
+export const MOLA = { type: 'spring', stiffness: 230, damping: 25, mass: 1 } as const;
+/** A mola firme (`:824`): o número-chave que viaja entre o corpo e o resumo. */
+export const MOLA_FIRME = { type: 'spring', stiffness: 320, damping: 33, mass: 1 } as const;

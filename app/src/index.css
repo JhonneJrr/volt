@@ -566,6 +566,25 @@
   --duration-slow: 240ms; /* modais, transições de tela, toggle de tema */
   --duration-folha: 400ms; /* a folha do cargo sobe — M3: 350–400ms para folha inferior */
   --duration-folha-saida: 200ms; /* e desce — espelhado em DURACAO_SAIDA_MS de PainelHierarquia.tsx */
+  --duration-contagem: 800ms; /* um número que aparece conta até o valor (D9; a do hero antigo, PainelPage.tsx:52) */
+  --duration-frente: 620ms; /* a frente do tempo varre a página na troca de mês (B2, proposta-B2.html:868) */
+  --duration-folga-frente: 170ms; /* a folga depois da passagem da frente */
+  --duration-chegada: 1200ms; /* teto da chegada em cascata acima da dobra (D9) */
+  --passo-cascata: 60ms; /* o passo entre dois elementos da chegada */
+}
+
+/* Painel novo (spec 2026-09-26-painel-novo §8.3): o flash do número que
+   mudou é uma camada por cima animando SÓ opacity (animar `color` sairia da
+   regra transform/opacity), e o brilho do esqueleto vive menos de 1 s. */
+@keyframes flash-numero {
+  0% { opacity: 0; }
+  25% { opacity: 0.35; }
+  100% { opacity: 0; }
+}
+@keyframes brilho-esqueleto {
+  0% { opacity: 0.55; }
+  50% { opacity: 1; }
+  100% { opacity: 0.55; }
 }
 
 /* --------------------------------------------------------------------------
