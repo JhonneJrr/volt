@@ -40,6 +40,22 @@ export function estadoDaFonte(q: { isError: boolean; error: unknown; data: unkno
   return { estado: 'carregando' };
 }
 
+/**
+ * Combina o estado de VARIAS fontes independentes que um bloco precisa das
+ * DUAS para desenhar o pronto (ex.: os dados do bloco e os nomes dos setores
+ * que ele rotula, Task 17 revisão round 1) -- nunca um rótulo inventado
+ * (`nomeDoSetor`) enquanto uma delas ainda não chegou ou errou. Erro em
+ * QUALQUER fonte vence (o bloco todo mostra o erro, não um "carregando" que
+ * nunca termina); carregando em QUALQUER uma mantém o esqueleto; só com
+ * TODAS prontas o bloco libera o `modelo`.
+ */
+export function combinarEstados(...fontes: readonly EstadoDaFonte[]): EstadoDaFonte {
+  const erro = fontes.find((f) => f.estado === 'erro');
+  if (erro !== undefined) return erro;
+  if (fontes.some((f) => f.estado === 'carregando')) return { estado: 'carregando' };
+  return { estado: 'pronto' };
+}
+
 /** §9.2: nunca "nada pendente" no lugar do erro. */
 export function mensagemDeErroDoBloco(area: string, semAcesso: boolean): string {
   return semAcesso ? `Seu cargo não dá mais acesso a ${area}.` : `Não consegui carregar ${area} agora.`;

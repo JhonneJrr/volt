@@ -5,6 +5,7 @@
 import { expect, test } from 'playwright/test';
 import {
   chaveDoBloco,
+  combinarEstados,
   estadoDaFonte,
   mensagemDeErroDoBloco,
   resumoDoBloco,
@@ -141,6 +142,23 @@ test('9.2: estado da fonte -- 42501 e "sem acesso" mesmo com dado velho; atualiz
   expect(estadoDaFonte({ isError: false, error: null, data: undefined })).toEqual({ estado: 'carregando' });
   expect(mensagemDeErroDoBloco('Suporte', true)).toBe('Seu cargo não dá mais acesso a Suporte.');
   expect(mensagemDeErroDoBloco('Suporte', false)).toBe('Não consegui carregar Suporte agora.');
+});
+
+test('Task 17 revisao round 1: combinarEstados -- erro vence, depois carregando, so as DUAS prontas liberam o pronto', () => {
+  const CARREGANDO = { estado: 'carregando' as const };
+  const PRONTO = { estado: 'pronto' as const };
+  const ERRO_SEM_ACESSO = { estado: 'erro' as const, semAcesso: true };
+  const ERRO_GENERICO = { estado: 'erro' as const, semAcesso: false };
+  // ENTRADA 1 (carregando): uma fonte ainda sem dado -- o bloco todo segue no
+  // esqueleto (nunca "Setor removido" fabricado num id que so ainda nao foi buscado).
+  expect(combinarEstados(PRONTO, CARREGANDO)).toEqual(CARREGANDO);
+  // ENTRADA 2 (erro): uma fonte errou -- erro do bloco, nao um rotulo inventado,
+  // mesmo com a outra fonte pronta; o `semAcesso` de QUEM errou viaja inteiro.
+  expect(combinarEstados(PRONTO, ERRO_SEM_ACESSO)).toEqual(ERRO_SEM_ACESSO);
+  expect(combinarEstados(ERRO_GENERICO, CARREGANDO)).toEqual(ERRO_GENERICO);
+  // ENTRADA 3 (pronto): as DUAS fontes prontas -- so agora "Setor removido"
+  // pode significar um id GENUINAMENTE ausente da lista que chegou.
+  expect(combinarEstados(PRONTO, PRONTO)).toEqual(PRONTO);
 });
 
 test('6.11/9.3: orcamento vazio -- resumo "Nenhum orcamento para {mes}" e SEM chave', () => {

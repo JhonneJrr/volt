@@ -57,8 +57,20 @@ test('6.5/6.0a: comercial -- em aberto e funil DE HOJE (marca, sem variacao), ga
   // Taxa de ganho: 3 ganhos e 1 perdida.
   expect(html).toContain('75,0%');
   expect(html).toContain('p.p.');
-  // O numero de hoje nao segue o mes; o do mes segue.
-  expect(html).toMatch(/data-testid="painel-comercial-ganhos"/);
+  // 🔴 O `data-segue-o-mes` mora no WRAPPER do numero: ancora ONDE ele aparece,
+  // nao so que aparece em algum lugar da pagina -- trocar `segueOMes` entre o
+  // lider "em aberto" (de hoje) e os ganhos/taxa (do mes) ficaria verde sem
+  // isto (achado da revisao round 1, Codex).
+  // O lider "em aberto" e DE HOJE: o wrapper do NumeroLider (`class="flex flex-col gap-1"`)
+  // nao leva o atributo -- so ele existe nesta vista, entao a ausencia aqui e ANCORADA no elemento certo.
+  expect(html).toContain('<div class="flex flex-col gap-1">');
+  expect(html).not.toContain('<div data-segue-o-mes="true" class="flex flex-col gap-1">');
+  // Os ganhos do mes LEVAM o atributo, bem junto do proprio numero (nao em outro lugar da tela).
+  expect(html).toContain(
+    '<span data-segue-o-mes="true"><span class="relative inline-flex tabular-nums"><span class="sr-only" data-testid="painel-comercial-ganhos">',
+  );
+  // A taxa de ganho (tambem do mes) leva o mesmo atributo.
+  expect(html).toContain('<span data-segue-o-mes="true">75,0%</span>');
 });
 
 test('6.6: vendas -- aprovado, ticket e comissoes com variacao; sem pedido o ticket e "—"', () => {
