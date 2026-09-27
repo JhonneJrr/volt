@@ -38,8 +38,11 @@ test('D9: morph -- t=0 e o de, t=1 e o para, 0,5 e o meio; tamanhos diferentes t
   expect(interpolarSerie(SERIE, para, 0)).toEqual(SERIE);
   expect(interpolarSerie(SERIE, para, 1)).toEqual(para);
   expect(interpolarSerie(SERIE, para, 0.5).map((p) => [p.entradas, p.saidas])).toEqual([[200, 40], [100, 130]]);
-  // 6 -> 7 pontos (a projecao chegou): nao ha par para interpolar, vai direto ao destino.
-  expect(interpolarSerie(SERIE, [...para, { ...para[1]!, mesRef: '2026-09-projecao' }], 0.3)).toHaveLength(3);
+  // 6 -> 7 pontos (a projecao chegou): nao ha par para interpolar, vai direto ao
+  // destino -- os TRES pontos, nao so o novo: os dois primeiros (100/200 na
+  // entrada) tem de virar os valores de `para` (300/0), nao ficar nos antigos.
+  const paraComProjecao = [...para, { ...para[1]!, mesRef: '2026-09-projecao' }];
+  expect(interpolarSerie(SERIE, paraComProjecao, 0.3)).toEqual(paraComProjecao);
 });
 
 test('8.3: y na curva -- pontas e meio por interpolacao linear em x', () => {
@@ -65,7 +68,10 @@ test('8.3: 62% das particulas correm NA linha; a densidade acompanha o volume, c
   let semente = 0;
   const aleatorio = () => ((semente = (semente * 9301 + 49297) % 233280) / 233280);
   const ps = criarParticulas(100, aleatorio);
-  expect(ps.filter((p) => p.naLinha)).toHaveLength(Math.round(100 * FRACAO_NA_LINHA));
+  // Numero LITERAL da regra (62 de 100) -- nao a constante da implementacao,
+  // que uma mutacao na propria constante deixaria passar junto.
+  expect(FRACAO_NA_LINHA).toBe(0.62);
+  expect(ps.filter((p) => p.naLinha)).toHaveLength(62);
   // ANCORA: as duas pernas existem.
   expect(ps.some((p) => p.perna === 'entrada') && ps.some((p) => p.perna === 'saida')).toBe(true);
   expect(quantasParticulas(0)).toBe(8);
