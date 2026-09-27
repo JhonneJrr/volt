@@ -9,6 +9,7 @@ import {
   estadoDaFonte,
   mensagemDeErroDoBloco,
   resumoDoBloco,
+  rotuloDoSetor,
   textoDoResumo,
   type DadosDoBloco,
 } from '../src/features/empresa/components/painel/resumosDoPainel';
@@ -159,6 +160,31 @@ test('Task 17 revisao round 1: combinarEstados -- erro vence, depois carregando,
   // ENTRADA 3 (pronto): as DUAS fontes prontas -- so agora "Setor removido"
   // pode significar um id GENUINAMENTE ausente da lista que chegou.
   expect(combinarEstados(PRONTO, PRONTO)).toEqual(PRONTO);
+});
+
+test('Task 17 revisao round 2: rotuloDoSetor -- as CINCO entradas, com ancora positiva em cada', () => {
+  const LISTA_VELHA = [{ id: 's1', nome: 'Operações' }];
+  // ENTRADA 1 (carregando): setores ainda sem dado nenhum, sem erro --
+  // "Carregando...", nunca "Setor removido" num id so ainda nao buscado.
+  expect(rotuloDoSetor('s1', undefined, false)).toBe('Carregando…');
+  // ENTRADA 2 (erro SEM cache): setores nunca carregaram e a consulta esta em
+  // erro -- rotulo NEUTRO, nunca "removido" (ninguem verificou isso).
+  expect(rotuloDoSetor('s1', undefined, true)).toBe('Setor desconhecido');
+  // ENTRADA 3 (erro COM cache velho + id NOVO): e o achado da revisao round 2
+  // -- `estadoDaFonte` chamaria isto de "pronto" (dado bom no cache), mas o id
+  // 's2' e novo (o orcamento trouxe DEPOIS que a lista de setores envelheceu)
+  // e o refetch dos setores esta em erro. NUNCA "Setor removido" aqui.
+  expect(rotuloDoSetor('s2', LISTA_VELHA, true)).toBe('Setor desconhecido');
+  // ENTRADA 3b: com erro mas o id AINDA esta no cache velho, o nome real vale
+  // (o cache pode estar certo mesmo errando o refetch).
+  expect(rotuloDoSetor('s1', LISTA_VELHA, true)).toBe('Operações');
+  // ENTRADA 4 (pronto + id ausente): a lista CHEGOU, sem erro, e o id
+  // genuinamente nao esta nela -- SO AQUI "Setor removido" e verdade.
+  expect(rotuloDoSetor('s2', LISTA_VELHA, false)).toBe('Setor removido');
+  // ENTRADA 5 (pronto + id presente): o nome real da lista chegada.
+  expect(rotuloDoSetor('s1', LISTA_VELHA, false)).toBe('Operações');
+  // id nulo (sem setor) vale em qualquer estado -- nao e "carregando" nem "erro".
+  expect(rotuloDoSetor(null, undefined, true)).toBe('Sem setor');
 });
 
 test('6.11/9.3: orcamento vazio -- resumo "Nenhum orcamento para {mes}" e SEM chave', () => {

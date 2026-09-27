@@ -2,6 +2,8 @@
  * As vistas de Orcamento, Comercial, Vendas e Contratos (spec 6.5-6.7, 6.11,
  * 6.0a, 9.3), renderizadas em Node (D-P6).
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { expect, test } from 'playwright/test';
 import { VistaComercial } from '../src/features/empresa/components/painel/vistas/VistaComercial';
@@ -92,4 +94,31 @@ test('6.7/6.0a: contratos -- DE HOJE (sem data-segue-o-mes, sem variacao), recor
   const semAVencer = { ...resumoDeContratosExemplo(), a_vencer_90: { quantidade: 0, recorrente_cent: 0, contratos: [] } };
   expect(renderizar(createElement(VistaContratos, { ...base, estado: PRONTO, modelo: modeloContratos(semAVencer) })))
     .toContain('Nenhum contrato vence nos próximos 90 dias.');
+});
+
+// ── TRIPWIRE (Task 17 revisao round 2, achado 2) ────────────────────────────
+//
+// `CorpoOrcamento.tsx` importa `lib/hooks` (que carrega `lib/supabase`, que
+// nao roda em Node, D-P6): a LIGACAO entre as duas consultas e o gate do
+// `modelo` nao tem vista que a exercite aqui. Sem este tripwire, trocar
+// `combinarEstados(estadoDaFonte(consulta), estadoDaFonte(setores))` por
+// `estadoDaFonte(consulta)` sozinho -- ou tirar o `estado.estado === 'pronto'`
+// do gate do `modelo` -- passaria calado (nenhuma pura, nenhum teste, pega).
+// Molde: `tests/guarda-de-periodo-fechado.spec.ts` (le o arquivo como texto).
+test('TRIPWIRE: CorpoOrcamento combina as DUAS consultas e o modelo so nasce com o estado pronto', () => {
+  const caminho = fileURLToPath(
+    new URL('../src/features/empresa/components/painel/CorpoOrcamento.tsx', import.meta.url),
+  );
+  const codigo = readFileSync(caminho, 'utf8');
+  // ANCORA POSITIVA: o arquivo existe e tem corpo de verdade -- sem isto, um
+  // caminho errado devolveria string vazia e os `toMatch` abaixo passariam
+  // por vacuidade (nunca acenderiam luz nenhuma).
+  expect(codigo).toContain('export function CorpoOrcamento');
+  expect(codigo.length).toBeGreaterThan(500);
+  // O estado do bloco combina a consulta do orcamento COM a de setores --
+  // nao so a do orcamento.
+  expect(codigo).toMatch(/combinarEstados\(\s*estadoDaFonte\(consulta\)\s*,\s*estadoDaFonte\(setores\)\s*\)/);
+  // O `modelo` (o que libera "Setor removido" como rotulo confiavel) exige o
+  // estado combinado PRONTO -- nao so `consulta.data`.
+  expect(codigo).toMatch(/estado\.estado === 'pronto'/);
 });

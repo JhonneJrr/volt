@@ -56,6 +56,34 @@ export function combinarEstados(...fontes: readonly EstadoDaFonte[]): EstadoDaFo
   return { estado: 'pronto' };
 }
 
+/**
+ * O rótulo de um setor a partir do id (Task 17 revisão round 2, achado 1):
+ * `estadoDaFonte` (acima) devolve `pronto` com dado VELHO em cache mesmo em
+ * erro -- contrato deliberado (§9.2/§9.7: uma atualização que falha com dado
+ * bom no cache mantém o BLOCO pronto) que esta função não muda. Mas para o
+ * NOME de um id, isso deixa passar um falso "Setor removido": setores
+ * antigos em cache + refetch de setores em erro + um id NOVO que a consulta
+ * do bloco trouxe depois que a lista ficou velha -- o id nunca esteve na
+ * lista porque a lista é velha, não porque o setor foi removido.
+ *
+ * Por isso o `setoresEmErro` entra SEPARADO do `estadoDaFonte` do bloco: em
+ * erro, um id não encontrado no cache (haja ele ou não) vira "Setor
+ * desconhecido" -- rótulo NEUTRO, nunca "removido" (afirma algo que ninguém
+ * verificou) e nunca o erro do bloco inteiro (o resto do bloco pode estar
+ * perfeitamente pronto; só este rótulo está incerto). Sem erro, um id
+ * ausente da lista JÁ CARREGADA é "Setor removido" de verdade.
+ */
+export function rotuloDoSetor(
+  id: string | null,
+  setores: readonly { id: string; nome: string }[] | undefined,
+  setoresEmErro: boolean,
+): string {
+  if (id === null) return 'Sem setor';
+  if (setoresEmErro) return (setores ?? []).find((s) => s.id === id)?.nome ?? 'Setor desconhecido';
+  if (setores === undefined) return 'Carregando…';
+  return setores.find((s) => s.id === id)?.nome ?? 'Setor removido';
+}
+
 /** §9.2: nunca "nada pendente" no lugar do erro. */
 export function mensagemDeErroDoBloco(area: string, semAcesso: boolean): string {
   return semAcesso ? `Seu cargo não dá mais acesso a ${area}.` : `Não consegui carregar ${area} agora.`;

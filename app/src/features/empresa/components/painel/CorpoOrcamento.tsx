@@ -5,7 +5,7 @@ import { useMesAtivo } from '../../mesAtivoContexto';
 import { BlocoDoPainel } from './BlocoDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { modeloOrcamento } from './modelosDosBlocos';
-import { chaveDoBloco, combinarEstados, estadoDaFonte, resumoDoBloco } from './resumosDoPainel';
+import { chaveDoBloco, combinarEstados, estadoDaFonte, resumoDoBloco, rotuloDoSetor } from './resumosDoPainel';
 import type { DadosDoBloco } from './resumosDoPainel';
 import { nomeDoMesDe, useBaseDoBloco } from './usoDoBloco';
 import { VistaOrcamento } from './vistas/VistaOrcamento';
@@ -13,12 +13,14 @@ import { VistaOrcamento } from './vistas/VistaOrcamento';
 /**
  * Orçamento (spec §6.11): `orcado_versus_realizado`; o bloco só monta com
  * `ver_orcamento`. Os NOMES dos centros vêm de `useSetores` -- uma consulta
- * INDEPENDENTE da do orçamento. `combinarEstados` (revisão round 1, Codex):
- * enquanto os setores ainda não chegaram, o `modelo` fica `null` (o bloco
- * segue no esqueleto, nunca com "Setor removido" fabricado num id que só
- * ainda não foi buscado); se `useSetores` erra, o bloco mostra ERRO (não um
- * rótulo inventado); "Setor removido" só sai quando os setores CHEGARAM e o
- * id genuinamente não está na lista.
+ * INDEPENDENTE da do orçamento. `combinarEstados` (revisão round 1): enquanto
+ * os setores ainda não chegaram NEM UMA VEZ, o `modelo` fica `null` (o bloco
+ * segue no esqueleto); sem cache nenhum e em erro, o bloco mostra ERRO (não
+ * um rótulo inventado). `rotuloDoSetor` (revisão round 2) cobre o resto: com
+ * cache VELHO + `useSetores` em erro (o bloco pode estar `pronto` mesmo
+ * assim, §9.2/§9.7), um id que a lista velha não tem vira "Setor
+ * desconhecido", nunca "Setor removido" -- só a lista CHEGADA e SEM erro pode
+ * afirmar que um id foi removido.
  */
 export function CorpoOrcamento({ recolhido, aoAlternar, controles, indiceDeChegada, totalNaChegada }: PropsDeBloco) {
   const { competencia, periodo } = useMesAtivo();
@@ -33,10 +35,7 @@ export function CorpoOrcamento({ recolhido, aoAlternar, controles, indiceDeChega
     [estado.estado, consulta.data, nomeDoMes],
   );
   const dados: DadosDoBloco | null = modelo === null ? null : { bloco: 'orcamento', modelo };
-  // So chamado com `m !== null` (VistaOrcamento) -- e o modelo so existe com
-  // os setores PRONTOS, então `setores.data` aqui é sempre a lista real.
-  const nomeDoSetor = (id: string | null): string =>
-    id === null ? 'Sem setor' : ((setores.data ?? []).find((s) => s.id === id)?.nome ?? 'Setor removido');
+  const nomeDoSetor = (id: string | null): string => rotuloDoSetor(id, setores.data, setores.isError);
   return (
     <BlocoDoPainel
       bloco="orcamento"

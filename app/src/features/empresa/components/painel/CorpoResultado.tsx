@@ -5,7 +5,7 @@ import { useMesAtivo } from '../../mesAtivoContexto';
 import { BlocoDoPainel } from './BlocoDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { modeloResultado } from './modelosDosBlocos';
-import { chaveDoBloco, estadoDaFonte, resumoDoBloco } from './resumosDoPainel';
+import { chaveDoBloco, estadoDaFonte, resumoDoBloco, rotuloDoSetor } from './resumosDoPainel';
 import type { DadosDoBloco } from './resumosDoPainel';
 import { useBaseDoBloco } from './usoDoBloco';
 import { VistaResultado } from './vistas/VistaResultado';
@@ -13,7 +13,10 @@ import { VistaResultado } from './vistas/VistaResultado';
 /**
  * Resultado (spec §6.4): a MESMA `useTotaisDoPainel(competencia)` do bloco 1 —
  * mesma chave, uma chamada; o gasto por setor vem dentro dela (`por_setor`),
- * nunca de `gasto_por_setor` direto (a fumaça cobra: zero chamadas).
+ * nunca de `gasto_por_setor` direto (a fumaça cobra: zero chamadas). Os NOMES
+ * dos setores usam `rotuloDoSetor` (Task 17 revisão round 2, achado 1): com
+ * `useSetores` em erro e cache velho, um id que a lista velha não tem vira
+ * "Setor desconhecido", nunca "Setor removido" fabricado.
  */
 export function CorpoResultado({ recolhido, aoAlternar, controles, indiceDeChegada, totalNaChegada }: PropsDeBloco) {
   const { competencia } = useMesAtivo();
@@ -27,11 +30,7 @@ export function CorpoResultado({ recolhido, aoAlternar, controles, indiceDeChega
   const dados: DadosDoBloco | null = modelo === null ? null : { bloco: 'resultado', modelo };
   //  Honestidade do recorte (achado A2): só o escopo `setor` recorta por setor.
   const setorDoRecorte = vinculo !== null && vinculo.escopo === 'setor' ? vinculo.setorNome : null;
-  const nomeDoSetor = (id: string | null): string => {
-    if (id === null) return 'Sem setor';
-    if (setores.isPending) return 'Carregando…';
-    return (setores.data ?? []).find((s) => s.id === id)?.nome ?? 'Setor removido';
-  };
+  const nomeDoSetor = (id: string | null): string => rotuloDoSetor(id, setores.data, setores.isError);
   return (
     <BlocoDoPainel
       bloco="resultado"
