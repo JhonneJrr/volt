@@ -120,7 +120,10 @@ test('6.5: comercial -- funil com quantidade/valor DISTINTOS por estagio; taxa d
   expect(m.emAberto).toEqual({ valor: 48_000_000, texto: formatarCentavos(48_000_000), quantidade: 20 });
   expect(m.taxa).toBe(0.75);
   expect(m.variacoes.ganhos).toMatchObject({ direcao: 'sobe', tom: 'positivo' });
-  expect(m.variacoes.taxa).not.toBeNull();
+  // ANCORA de conteudo (nao so "nao e null"): taxa atual 75,0% vs anterior 50,0%
+  // -- 25,0 PONTOS PERCENTUAIS, nunca os 68,0% que a variacao de GANHOS daria
+  // se `variacoes.taxa` estivesse ligado ao numero errado.
+  expect(m.variacoes.taxa).toEqual({ texto: '25,0 p.p.', direcao: 'sobe', tom: 'positivo', recorte: '1–27/09 vs 1–27/08' });
   // Sem comparacao (mes futuro, D9): nenhuma variacao -- null, nunca zero fabricado.
   const semComparacao = { ...resumoComercialExemplo(), comparacao: null };
   expect(modeloComercial(semComparacao).variacoes).toEqual({ ganhos: null, taxa: null });
