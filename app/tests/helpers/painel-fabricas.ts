@@ -215,3 +215,145 @@ export async function orcamento(
     [e.espaco, o.categoria, o.mesReferencia, o.limite, o.setor],
   );
 }
+
+// ── Task 7: contas, comercial e vendas ─────────────────────────────────────
+
+/** Uma conta a mais. Cartao pede dia de fechamento e de vencimento (0068:439-457). */
+export async function contaDoTipo(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  o: { nome: string; tipo: 'banco' | 'cartao'; saldoInicial?: number; noTotal?: boolean; arquivada?: boolean },
+): Promise<string> {
+  const cartao = o.tipo === 'cartao';
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.contas
+       (espaco_id, nome, tipo, saldo_inicial, incluir_no_saldo_geral, arquivada, dia_fechamento, dia_vencimento)
+     values ($1, $2, $3::public.tipo_conta, $4, $5, $6, $7, $8) returning id`,
+    [e.espaco, o.nome, o.tipo, o.saldoInicial ?? 0, o.noTotal ?? true, o.arquivada ?? false,
+     cartao ? 5 : null, cartao ? 12 : null],
+  );
+  return rows[0]!.id;
+}
+
+/** Uma fatura de cartao (SELADA: superusuario). `vencimento > fechamento` (0068:544-545). */
+export async function faturaDeCartao(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  o: { cartao: string; fechamento: string; vencimento: string; total: number; paga?: boolean },
+): Promise<void> {
+  await db.query(
+    `insert into public.fatura_de_cartao (espaco_id, conta_id, fechamento, vencimento, total, paga_em)
+     values ($1, $2, $3::date, $4::date, $5, case when $6 then pg_catalog.now() end)`,
+    [e.espaco, o.cartao, o.fechamento, o.vencimento, o.total, o.paga ?? false],
+  );
+}
+
+/** Uma conciliacao (SELADA: superusuario). Aberta = `fechada_em` nulo. */
+export async function conciliacao(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  o: { conta: string; dataReferencia: string; fechada?: boolean },
+): Promise<void> {
+  await db.query(
+    `insert into public.conciliacoes
+       (espaco_id, conta_id, data_referencia, saldo_do_banco, saldo_do_sistema, fechada_em, fechada_por)
+     values ($1, $2, $3::date, 0, 0, case when $4 then pg_catalog.now() end, case when $4 then $5::uuid end)`,
+    [e.espaco, o.conta, o.dataReferencia, o.fechada ?? false, e.dono],
+  );
+}
+
+export async function oportunidade(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  o: {
+    estagio: 'lead' | 'qualificado' | 'proposta' | 'ganho' | 'perdido';
+    valor: number;
+    dataPrevista?: string | null;
+    dataFechamento?: string | null;
+    autor?: string;
+    responsavel?: string | null;
+  },
+): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.oportunidades
+       (espaco_id, cliente_id, titulo, estagio, valor_estimado, data_prevista, data_fechamento, criado_por, responsavel_id)
+     values ($1, $2, 'Negocio', $3::public.estagio_oportunidade, $4, $5::date, $6::date, $7, $8) returning id`,
+    [e.espaco, e.cliente, o.estagio, o.valor, o.dataPrevista ?? null, o.dataFechamento ?? null,
+     o.autor ?? e.dono, o.responsavel ?? null],
+  );
+  return rows[0]!.id;
+}
+
+/**
+ * Um pedido RASCUNHO com itens. Cada pedido vivo precisa de oportunidade
+ * PROPRIA (`uq_pedidos_oportunidade_viva`, 0054:249-253) -- ela nasce aqui.
+ */
+export async function pedidoRascunho(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  o: { autor: string; setor?: string | null; itens: { quantidade: number; valorUnitario: number }[]; descontoPct?: number },
+): Promise<string> {
+  const op = await oportunidade(db, e, { estagio: 'ganho', valor: 0, autor: o.autor });
+  const { rows } = await db.query<{ id: string }>(
+    `insert into public.pedidos
+       (espaco_id, cliente_id, oportunidade_id, conta_id, setor_id, criado_por, status, condicao_dias, desconto_pct)
+     values ($1, $2, $3, $4, $5, $6, 'rascunho', array[30], $7) returning id`,
+    [e.espaco, e.cliente, op, e.conta, o.setor ?? null, o.autor, o.descontoPct ?? 0],
+  );
+  const pedido = rows[0]!.id;
+  let ordem = 0;
+  for (const item of o.itens) {
+    ordem += 1;
+    await db.query(
+      `insert into public.pedido_itens (espaco_id, pedido_id, ordem, descricao, quantidade, valor_unitario)
+       values ($1, $2, $3, 'Item', $4, $5)`,
+      [e.espaco, pedido, ordem, item.quantidade, item.valorUnitario],
+    );
+  }
+  return pedido;
+}
+
+/**
+ * Aprova DIRETO (superusuario): grava as parcelas e vira o status. O gatilho
+ * `trg_pedido_apura` (0055:280-363) materializa a comissao pela
+ * `vendas_politica` do espaco -- chame `politicaDeComissao` antes.
+ * `quando` e um `timestamptz` em texto (o teste escolhe o instante no fuso).
+ */
+export async function aprovarPedido(
+  db: PGlite,
+  e: EmpresaDoPainel,
+  pedido: string,
+  o: { parcelas: number[]; quando: string; numero: number },
+): Promise<void> {
+  let n = 0;
+  for (const valor of o.parcelas) {
+    n += 1;
+    await db.query(
+      `insert into public.pedido_parcelas (espaco_id, pedido_id, numero, dias, vencimento, valor)
+       values ($1, $2, $3, 30, ($4::timestamptz)::date + 30, $5)`,
+      [e.espaco, pedido, n, o.quando, valor],
+    );
+  }
+  await db.query(
+    `update public.pedidos set status = 'aprovado', aprovado_em = $2::timestamptz, numero = $3, aprovado_por = criado_por
+      where id = $1`,
+    [pedido, o.quando, o.numero],
+  );
+}
+
+export async function politicaDeComissao(db: PGlite, e: EmpresaDoPainel, pct: number): Promise<void> {
+  await db.query(
+    `insert into public.vendas_politica (espaco_id, comissao_pct_padrao) values ($1, $2)
+     on conflict (espaco_id) do update set comissao_pct_padrao = excluded.comissao_pct_padrao`,
+    [e.espaco, pct],
+  );
+}
+
+/** O instante `hh:mm` do dia `data` no fuso do espaco, como `timestamptz` em texto. */
+export async function instanteNoFuso(db: PGlite, e: EmpresaDoPainel, data: string, hora: string): Promise<string> {
+  const { rows } = await db.query<{ t: string }>(
+    `select ((($1::date)::timestamp + $2::time) at time zone public.fuso_do_espaco($3))::text as t`,
+    [data, hora, e.espaco],
+  );
+  return rows[0]!.t;
+}

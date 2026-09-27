@@ -476,6 +476,447 @@ grant execute on function public.gasto_por_setor(uuid, date, date) to authentica
 grant execute on function public.totais_do_painel(uuid, date) to authenticated;
 grant execute on function public.orcado_versus_realizado(uuid, date) to authenticated;
 
+-- === BLOCO C -- CONTAS, COMERCIAL E VENDAS (Task 7) ==========================
+
+--  `resumo_de_contas` (secao 6.3) -- o bloco Caixa e os SETE itens de Contas
+-- da faixa Hoje. O BLOCO INTEIRO E DE HOJE (secao 6.0a): nao recebe competencia.
+--  A POSICAO E A PROJECAO REUSAM AS FUNCOES DA TELA DE CONTAS, CHAMADAS POR
+-- DENTRO (`posicao_de_caixa`, `projecao_de_caixa`): o Painel mostra os mesmos
+-- numeros dos blocos 1 e 6 de Contas. O verbo e cobrado duas vezes (aqui e
+-- nelas), sem efeito colateral.
+--  CARTOES, NAO FATURAS (revisao 3): um por cartao ATIVO, com a fatura A PAGAR
+-- que `faturaAPagar` (faturasDoCartao.ts:14-20) escolhe -- a mais antiga nao
+-- paga. Fatura zerada nao e pendencia (total > 0; 0068:531 nasce com 0).
+create or replace function public.resumo_de_contas(p_espaco uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  c_sem_espaco  constant text := U&'informe a empresa';
+  c_sem_vinculo constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_sem_ver     constant text := U&'voc\00EA n\00E3o tem acesso a Contas nesta empresa (ver_contas)';
+  v_hoje     date;
+  v_posicao  jsonb;
+  v_projecao jsonb;
+  v_proximos jsonb;
+  v_conc     jsonb;
+  v_pend     jsonb;
+begin
+  -- 0073 -- o bloco Caixa e os sete itens de Contas da faixa Hoje (12.1, 12.3, 12.4, 12.5)
+  if p_espaco is null then
+    raise exception '%', c_sem_espaco using errcode = '22023';
+  end if;
+  if not coalesce(p_espaco in (select public.espacos_meus()), false) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+  if not coalesce(p_espaco in (select public.espacos_onde_posso('ver_contas'::public.permissao_cargo)), false) then
+    raise exception '%', c_sem_ver using errcode = '42501';
+  end if;
+
+  v_hoje := public.hoje_no_espaco(p_espaco);
+
+  select pg_catalog.jsonb_build_object(
+           'efetivado_cent', coalesce(sum(public.em_centavos(p.saldo_efetivado)) filter (where p.entra_no_total), 0)::bigint,
+           'projetado_cent', coalesce(sum(public.em_centavos(p.saldo_projetado)) filter (where p.entra_no_total), 0)::bigint,
+           'contas', coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'conta_id', p.conta_id, 'nome', p.nome, 'tipo', p.tipo::text,
+               'efetivado_cent', public.em_centavos(p.saldo_efetivado),
+               'projetado_cent', public.em_centavos(p.saldo_projetado),
+               'entra_no_total', p.entra_no_total) order by p.nome, p.conta_id), '[]'::jsonb))
+    into v_posicao
+    from public.posicao_de_caixa(p_espaco) p;
+
+  select pg_catalog.jsonb_build_object(
+           'semanas', coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'inicio', s.semana_inicio,
+               'entradas_cent', public.em_centavos(s.entradas),
+               'saidas_cent', public.em_centavos(s.saidas),
+               'saldo_cent', public.em_centavos(s.saldo_acumulado)) order by s.semana_inicio), '[]'::jsonb),
+           'primeira_negativa', min(s.semana_inicio) filter (where s.saldo_acumulado < 0))
+    into v_projecao
+    from public.projecao_de_caixa(p_espaco, 13) s;
+
+  with titulos as (
+    select t.id, t.tipo, t.descricao, t.data, (t.data - v_hoje) as dias,
+           public.saldo_do_titulo(t.id) as saldo
+      from public.transacoes t
+     where t.espaco_id = p_espaco
+       and not t.efetivada
+       and t.transferencia_id is null
+       --  O PREDICADO DE `transacoes_select` (0032:285-296), literal -- o mesmo de
+       -- `titulos_por_faixa` (0071:960-964).
+       and t.espaco_id in (select public.espacos_meus())
+       and ( t.espaco_id in (select public.espacos_escopo_tudo())
+             or t.setor_id in (select public.meus_setores())
+             or (t.setor_id is null and t.espaco_id in (select public.espacos_sem_setor()))
+             or t.criado_por = (select auth.uid()) )
+  ),
+  pendentes as (
+    select * from titulos where saldo > 0
+  ),
+  cartoes as (
+    select f.vencimento, f.total, (f.vencimento - v_hoje) as dias
+      from public.contas c
+      join lateral (
+        select fc.vencimento, fc.total
+          from public.fatura_de_cartao fc
+         where fc.conta_id = c.id and fc.paga_em is null
+         order by fc.vencimento, fc.id
+         limit 1
+      ) f on true
+     where c.espaco_id = p_espaco
+       and c.tipo = 'cartao'::public.tipo_conta
+       and not c.arquivada
+       and f.total > 0
+  ),
+  conc as (
+    --  `conciliacoes_select` delega a `contas` (0068:138-145); `contas_select`
+    -- e espacos_meus + ver_contas (0071:420-425) -- os dois ja cobrados acima.
+    select c.conta_id, ct.nome, c.data_referencia
+      from public.conciliacoes c
+      join public.contas ct on ct.id = c.conta_id
+     where c.espaco_id = p_espaco
+       and c.fechada_em is null
+       and ct.espaco_id in (select public.espacos_meus())
+  )
+  select
+    (select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+              'transacao_id', x.id, 'tipo', x.tipo::text, 'descricao', x.descricao,
+              'data', x.data, 'saldo_cent', public.em_centavos(x.saldo)) order by x.data, x.id), '[]'::jsonb)
+       from (select * from pendentes p where p.dias >= 0 order by p.data, p.id limit 5) x),
+    (select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+              'conta_id', k.conta_id, 'nome', k.nome, 'data_referencia', k.data_referencia)
+              order by k.data_referencia, k.conta_id), '[]'::jsonb)
+       from conc k),
+    pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('id', 'contas.pagar_vencidos',
+        'quantidade', (select count(*) from pendentes p where p.tipo = 'saida'::public.tipo_transacao and p.dias < 0)::integer,
+        'valor_cent', (select coalesce(sum(public.em_centavos(p.saldo)), 0) from pendentes p where p.tipo = 'saida'::public.tipo_transacao and p.dias < 0)::bigint,
+        'referencia', (select min(p.data) from pendentes p where p.tipo = 'saida'::public.tipo_transacao and p.dias < 0)),
+      pg_catalog.jsonb_build_object('id', 'contas.receber_vencidos',
+        'quantidade', (select count(*) from pendentes p where p.tipo = 'entrada'::public.tipo_transacao and p.dias < 0)::integer,
+        'valor_cent', (select coalesce(sum(public.em_centavos(p.saldo)), 0) from pendentes p where p.tipo = 'entrada'::public.tipo_transacao and p.dias < 0)::bigint,
+        'referencia', (select min(p.data) from pendentes p where p.tipo = 'entrada'::public.tipo_transacao and p.dias < 0)),
+      pg_catalog.jsonb_build_object('id', 'contas.cartao_vencida',
+        'quantidade', (select count(*) from cartoes k where k.dias < 0)::integer,
+        'valor_cent', (select coalesce(sum(public.em_centavos(k.total)), 0) from cartoes k where k.dias < 0)::bigint,
+        'referencia', (select min(k.vencimento) from cartoes k where k.dias < 0)),
+      pg_catalog.jsonb_build_object('id', 'contas.pagar_7d',
+        'quantidade', (select count(*) from pendentes p where p.tipo = 'saida'::public.tipo_transacao and p.dias between 0 and 7)::integer,
+        'valor_cent', (select coalesce(sum(public.em_centavos(p.saldo)), 0) from pendentes p where p.tipo = 'saida'::public.tipo_transacao and p.dias between 0 and 7)::bigint,
+        'referencia', (select min(p.data) from pendentes p where p.tipo = 'saida'::public.tipo_transacao and p.dias between 0 and 7)),
+      pg_catalog.jsonb_build_object('id', 'contas.receber_7d',
+        'quantidade', (select count(*) from pendentes p where p.tipo = 'entrada'::public.tipo_transacao and p.dias between 0 and 7)::integer,
+        'valor_cent', (select coalesce(sum(public.em_centavos(p.saldo)), 0) from pendentes p where p.tipo = 'entrada'::public.tipo_transacao and p.dias between 0 and 7)::bigint,
+        'referencia', (select min(p.data) from pendentes p where p.tipo = 'entrada'::public.tipo_transacao and p.dias between 0 and 7)),
+      pg_catalog.jsonb_build_object('id', 'contas.cartao_7d',
+        'quantidade', (select count(*) from cartoes k where k.dias between 0 and 7)::integer,
+        'valor_cent', (select coalesce(sum(public.em_centavos(k.total)), 0) from cartoes k where k.dias between 0 and 7)::bigint,
+        'referencia', (select min(k.vencimento) from cartoes k where k.dias between 0 and 7)),
+      pg_catalog.jsonb_build_object('id', 'contas.conciliacao_aberta',
+        'quantidade', (select count(*) from conc k)::integer,
+        'valor_cent', null,
+        'referencia', (select min(k.data_referencia) from conc k)))
+    into v_proximos, v_conc, v_pend;
+
+  return pg_catalog.jsonb_build_object(
+    'hoje', v_hoje,
+    'posicao', v_posicao,
+    'projecao', v_projecao,
+    'proximos', v_proximos,
+    'conciliacoes_abertas', v_conc,
+    'pendencias', v_pend);
+end;
+$fn$;
+
+--  `resumo_comercial` (secao 6.5) -- funil e em aberto sao DE HOJE; ganhos,
+-- perdidas e a comparacao sao do mes ativo, por `data_fechamento`. Ganho SEM
+-- data nao entra no mes: o banco nao a exige (0052:138-139) e nao se inventa.
+--  Recorte: `oportunidades_select` (0071:242-253), literal -- escopo tudo, OU
+-- ESPACO SEM SETOR, ou criado_por, ou responsavel_id = eu (a tabela e
+-- transversal: nao tem setor_id).
+create or replace function public.resumo_comercial(p_espaco uuid, p_competencia date)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  c_sem_espaco        constant text := U&'informe a empresa';
+  c_sem_competencia   constant text := U&'informe a compet\00EAncia (o 1\00BA dia do m\00EAs)';
+  c_competencia_dia_1 constant text := U&'a compet\00EAncia \00E9 sempre o 1\00BA dia do m\00EAs';
+  c_sem_vinculo       constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_sem_ver           constant text := U&'voc\00EA n\00E3o tem acesso ao Comercial nesta empresa (ver_comercial)';
+  v_hoje    date;
+  v_fim     date;
+  v_cmp_de  date;
+  v_cmp_ate date;
+  v_ant_de  date;
+  v_ant_ate date;
+  v_funil   jsonb;
+  v_aberto  jsonb;
+  v_somas   jsonb;
+  v_pend    jsonb;
+  v_comparacao jsonb := null;
+begin
+  -- 0073 -- o bloco Comercial e o fechamento vencido da faixa Hoje (4.2, 4.7)
+  if p_espaco is null then
+    raise exception '%', c_sem_espaco using errcode = '22023';
+  end if;
+  if p_competencia is null then
+    raise exception '%', c_sem_competencia using errcode = '22023';
+  end if;
+  if extract(day from p_competencia) <> 1 then
+    raise exception '%', c_competencia_dia_1 using errcode = '22023';
+  end if;
+  if not coalesce(p_espaco in (select public.espacos_meus()), false) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+  if not coalesce(p_espaco in (select public.espacos_onde_posso('ver_comercial'::public.permissao_cargo)), false) then
+    raise exception '%', c_sem_ver using errcode = '42501';
+  end if;
+
+  v_hoje := public.hoje_no_espaco(p_espaco);
+  v_fim  := (p_competencia + interval '1 month' - interval '1 day')::date;
+  select pc.de, pc.ate, pc.anterior_de, pc.anterior_ate
+    into v_cmp_de, v_cmp_ate, v_ant_de, v_ant_ate
+    from public.periodo_de_comparacao(p_competencia, v_hoje) pc;
+
+  with visiveis as (
+    select o.estagio, o.valor_estimado, o.data_prevista, o.data_fechamento
+      from public.oportunidades o
+     where o.espaco_id = p_espaco
+       and o.espaco_id in (select public.espacos_meus())
+       and ( o.espaco_id in (select public.espacos_escopo_tudo())
+             or o.espaco_id in (select public.espacos_sem_setor())
+             or o.criado_por = (select auth.uid())
+             or o.responsavel_id = (select auth.uid()) )
+  ),
+  estagios (estagio, ordem) as (
+    values ('lead'::text, 1), ('qualificado'::text, 2), ('proposta'::text, 3)
+  ),
+  por_estagio as (
+    select e.estagio, e.ordem,
+           count(v.estagio)::integer as quantidade,
+           coalesce(sum(public.em_centavos(v.valor_estimado)), 0)::bigint as valor_cent
+      from estagios e
+      left join visiveis v on v.estagio::text = e.estagio
+     group by e.estagio, e.ordem
+  ),
+  janelas (nome, de, ate) as (
+    values ('mes'::text, p_competencia, v_fim),
+           ('atual'::text, v_cmp_de, v_cmp_ate),
+           ('anterior'::text, v_ant_de, v_ant_ate)
+  ),
+  somas as (
+    select j.nome,
+           (count(v.estagio) filter (where v.estagio = 'ganho'::public.estagio_oportunidade))::integer as gq,
+           coalesce(sum(public.em_centavos(v.valor_estimado)) filter (where v.estagio = 'ganho'::public.estagio_oportunidade), 0)::bigint as gv,
+           (count(v.estagio) filter (where v.estagio = 'perdido'::public.estagio_oportunidade))::integer as pq
+      from janelas j
+      left join visiveis v on v.data_fechamento between j.de and j.ate
+     where j.de is not null
+     group by j.nome
+  )
+  select
+    (select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+              'estagio', p.estagio, 'quantidade', p.quantidade, 'valor_cent', p.valor_cent) order by p.ordem), '[]'::jsonb)
+       from por_estagio p),
+    (select pg_catalog.jsonb_build_object(
+              'quantidade', coalesce(sum(p.quantidade), 0)::integer,
+              'valor_cent', coalesce(sum(p.valor_cent), 0)::bigint)
+       from por_estagio p),
+    (select pg_catalog.jsonb_object_agg(s.nome, pg_catalog.jsonb_build_object(
+              'ganhos_quantidade', s.gq, 'ganhos_valor_cent', s.gv, 'perdidos_quantidade', s.pq))
+       from somas s),
+    (select pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+              'id', 'comercial.fechamento_vencido',
+              'quantidade', count(*)::integer,
+              'valor_cent', coalesce(sum(public.em_centavos(v.valor_estimado)), 0)::bigint,
+              'referencia', min(v.data_prevista)))
+       from visiveis v
+      where v.estagio not in ('ganho'::public.estagio_oportunidade, 'perdido'::public.estagio_oportunidade)
+        and v.data_prevista < v_hoje)
+    into v_funil, v_aberto, v_somas, v_pend;
+
+  if v_cmp_de is not null then
+    v_comparacao := pg_catalog.jsonb_build_object(
+      'de', v_cmp_de, 'ate', v_cmp_ate, 'anterior_de', v_ant_de, 'anterior_ate', v_ant_ate,
+      'atual', v_somas -> 'atual', 'anterior', v_somas -> 'anterior');
+  end if;
+
+  return pg_catalog.jsonb_build_object(
+    'hoje', v_hoje,
+    'competencia', p_competencia,
+    'funil', v_funil,
+    'em_aberto', v_aberto,
+    'mes', v_somas -> 'mes',
+    'comparacao', v_comparacao,
+    'pendencias', v_pend);
+end;
+$fn$;
+
+--  `resumo_de_vendas` (secao 6.6) -- aprovados no mes (valor = SOMA DAS
+-- PARCELAS, a mesma base da comissao, 0055:300-303), comissoes apuradas nao
+-- canceladas, e o pedido com desconto esperando aprovacao (D24).
+--  `aprovado_em` e timestamptz: vira data NO FUSO DA EMPRESA.
+--  Recortes: `pedidos_select` (0071:84-95); `pedido_parcelas` e `pedido_itens`
+-- delegam a pedidos; comissoes por `pedido_comissoes_select` (0071:113-120),
+-- a mesma de `comissoes_do_espaco`.
+create or replace function public.resumo_de_vendas(p_espaco uuid, p_competencia date)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  c_sem_espaco        constant text := U&'informe a empresa';
+  c_sem_competencia   constant text := U&'informe a compet\00EAncia (o 1\00BA dia do m\00EAs)';
+  c_competencia_dia_1 constant text := U&'a compet\00EAncia \00E9 sempre o 1\00BA dia do m\00EAs';
+  c_sem_vinculo       constant text := U&'voc\00EA n\00E3o participa desta empresa';
+  c_sem_ver           constant text := U&'voc\00EA n\00E3o tem acesso a Vendas nesta empresa (ver_vendas)';
+  v_hoje    date;
+  v_fuso    text;
+  v_fim     date;
+  v_cmp_de  date;
+  v_cmp_ate date;
+  v_ant_de  date;
+  v_ant_ate date;
+  v_somas   jsonb;
+  v_pend    jsonb;
+  v_comparacao jsonb := null;
+begin
+  -- 0073 -- o bloco Vendas e o desconto esperando aprovacao da faixa Hoje (5.1, 5.3, 5.6)
+  if p_espaco is null then
+    raise exception '%', c_sem_espaco using errcode = '22023';
+  end if;
+  if p_competencia is null then
+    raise exception '%', c_sem_competencia using errcode = '22023';
+  end if;
+  if extract(day from p_competencia) <> 1 then
+    raise exception '%', c_competencia_dia_1 using errcode = '22023';
+  end if;
+  if not coalesce(p_espaco in (select public.espacos_meus()), false) then
+    raise exception '%', c_sem_vinculo using errcode = '42501';
+  end if;
+  if not coalesce(p_espaco in (select public.espacos_onde_posso('ver_vendas'::public.permissao_cargo)), false) then
+    raise exception '%', c_sem_ver using errcode = '42501';
+  end if;
+
+  v_hoje := public.hoje_no_espaco(p_espaco);
+  v_fuso := public.fuso_do_espaco(p_espaco);
+  v_fim  := (p_competencia + interval '1 month' - interval '1 day')::date;
+  select pc.de, pc.ate, pc.anterior_de, pc.anterior_ate
+    into v_cmp_de, v_cmp_ate, v_ant_de, v_ant_ate
+    from public.periodo_de_comparacao(p_competencia, v_hoje) pc;
+
+  with pedidos_visiveis as (
+    select p.id, p.status, p.desconto_pct, p.criado_por, p.criado_em, p.aprovado_em
+      from public.pedidos p
+     where p.espaco_id = p_espaco
+       and p.espaco_id in (select public.espacos_meus())
+       and ( p.espaco_id in (select public.espacos_escopo_tudo())
+             or p.setor_id in (select public.meus_setores())
+             or (p.setor_id is null and p.espaco_id in (select public.espacos_sem_setor()))
+             or p.criado_por = (select auth.uid()) )
+  ),
+  aprovados as (
+    select (pv.aprovado_em at time zone v_fuso)::date as dia,
+           coalesce((select sum(public.em_centavos(pp.valor))
+                       from public.pedido_parcelas pp
+                      where pp.espaco_id = p_espaco and pp.pedido_id = pv.id), 0)::bigint as valor_cent
+      from pedidos_visiveis pv
+     where pv.status = 'aprovado'::public.status_pedido
+       and pv.aprovado_em is not null
+  ),
+  comissoes as (
+    select (p.aprovado_em at time zone v_fuso)::date as dia, public.em_centavos(pc.valor) as cent
+      from public.pedido_comissoes pc
+      join public.pedidos p on p.id = pc.pedido_id and p.espaco_id = pc.espaco_id
+     where pc.espaco_id = p_espaco
+       and pc.cancelada_em is null
+       and p.status = 'aprovado'::public.status_pedido
+       and p.aprovado_em is not null
+       and pc.espaco_id in (select public.espacos_meus())
+       and ( pc.beneficiario_id = (select auth.uid())
+             or pc.espaco_id in (select public.espacos_escopo_tudo()) )
+  ),
+  janelas (nome, de, ate) as (
+    values ('mes'::text, p_competencia, v_fim),
+           ('atual'::text, v_cmp_de, v_cmp_ate),
+           ('anterior'::text, v_ant_de, v_ant_ate)
+  ),
+  somas as (
+    select j.nome,
+           (select count(*) from aprovados a where a.dia between j.de and j.ate)::integer as q,
+           (select coalesce(sum(a.valor_cent), 0) from aprovados a where a.dia between j.de and j.ate)::bigint as v,
+           (select coalesce(sum(c.cent), 0) from comissoes c where c.dia between j.de and j.ate)::bigint as cm
+      from janelas j
+     where j.de is not null
+  ),
+  esperando as (
+    select pv.criado_em,
+           (s.sub - pg_catalog.round(s.sub::numeric * pv.desconto_pct / 100)::bigint) as total_cent
+      from pedidos_visiveis pv
+      cross join lateral (
+        select coalesce(sum(pg_catalog.round(i.quantidade * i.valor_unitario * 100)), 0)::bigint as sub
+          from public.pedido_itens i
+         where i.espaco_id = p_espaco and i.pedido_id = pv.id
+      ) s
+     where pv.status = 'rascunho'::public.status_pedido
+       and pv.desconto_pct > 0
+       --  D24: fica de fora o rascunho cujo AUTOR pode aprova-lo sozinho --
+       -- o corpo de `espacos_onde_posso` (0032:95-110) escrito para o autor.
+       -- Autor desligado (ativo = false) ou apagado (criado_por nulo) CONTA.
+       and not exists (
+         select 1 from public.espaco_membros m
+           left join public.cargos c on c.id = m.cargo_id and c.espaco_id = m.espaco_id
+          where m.espaco_id = p_espaco
+            and m.usuario_id = pv.criado_por
+            and m.ativo
+            and ( m.papel = 'dono'::public.papel_espaco
+                  or 'aprovar_desconto'::public.permissao_cargo = any (c.permissoes) ) )
+  )
+  select
+    (select pg_catalog.jsonb_object_agg(s.nome, pg_catalog.jsonb_build_object(
+              'aprovados_quantidade', s.q, 'aprovados_valor_cent', s.v, 'comissoes_cent', s.cm))
+       from somas s),
+    (select pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+              'id', 'vendas.desconto_a_aprovar',
+              'quantidade', count(*)::integer,
+              'valor_cent', coalesce(sum(x.total_cent), 0)::bigint,
+              'referencia', min((x.criado_em at time zone v_fuso)::date)))
+       from esperando x)
+    into v_somas, v_pend;
+
+  if v_cmp_de is not null then
+    v_comparacao := pg_catalog.jsonb_build_object(
+      'de', v_cmp_de, 'ate', v_cmp_ate, 'anterior_de', v_ant_de, 'anterior_ate', v_ant_ate,
+      'atual', v_somas -> 'atual', 'anterior', v_somas -> 'anterior');
+  end if;
+
+  return pg_catalog.jsonb_build_object(
+    'hoje', v_hoje,
+    'competencia', p_competencia,
+    'mes', v_somas -> 'mes',
+    'comparacao', v_comparacao,
+    'pendencias', v_pend);
+end;
+$fn$;
+
+--  GRANTS DO BLOCO C.
+revoke all on function public.resumo_de_contas(uuid) from public, anon, authenticated;
+revoke all on function public.resumo_comercial(uuid, date) from public, anon, authenticated;
+revoke all on function public.resumo_de_vendas(uuid, date) from public, anon, authenticated;
+grant execute on function public.resumo_de_contas(uuid) to authenticated;
+grant execute on function public.resumo_comercial(uuid, date) to authenticated;
+grant execute on function public.resumo_de_vendas(uuid, date) to authenticated;
+
 -- === BLOCO M -- AS ASSERCOES. SEMPRE O ULTIMO EXECUTAVEL =====================
 --  (!) PASSADA INCOMPLETA (docs/HARNESS.md:175-191): este bloco afere SO o que
 -- ja existe. A Task 7 acrescenta 3 nomes aos arrays; a Task 8, mais 3 e os
@@ -484,11 +925,15 @@ grant execute on function public.orcado_versus_realizado(uuid, date) to authenti
 do $$
 declare
   c_publicas constant text[] := array[
-    'totais_do_painel', 'gasto_por_setor', 'orcado_versus_realizado'];
+    'totais_do_painel', 'gasto_por_setor', 'orcado_versus_realizado',
+    'resumo_de_contas', 'resumo_comercial', 'resumo_de_vendas'];
   c_assinaturas constant text[] := array[
     'public.totais_do_painel(uuid, date)',
     'public.gasto_por_setor(uuid, date, date)',
-    'public.orcado_versus_realizado(uuid, date)'];
+    'public.orcado_versus_realizado(uuid, date)',
+    'public.resumo_de_contas(uuid)',
+    'public.resumo_comercial(uuid, date)',
+    'public.resumo_de_vendas(uuid, date)'];
   c_auxiliares constant text[] := array[
     'em_centavos', 'fuso_do_espaco', 'mensalizar_valor', 'periodo_de_comparacao'];
   c_assinaturas_aux constant text[] := array[
@@ -497,7 +942,12 @@ declare
   --  As que somam `transacoes` e por isso copiam as QUATRO pernas de
   -- `transacoes_select` (0032:285-296). A Task 7 acrescenta `resumo_de_contas`.
   c_sobre_transacoes constant text[] := array[
-    'totais_do_painel', 'gasto_por_setor', 'orcado_versus_realizado'];
+    'totais_do_painel', 'gasto_por_setor', 'orcado_versus_realizado', 'resumo_de_contas'];
+  --  CADA FUNCAO COBRA O SEU VERBO EM CODIGO ("funcao:verbo"). A Task 8 acrescenta tres.
+  c_verbos constant text[] := array[
+    'gasto_por_setor:ver_dre_analises', 'orcado_versus_realizado:ver_orcamento',
+    'resumo_de_contas:ver_contas', 'resumo_comercial:ver_comercial', 'resumo_de_vendas:ver_vendas'];
+  v_par text;
   --  M5 (fix round 1, achado do Codex): `totais_do_painel` LE `transacoes` em
   -- TRES consultas independentes (mes/ano/comparacao, serie de 6 meses,
   -- projecao) -- um EXISTS por funcao ficaria verde se uma perna sobrevivesse
@@ -600,6 +1050,19 @@ begin
           v_nome, v_leituras, v_n, c_pernas_nome[v_perna];
       end if;
     end loop;
+  end loop;
+
+  -- M6. Cada funcao chama `espacos_onde_posso('<o seu verbo>'` em CODIGO.
+  foreach v_par in array c_verbos loop
+    select count(*) into v_n
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = split_part(v_par, ':', 1)
+       and exists (select 1 from pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
+                    where linha ~ ('espacos_onde_posso\(''' || split_part(v_par, ':', 2) || '''')
+                      and linha !~ '^\s*--');
+    if v_n <> 1 then
+      raise exception '0073 M6: % nao cobra % em codigo', split_part(v_par, ':', 1), split_part(v_par, ':', 2);
+    end if;
   end loop;
 end $$;
 
