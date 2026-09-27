@@ -177,3 +177,28 @@ export function transicaoDaFaixa(
     mensagem: reforco.mensagem,
   };
 }
+
+export interface PendentesDoPlacar {
+  vistas: readonly IdDoItemDoHoje[];
+  zeradas: readonly IdDoItemDoHoje[];
+}
+
+/**
+ * Fix round 2, achado 2 (D21): o que sobra em `pendentes.current` depois de
+ * UMA tentativa de gravar `enviado` no servidor. Sucesso limpa SÓ o que foi
+ * enviado -- o que chegou depois (entre disparar a chamada e a resposta
+ * voltar) fica pendente. Falha mantém TUDO: nada se apaga, o próximo refresh
+ * tenta de novo (a régua de retry vive em `FaixaHoje.tsx`, achado 2 do fix
+ * round 1). Trocar `onSuccess` por `onError` ao limpar seria o defeito
+ * exato que este teste pega: com `sucesso=false` a saída é `pendentes`
+ * intocado, nunca vazio.
+ */
+export function pendentesAposEnvio(pendentes: PendentesDoPlacar, enviado: PendentesDoPlacar, sucesso: boolean): PendentesDoPlacar {
+  if (!sucesso) return pendentes;
+  const vistasEnviadas = new Set(enviado.vistas);
+  const zeradasEnviadas = new Set(enviado.zeradas);
+  return {
+    vistas: pendentes.vistas.filter((id) => !vistasEnviadas.has(id)),
+    zeradas: pendentes.zeradas.filter((id) => !zeradasEnviadas.has(id)),
+  };
+}

@@ -7,8 +7,8 @@ import type { IdDoItemDoHoje, ModuloDoHoje, PlacarDoDia } from '../../../../lib/
 import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { itemAoAlcance } from './destinosDoHoje';
-import { AREA_DO_MODULO, itensExibidos, transicaoDaFaixa } from './modeloDaFaixa';
-import type { ItemExibido, MemoriaViva } from './modeloDaFaixa';
+import { AREA_DO_MODULO, itensExibidos, pendentesAposEnvio, transicaoDaFaixa } from './modeloDaFaixa';
+import type { ItemExibido, MemoriaViva, PendentesDoPlacar } from './modeloDaFaixa';
 import { montarFaixa, novidadesDoPlacar, placarDoDia, precisaGravarPlacar, unirPlacarLocal } from './reguaDoHoje';
 import { VistaDaFaixa } from './vistas/VistaDaFaixa';
 
@@ -92,10 +92,20 @@ export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
     const salvo = preferencias.data?.placar_do_dia ?? null;
     if (precisaGravarPlacar(salvo, hoje, aEnviar)) {
       setPlacarLocal((antes) => unirPlacarLocal(antes ?? salvo, hoje, aEnviar));
+      //  Fix round 2, achado 2: a memória de pendências é a PURA
+      //  `pendentesAposEnvio` -- sucesso limpa SÓ o que foi enviado (o que
+      //  chegou depois de `aEnviar` fica); falha mantém tudo, para o
+      //  próximo refresh reenviar (achado 2 do fix round 1). Chamada nos
+      //  DOIS desfechos, nunca só no sucesso.
+      const aplicarEnvio = (sucesso: boolean) => {
+        const dia = pendentes.current.dia;
+        const atual: PendentesDoPlacar = { vistas: [...pendentes.current.vistas], zeradas: [...pendentes.current.zeradas] };
+        const proximo = pendentesAposEnvio(atual, aEnviar, sucesso);
+        pendentes.current = { dia, vistas: new Set(proximo.vistas), zeradas: new Set(proximo.zeradas) };
+      };
       registrar.mutate(aEnviar, {
-        onSuccess: () => {
-          pendentes.current = { dia: hoje, vistas: new Set(), zeradas: new Set() };
-        },
+        onSuccess: () => aplicarEnvio(true),
+        onError: () => aplicarEnvio(false),
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

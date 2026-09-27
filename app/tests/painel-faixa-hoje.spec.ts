@@ -10,6 +10,7 @@ import {
   atualizarFaixaViva,
   itensExibidos,
   limitesDoMesCorrente,
+  pendentesAposEnvio,
   reforcarMensagem,
   transicaoDaFaixa,
 } from '../src/features/empresa/components/painel/modeloDaFaixa';
@@ -192,4 +193,50 @@ test('fix4 (achado 4, a11y): duas mensagens iguais mudam o DOM -- o marcador inv
   expect(a.mensagem.startsWith(msg)).toBe(true);
   expect(b.mensagem.startsWith(msg)).toBe(true);
   expect(reforcarMensagem('', 5)).toEqual({ mensagem: '', contador: 5 });
+});
+
+// ── Fix round 2 (re-revisão Codex; achados 2 e 4 do round 1 ficaram ENDEREÇADOS) ──
+
+test('fix1 round2 (achado 1): vazia com um resolvido em exibicao -- ele aparece e o vazio NAO; sem resolvidos, o vazio aparece', () => {
+  const base = propsDaVista();
+  const resolvido = { ...base.trilhas[0]!.itens[0]!, quantidade: 0 }; // trilha 'atrasado'
+  const trilhasVazias = base.trilhas.map((t) => ({ ...t, itens: [], filas: 0 }));
+
+  const comResolvido = renderizar(createElement(VistaDaFaixa, {
+    ...base, carregando: false, vazia: true, trilhas: trilhasVazias, resolvidos: [resolvido],
+  }));
+  // ANCORA: o resolvido aparece na trilha dele -- e o texto do vazio NAO.
+  expect(comResolvido).toContain(`data-resolvido="${resolvido.id}"`);
+  expect(comResolvido).toContain('✓ resolvido');
+  expect(comResolvido).not.toContain('Nada pedindo ação hoje.');
+
+  const semResolvido = renderizar(createElement(VistaDaFaixa, {
+    ...base, carregando: false, vazia: true, trilhas: trilhasVazias, resolvidos: [],
+  }));
+  expect(semResolvido).toContain('Nada pedindo ação hoje.');
+  expect(semResolvido).not.toContain('data-resolvido');
+});
+
+test('fix2 round2 (achado 2): pendentesAposEnvio -- sucesso limpa SO o enviado; falha mantem tudo', () => {
+  const pendentes = { vistas: ['contas.pagar_vencidos', 'contas.pagar_7d'] as const, zeradas: ['contas.pagar_7d'] as const };
+  const enviado = { vistas: ['contas.pagar_vencidos', 'contas.pagar_7d'] as const, zeradas: ['contas.pagar_7d'] as const };
+  // ANCORA: sucesso com o MESMO conjunto enviado -- fica tudo limpo.
+  expect(pendentesAposEnvio(pendentes, enviado, true)).toEqual({ vistas: [], zeradas: [] });
+  // Falha NAO apaga nada -- o defeito exato do achado: trocar `onError` por
+  // `onSuccess` ao limpar faria este caso voltar `{ vistas: [], zeradas: [] }`.
+  expect(pendentesAposEnvio(pendentes, enviado, false)).toEqual(pendentes);
+  // Sucesso limpa SO o que foi enviado -- o que chegou depois (entre o envio
+  // e a resposta) fica pendente.
+  const comChegadaNova = { vistas: ['contas.pagar_vencidos', 'suporte.sla_estourado'] as const, zeradas: [] as const };
+  const parcial = pendentesAposEnvio(comChegadaNova, enviado, true);
+  expect(parcial).toEqual({ vistas: ['suporte.sla_estourado'], zeradas: [] });
+});
+
+test('fix2 round2 (achado 2): tripwire -- o container chama a pura no onSuccess E no onError', () => {
+  const src = readFileSync(join(process.cwd(), 'src', 'features', 'empresa', 'components', 'painel', 'FaixaHoje.tsx'), 'utf8');
+  expect(src).toContain('pendentesAposEnvio(');
+  // ANCORA: se so o onSuccess chamasse a pura, uma falha limparia por fora
+  // dela (ou nao limparia nada) e este par de citacoes literais nao bateria.
+  expect(src).toContain('onSuccess: () => aplicarEnvio(true)');
+  expect(src).toContain('onError: () => aplicarEnvio(false)');
 });

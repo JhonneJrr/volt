@@ -48,7 +48,12 @@ export function VistaDaFaixa({ carregando, vazia, falhas, trilhas, resolvidos, n
               </div>
             ))}
           </div>
-        ) : vazia ? (
+        ) : vazia && resolvidos.length === 0 ? (
+          // Fix round 2, achado 1: enquanto houver `resolvidos` em exibição
+          // (a janela do "✓ resolvido"), eles aparecem na trilha deles -- o
+          // "vazia" só vence DEPOIS que a janela acaba, senão a última
+          // pendência que zera pula direto para "Nada..." sem o odômetro, o
+          // risco nem o selo.
           <p className="text-sm text-text-secondary">Nada pedindo ação hoje.</p>
         ) : (
           <div className="grid gap-4 md:grid-cols-3">
