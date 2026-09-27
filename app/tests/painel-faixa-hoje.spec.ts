@@ -2,18 +2,23 @@
  * A faixa Hoje (spec 5.4, 6.10, 8.6, 9.1-9.3, 9.7; D14, D15, D16, D21).
  * Puras e a primeira pintura da vista em Node (D-P6).
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createElement } from 'react';
 import { expect, test } from 'playwright/test';
 import {
   atualizarFaixaViva,
   itensExibidos,
   limitesDoMesCorrente,
+  reforcarMensagem,
+  transicaoDaFaixa,
 } from '../src/features/empresa/components/painel/modeloDaFaixa';
-import { montarFaixa, placarDoDia } from '../src/features/empresa/components/painel/reguaDoHoje';
+import { montarFaixa, placarDoDia, precisaGravarPlacar } from '../src/features/empresa/components/painel/reguaDoHoje';
 import { VistaDaFaixa } from '../src/features/empresa/components/painel/vistas/VistaDaFaixa';
 import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
 import type { ItemDoHoje } from '../src/lib/painel/tipos';
 import {
+  COMPETENCIA_EXEMPLO,
   HOJE_EXEMPLO,
   resumoDeContasExemplo,
   resumoDeFaturamentoExemplo,
@@ -114,4 +119,77 @@ test('D21/8.3: placar "x de y", resolvido no lugar, selo "nova" e a trilha calma
   expect(html).toContain('✓ resolvido');
   expect(html).toContain('>nova<');
   expect(html).toContain('✓ em dia nesta faixa');
+});
+
+// ── Fix round 1 (revisão Codex) ──────────────────────────────────────────
+
+test('fix1 (achado 1): zerou recomputa o item resolvido EM ZERO -- nao congela no valor antigo', () => {
+  const f = fontes();
+  const antes: ItemDoHoje[] = [{ id: 'contas.pagar_vencidos', quantidade: 3, valor_cent: 1_487_040, referencia: '2026-09-10' }];
+  const memoriaInicial = transicaoDaFaixa(null, antes, f, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO).memoria;
+  const depois: ItemDoHoje[] = [{ id: 'contas.pagar_vencidos', quantidade: 0, valor_cent: 0, referencia: null }];
+  const r = transicaoDaFaixa(memoriaInicial, depois, f, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO);
+  expect(r.resolvidos).toHaveLength(1);
+  // ANCORA: nao e o "3" antigo -- o item resolvido carrega a quantidade FRESCA.
+  expect(r.resolvidos[0]!.quantidade).toBe(0);
+  expect(r.resolvidos[0]!.rotulo.startsWith('0 ')).toBe(true);
+});
+
+test('fix1 (achado 1): diminuiu e aumentou continuam na mensagem viva -- nao ficam "resolvido" nem "nova"', () => {
+  const f = fontes();
+  const cinco: ItemDoHoje[] = [{ id: 'contas.pagar_vencidos', quantidade: 5, valor_cent: null, referencia: null }];
+  const tres: ItemDoHoje[] = [{ id: 'contas.pagar_vencidos', quantidade: 3, valor_cent: null, referencia: null }];
+  const primeira = transicaoDaFaixa(null, cinco, f, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO);
+  const segunda = transicaoDaFaixa(primeira.memoria, tres, f, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO);
+  expect(segunda.mensagem).toContain('caiu de 5 para 3');
+  // ANCORA: "diminuiu" nao e "zerou" nem "entrou" -- nao entra em resolvidos/novas.
+  expect(segunda.resolvidos).toEqual([]);
+  expect(segunda.novas.size).toBe(0);
+  const sete: ItemDoHoje[] = [{ id: 'contas.pagar_vencidos', quantidade: 7, valor_cent: null, referencia: null }];
+  const terceira = transicaoDaFaixa(segunda.memoria, sete, f, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO);
+  expect(terceira.mensagem).toContain('subiu de 3 para 7');
+});
+
+test('fix1 (achado 1): o numero do item e odometro (NumeroVivo), nao rotulo em texto seco', () => {
+  const html = renderizar(createElement(VistaDaFaixa, propsDaVista()));
+  const item = html.match(/data-item-do-hoje="contas\.pagar_vencidos"[\s\S]*?<\/li>/)?.[0];
+  expect(item).toBeDefined();
+  // ANCORA: sem odometro, este item existe mas nao teria data-odometro.
+  expect(item).toContain('data-odometro');
+});
+
+test('fix2 (achado 2): placar pendente + refresh identico -- precisaGravarPlacar continua "true" (reenvia)', () => {
+  const salvo = null; // a mutate anterior falhou: nada foi confirmado no servidor.
+  const pendentes = { vistas: ['contas.pagar_vencidos'] as const, zeradas: [] as const };
+  expect(precisaGravarPlacar(salvo, HOJE_EXEMPLO, pendentes)).toBe(true);
+  // "refresh identico": a RPC de resumo voltou com as MESMAS quantidades e o
+  // placar AINDA nao foi confirmado -- tem de continuar pedindo para reenviar.
+  expect(precisaGravarPlacar(salvo, HOJE_EXEMPLO, pendentes)).toBe(true);
+});
+
+test('fix2 (achado 2): tripwire -- o efeito depende de algo alem da "chave" de quantidades', () => {
+  const src = readFileSync(join(process.cwd(), 'src', 'features', 'empresa', 'components', 'painel', 'FaixaHoje.tsx'), 'utf8');
+  // ANCORA: se a dependencia fosse SO [chave, faixa.carregando, hoje, competencia],
+  // um refresh com o MESMO dado nunca reexecutaria o efeito e o placar pendente
+  // nunca reenviaria (o bug do achado 2). `atualizadoEm` e o sinal de rodada
+  // concluida que nao depende do dado ter mudado.
+  expect(src).toContain('atualizadoEm');
+  expect(src).toMatch(/\}, \[chave, ultimaRodada, faixa\.carregando, hoje, competencia\]\);/);
+});
+
+test('fix3 (achado 3): tripwire -- o container chama a pura e manda o placar acumulado ao registrar', () => {
+  const src = readFileSync(join(process.cwd(), 'src', 'features', 'empresa', 'components', 'painel', 'FaixaHoje.tsx'), 'utf8');
+  expect(src).toContain('transicaoDaFaixa(memoria.current, todas, fontes, hoje, competencia)');
+  expect(src).toContain('registrar.mutate(aEnviar');
+});
+
+test('fix4 (achado 4, a11y): duas mensagens iguais mudam o DOM -- o marcador invisivel cresce a cada fala', () => {
+  const msg = 'Faixa Hoje: resolvido em Suporte, chamados com SLA estourado.';
+  const a = reforcarMensagem(msg, 0);
+  const b = reforcarMensagem(msg, a.contador);
+  // ANCORA: mesmo texto-base, saida DIFERENTE -- o leitor reanuncia.
+  expect(a.mensagem).not.toBe(b.mensagem);
+  expect(a.mensagem.startsWith(msg)).toBe(true);
+  expect(b.mensagem.startsWith(msg)).toBe(true);
+  expect(reforcarMensagem('', 5)).toEqual({ mensagem: '', contador: 5 });
 });

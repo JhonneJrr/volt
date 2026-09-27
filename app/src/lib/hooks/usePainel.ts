@@ -120,6 +120,10 @@ export interface FonteDoHoje {
   pendencias: readonly ItemDoHoje[] | null;
   dados: ResumoDeModulo | undefined;
   erro: unknown;
+  /** `dataUpdatedAt` da consulta: avança a cada busca CONCLUÍDA, mesmo que o
+   * dado volte igual. É o sinal de "rodada nova" para o placar tentar de
+   * novo (fix round 1, achado 2) sem depender de a quantidade ter mudado. */
+  atualizadoEm: number;
 }
 
 /**
@@ -147,6 +151,7 @@ export function useFaixaHoje(modulos: readonly ModuloDoHoje[], competencia: Data
       pendencias: dados?.pendencias ?? null,
       dados,
       erro: r?.error ?? null,
+      atualizadoEm: r?.dataUpdatedAt ?? 0,
     };
   });
 }

@@ -7,8 +7,8 @@ import type { IdDoItemDoHoje, ModuloDoHoje, PlacarDoDia } from '../../../../lib/
 import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { itemAoAlcance } from './destinosDoHoje';
-import { AREA_DO_MODULO, atualizarFaixaViva, itensExibidos } from './modeloDaFaixa';
-import type { ItemExibido, MemoriaDaFaixa } from './modeloDaFaixa';
+import { AREA_DO_MODULO, itensExibidos, transicaoDaFaixa } from './modeloDaFaixa';
+import type { ItemExibido, MemoriaViva } from './modeloDaFaixa';
 import { montarFaixa, novidadesDoPlacar, placarDoDia, precisaGravarPlacar, unirPlacarLocal } from './reguaDoHoje';
 import { VistaDaFaixa } from './vistas/VistaDaFaixa';
 
@@ -35,10 +35,15 @@ export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
   //  TODOS os tipos (inclusive zero): é o zero que diz "resolvido" (§5.4).
   const todas = fontes.flatMap((f) => f.pendencias ?? []).filter((i) => aoAlcance(i.id));
   const chave = todas.map((i) => `${i.id}:${i.quantidade}`).join('|');
+  //  Fix round 1, achado 2: o SINAL de rodada concluída, independente do dado
+  //  ter mudado -- `dataUpdatedAt` avança a cada busca resolvida, mesmo que a
+  //  RPC volte com as MESMAS quantidades. Sem isso, uma falha do placar nunca
+  //  reenviava enquanto o refresh de 60 s trouxesse números iguais (a `chave`
+  //  não mudava, o efeito não rodava de novo).
+  const ultimaRodada = Math.max(0, ...fontes.map((f) => f.atualizadoEm));
   const exibidos = hoje === null ? [] : itensExibidos(faixa.itens, fontes, hoje);
 
-  const memoria = useRef<MemoriaDaFaixa | null>(null);
-  const ultimosExibidos = useRef<ItemExibido[]>([]);
+  const memoria = useRef<MemoriaViva | null>(null);
   const pendentes = useRef<{ dia: string | null; vistas: Set<IdDoItemDoHoje>; zeradas: Set<IdDoItemDoHoje> }>({
     dia: null,
     vistas: new Set(),
@@ -52,34 +57,35 @@ export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
 
   useEffect(() => {
     if (faixa.carregando || hoje === null) return;
-    const anterior = memoria.current;
-    const r = atualizarFaixaViva(anterior, todas, competencia);
+    //  A transição (fix round 1, achado 1 e 3): PURA, extraída para
+    //  `modeloDaFaixa.transicaoDaFaixa` -- resolve os itens que ZERARAM em
+    //  ZERO (não congelados no valor antigo) e reforça a mensagem viva para
+    //  o aria-live sempre mudar de texto (achado 4).
+    const anteriorItens = memoria.current?.base.itens ?? null;
+    const r = transicaoDaFaixa(memoria.current, todas, fontes, hoje, competencia);
     memoria.current = r.memoria;
     setMensagem(r.mensagem);
 
     if (!menos) {
-      const entraram = r.mudancas.flatMap((mu) => (mu.tipo === 'entrou' ? [mu.id] : []));
-      const zeraram = r.mudancas.flatMap((mu) => (mu.tipo === 'zerou' ? [mu.id] : []));
-      const travessias = r.mudancas.flatMap((mu) => (mu.tipo === 'atravessou' ? [{ id: mu.para, quantidade: mu.quantidade }] : []));
-      if (entraram.length > 0) {
-        setNovas(new Set(entraram));
+      if (r.novas.size > 0) {
+        setNovas(r.novas);
         window.setTimeout(() => setNovas(new Set()), TEMPO_DA_NOVA_MS);
       }
-      if (zeraram.length > 0) {
-        const saindo = ultimosExibidos.current.filter((e) => zeraram.includes(e.id));
-        setResolvidos(saindo);
+      if (r.resolvidos.length > 0) {
+        setResolvidos(r.resolvidos);
         window.setTimeout(() => setResolvidos([]), TEMPO_DO_RESOLVIDO_MS);
       }
-      if (travessias.length > 0) {
-        setAtravessados(new Map(travessias.map((t) => [t.id, t.quantidade])));
+      if (r.travessias.size > 0) {
+        setAtravessados(r.travessias);
         window.setTimeout(() => setAtravessados(new Map()), TEMPO_DA_TRAVESSIA_MS);
       }
     }
-    ultimosExibidos.current = exibidos;
 
-    //  O placar (D21): acumula o que ainda não foi gravado; só grava com novidade.
+    //  O placar (D21): acumula o que ainda não foi gravado; retenta a cada
+    //  rodada concluída ENQUANTO houver pendente (achado 2), mesmo que a
+    //  tentativa anterior tenha falhado e o dado desta rodada seja igual.
     if (pendentes.current.dia !== hoje) pendentes.current = { dia: hoje, vistas: new Set(), zeradas: new Set() };
-    const novidades = novidadesDoPlacar(anterior?.itens ?? null, todas);
+    const novidades = novidadesDoPlacar(anteriorItens, todas);
     for (const id of novidades.vistas) pendentes.current.vistas.add(id);
     for (const id of novidades.zeradas) pendentes.current.zeradas.add(id);
     const aEnviar = { vistas: [...pendentes.current.vistas], zeradas: [...pendentes.current.zeradas] };
@@ -93,7 +99,7 @@ export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chave, faixa.carregando, hoje, competencia]);
+  }, [chave, ultimaRodada, faixa.carregando, hoje, competencia]);
 
   const salvo = preferencias.data?.placar_do_dia ?? null;
   const exibido = hoje !== null && placarLocal !== null && placarLocal.dia === hoje ? unirPlacarLocal(salvo, hoje, placarLocal) : salvo;

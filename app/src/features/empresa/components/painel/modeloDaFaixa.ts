@@ -3,7 +3,7 @@ import type { IdDoItemDoHoje, ItemDoHoje, ModuloDoHoje, ResumoDeModulo } from '.
 import { destinoDoItem } from './destinosDoHoje';
 import { diffDoHoje, mensagemAoVivo } from './diffDoHoje';
 import type { MudancaDoHoje } from './diffDoHoje';
-import { diaMes } from './formatacaoDoPainel';
+import { diaMes, formatarInteiro } from './formatacaoDoPainel';
 import { DEFINICOES_DO_HOJE, nomeAcessivelDoItem, rotuloDoItem, trilhaDe, valorDoItem } from './reguaDoHoje';
 import type { Trilha } from './reguaDoHoje';
 
@@ -34,10 +34,21 @@ export interface ItemExibido {
   codigo: string;
   caminho: string;
   rotulo: string;
+  /** `rotulo` sem o número-líder (fix round 1, achado 1): o que sobra depois
+   * de tirar `formatarInteiro(quantidade)` do início — o número mora no
+   * odômetro (`NumeroVivo`), o resto é texto fixo. */
+  restoDoRotulo: string;
   valor: string | null;
   nome: string;
   destino: string;
   quantidade: number;
+}
+
+/** `rotulo` sempre começa por `formatarInteiro(quantidade)` (é como `rotuloDoItem` o monta) --
+ * tira esse prefixo para o número virar odômetro e o resto ficar como texto fixo. */
+function semNumeroLider(rotulo: string, quantidade: number): string {
+  const prefixo = formatarInteiro(quantidade);
+  return rotulo.startsWith(prefixo) ? rotulo.slice(prefixo.length).trimStart() : rotulo;
 }
 
 /** O que a faixa desenha de cada item: rótulo com o recorte, valor, nome acessível e a fila filtrada. */
@@ -60,6 +71,7 @@ export function itensExibidos(
       codigo: d.codigo,
       caminho: `ABRIR FILA › ${d.caminho}`,
       rotulo,
+      restoDoRotulo: semNumeroLider(rotulo, item.quantidade),
       valor,
       nome: nomeAcessivelDoItem(item, rotulo, valor),
       destino: destinoDoItem(item.id, {
@@ -94,4 +106,74 @@ export function atualizarFaixaViva(
   }
   const mudancas = diffDoHoje(memoria.itens, itens);
   return { memoria: nova, mudancas, mensagem: mensagemAoVivo(mudancas, { primeiraCarga: false, trocaDeMes: false }) };
+}
+
+/** WORD JOINER (U+2060): invisível, e nenhum leitor de tela testado o fala. */
+const MARCADOR_DE_REFORCO = '⁠';
+
+/**
+ * Fix round 1, achado 4 (a11y): garante que a região `aria-live` MUDE de
+ * TEXTO a cada mensagem nova falada -- mesmo quando o conteúdo repete
+ * ("1 pendência nova em Contas." duas rodadas seguidas não mudaria o DOM, e
+ * o leitor de tela pode não reanunciar). O marcador é invisível e cresce a
+ * cada chamada com mensagem não vazia; nunca fala (`mensagem === ''` some).
+ */
+export function reforcarMensagem(mensagem: string, contador: number): { mensagem: string; contador: number } {
+  if (mensagem === '') return { mensagem: '', contador };
+  const proximo = contador + 1;
+  return { mensagem: `${mensagem}${MARCADOR_DE_REFORCO.repeat(proximo)}`, contador: proximo };
+}
+
+export interface MemoriaViva {
+  base: MemoriaDaFaixa;
+  contadorDeMensagem: number;
+}
+
+export interface TransicaoDaFaixa {
+  memoria: MemoriaViva;
+  novas: ReadonlySet<IdDoItemDoHoje>;
+  /** Os itens que ZERARAM nesta rodada, recalculados EM ZERO (fix round 1,
+   * achado 1) -- não o snapshot congelado no valor antigo: o odômetro conta
+   * até 0 antes do "check resolvido", não fica com o rótulo velho riscado. */
+  resolvidos: ItemExibido[];
+  travessias: ReadonlyMap<IdDoItemDoHoje, number>;
+  mensagem: string;
+}
+
+/**
+ * A transição da faixa entre uma rodada e a outra (fix round 1, achado 1 e
+ * 3): a PURA que o contêiner chama a cada atualização concluída, extraída de
+ * `FaixaHoje.tsx` para dar cobertura de teste sem simular DOM de hook.
+ *
+ * `diminuiu`/`aumentou` NÃO precisam de estado próprio aqui: o número visível
+ * de cada item vem de `item.quantidade` fresco a cada rodada (a vista
+ * recalcula `itensExibidos` a cada resposta) e o odômetro (`NumeroVivo`) rola
+ * sozinho quando o valor muda -- a mensagem de `mensagemAoVivo` já cobre os
+ * dois tipos ("caiu de X para Y" / "subiu de X para Y"). O que ESTE contêiner
+ * teria ignorado sem o fix é o `zerou`: sem recalcular em zero, o item
+ * resolvido ficava com o texto da rodada anterior (congelado), nunca "0 ...".
+ */
+export function transicaoDaFaixa(
+  memoria: MemoriaViva | null,
+  itensNovos: readonly ItemDoHoje[],
+  fontes: readonly { modulo: ModuloDoHoje; dados: ResumoDeModulo | undefined }[],
+  hoje: DataISO,
+  competencia: string,
+): TransicaoDaFaixa {
+  const viva = atualizarFaixaViva(memoria?.base ?? null, itensNovos, competencia);
+  const entraram = viva.mudancas.flatMap((mu) => (mu.tipo === 'entrou' ? [mu.id] : []));
+  const zeraram = viva.mudancas.flatMap((mu) => (mu.tipo === 'zerou' ? [mu.id] : []));
+  const travessias = new Map(
+    viva.mudancas.flatMap((mu) => (mu.tipo === 'atravessou' ? [[mu.para, mu.quantidade] as [IdDoItemDoHoje, number]] : [])),
+  );
+  const itensZerados = itensNovos.filter((i) => zeraram.includes(i.id));
+  const resolvidos = itensExibidos(itensZerados, fontes, hoje);
+  const reforco = reforcarMensagem(viva.mensagem, memoria?.contadorDeMensagem ?? 0);
+  return {
+    memoria: { base: viva.memoria, contadorDeMensagem: reforco.contador },
+    novas: new Set(entraram),
+    resolvidos,
+    travessias,
+    mensagem: reforco.mensagem,
+  };
 }

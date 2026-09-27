@@ -3,11 +3,21 @@
 // anotação, o `.tsx` renderiza com o JSX-runtime FALSO do próprio Playwright.
 import { Link } from 'react-router-dom';
 import { m } from 'motion/react';
-import { cn } from '../../../../components/ui';
+import { NumeroVivo, cn } from '../../../../components/ui';
 import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
 import { MOLA, PASSO_DA_CASCATA_MS } from '../../../../lib/movimento';
 import { atrasoDoPulso } from '../graficos/escalas';
+import { formatarInteiro } from './formatacaoDoPainel';
 import type { ItemExibido } from './modeloDaFaixa';
+
+/** Menos filas em jogo é bom, mais é ruim -- regra local (D19), não a
+ * polaridade genérica de métrica financeira: aqui QUALQUER item que sobe é
+ * ruim e qualquer item que desce é bom (fix round 1, achado 1). */
+function tomDoNumero(antes: number, atual: number): 'positivo' | 'negativo' | null {
+  if (atual < antes) return 'positivo';
+  if (atual > antes) return 'negativo';
+  return null;
+}
 
 /**
  * Um item da faixa Hoje (spec §5.4, §8.3, §8.6): um LINK com o nome completo
@@ -63,7 +73,11 @@ export function ItemDoHoje({
           <span className="hidden group-hover:inline group-focus-visible:inline">{item.caminho}</span>
         </span>
         <span aria-hidden="true" className={cn('text-sm text-text-primary', resolvido && 'text-text-secondary line-through')}>
-          {item.rotulo}
+          {/* O número-líder rola (fix round 1, achado 1): odômetro, não texto
+           * seco -- e é ele que conta até 0 quando o item resolve, em vez de
+           * ficar congelado no valor antigo. */}
+          <NumeroVivo valor={item.quantidade} formatar={formatarInteiro} tomDoFlash={menos ? undefined : tomDoNumero} className="num font-dado" />{' '}
+          {item.restoDoRotulo}
           {item.valor !== null ? <span className="num font-dado ml-2 text-text-secondary">{item.valor}</span> : null}
         </span>
         {nova ? (
