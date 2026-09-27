@@ -1,7 +1,9 @@
 /** @jsxImportSource react */
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
+import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
 import { ControlesDoBloco } from './ControlesDoBloco';
+import { estiloDoOrdenavel } from './personalizar';
 import type { IdDoBloco } from './registroDeBlocos';
 
 /**
@@ -30,6 +32,7 @@ export function ItemOrdenavel({
   children: ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const menos = useMenosMovimento();
   //  O SyntheticListenerMap do dnd-kit e um Record<string, Function> -- so os
   //  dois handlers dos sensores configurados (PointerSensor, KeyboardSensor)
   //  existem, mas o tipo nao deixa espalhar `Function` num handler tipado sem
@@ -46,8 +49,7 @@ export function ItemOrdenavel({
       data-arrastando={isDragging || undefined}
       className="flex flex-col gap-2 rounded-glass shadow-glass-lg ring-1 ring-border-glass-strong motion-safe:scale-[1.005]"
       style={{
-        transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
-        transition,
+        ...estiloDoOrdenavel(transform, transition, menos),
         zIndex: isDragging ? 20 : undefined,
       }}
     >

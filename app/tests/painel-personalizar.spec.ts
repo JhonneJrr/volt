@@ -1,12 +1,26 @@
 /**
  * Personalizar (spec 5.5, 8.6; D7, D8): as puras do rascunho, os anuncios em
  * pt-BR, e os controles renderizados em Node. Sem simular arrasto (regra 02/09).
+ *
+ * Fix round 1 (revisao Codex, 2 achados importantes):
+ * - achado 1 (a11y/motion): `estiloDoOrdenavel` decide a transicao do
+ *   dnd-kit fora do componente -- com menos movimento ela cai, o
+ *   deslocamento fica.
+ * - achado 2 (motion D9/8.3): tripwire provando, SEM simular DOM, que
+ *   `ListaDeBlocos` usa presenca de saida (`AnimatePresence`) e que ela e a
+ *   `GavetaDeEscondidos` compartilham a MESMA chave de `layoutId`
+ *   (`chaveDeApresentacaoDoBloco`) -- a base do bloco "encolher para dentro
+ *   da gaveta" e do caminho inverso.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createElement, createRef } from 'react';
 import { expect, test } from 'playwright/test';
 import {
   arrastarPara,
+  chaveDeApresentacaoDoBloco,
   esconder,
+  estiloDoOrdenavel,
   focoDepoisDeEsconder,
   mensagemDoArrasto,
   moverVisivel,
@@ -19,6 +33,8 @@ import { ControlesDoBloco } from '../src/features/empresa/components/painel/Cont
 import { GavetaDeEscondidos } from '../src/features/empresa/components/painel/GavetaDeEscondidos';
 import type { RascunhoDeOrdem } from '../src/features/empresa/components/painel/registroDeBlocos';
 import { renderizar } from './helpers/renderizar';
+
+const PASTA_PAINEL = join(process.cwd(), 'src', 'features', 'empresa', 'components', 'painel');
 
 const R: RascunhoDeOrdem = { ordem: ['resultado_caixa', 'caixa', 'resultado', 'comercial', 'vendas'], escondidos: ['resultado'] };
 
@@ -78,4 +94,36 @@ test('5.5/9.5: a barra do modo e a gaveta -- Trazer de volta so dentro do modo',
   expect(foraDoModo).toContain('Vendas');
   expect(foraDoModo).not.toContain('Trazer de volta');
   expect(renderizar(createElement(GavetaDeEscondidos, { escondidos: [] }))).toBe('');
+});
+
+test('fix round 1, achado 1 (a11y/motion): estiloDoOrdenavel desliga a transicao com menos movimento, mas mantem o deslocamento', () => {
+  const t = { x: 12, y: -4 };
+  expect(estiloDoOrdenavel(t, 'transform 200ms', false)).toEqual({ transform: 'translate3d(12px, -4px, 0)', transition: 'transform 200ms' });
+  // ANCORA: com menos movimento o BLOCO NAO FICA PARADO -- o deslocamento
+  // (a posicao) continua, so a transicao animada de 200ms cai.
+  expect(estiloDoOrdenavel(t, 'transform 200ms', true)).toEqual({ transform: 'translate3d(12px, -4px, 0)', transition: undefined });
+  expect(estiloDoOrdenavel(null, undefined, false)).toEqual({ transform: undefined, transition: undefined });
+});
+
+test('fix round 1, achado 2 (motion D9/8.3): a chave de apresentacao e deterministica e distingue blocos', () => {
+  expect(chaveDeApresentacaoDoBloco('vendas')).toBe(chaveDeApresentacaoDoBloco('vendas'));
+  expect(chaveDeApresentacaoDoBloco('vendas')).not.toBe(chaveDeApresentacaoDoBloco('caixa'));
+});
+
+test('fix round 1, achado 2 (tripwire, sem simular DOM): a lista usa presenca de saida, e a lista e a gaveta compartilham o MESMO layoutId', () => {
+  const lista = readFileSync(join(PASTA_PAINEL, 'ListaDeBlocos.tsx'), 'utf8');
+  const gaveta = readFileSync(join(PASTA_PAINEL, 'GavetaDeEscondidos.tsx'), 'utf8');
+  const USA_ANIMATE_PRESENCE = /\bAnimatePresence\b/;
+  const USA_CHAVE_COMPARTILHADA = /chaveDeApresentacaoDoBloco\s*\(/;
+  // ANCORA: as regex casam o que tem de casar, e falham quando nao ha o padrao.
+  expect(USA_ANIMATE_PRESENCE.test('<AnimatePresence initial={false}>x</AnimatePresence>')).toBe(true);
+  expect(USA_ANIMATE_PRESENCE.test('<div>sem presenca de saida</div>')).toBe(false);
+  expect(USA_CHAVE_COMPARTILHADA.test('layoutId={chaveDeApresentacaoDoBloco(id)}')).toBe(true);
+  expect(USA_CHAVE_COMPARTILHADA.test('layoutId="chave-fixa-sem-a-pura"')).toBe(false);
+  // A lista tem presenca de saida (o bloco encolhendo ao esconder).
+  expect(USA_ANIMATE_PRESENCE.test(lista)).toBe(true);
+  // A MESMA pura decide o layoutId dos dois lados -- nunca duas strings que
+  // podem divergir (o que provaria "parecido", nao "compartilhado").
+  expect(USA_CHAVE_COMPARTILHADA.test(lista)).toBe(true);
+  expect(USA_CHAVE_COMPARTILHADA.test(gaveta)).toBe(true);
 });

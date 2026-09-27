@@ -56,6 +56,42 @@ export function focoDepoisDeEsconder(visiveisAntes: readonly IdDoBloco[], id: Id
   return visiveisAntes[i + 1] ?? visiveisAntes[i - 1] ?? null;
 }
 
+/**
+ * O deslocamento que o dnd-kit calcula para o item (só `x`/`y` importam
+ * aqui — a forma exata evita depender do tipo `Transform` de
+ * `@dnd-kit/utilities`, que não é dependência direta do projeto).
+ */
+export type DeslocamentoDoArrasto = { x: number; y: number } | null;
+
+/**
+ * O estilo do item ordenável (fix round 1, achado 1 -- a11y/motion): com
+ * menos movimento, a TRANSIÇÃO do `useSortable` cai -- os blocos deslocados
+ * (que não são o arrastado) trocam de lugar na hora, sem os 200 ms
+ * animados. O DESLOCAMENTO em si (`transform`) fica: não é o movimento
+ * ambiente que a spec pede para desligar, é a posição corrente do bloco.
+ */
+export function estiloDoOrdenavel(
+  transform: DeslocamentoDoArrasto,
+  transition: string | undefined,
+  menos: boolean,
+): { transform?: string; transition?: string } {
+  return {
+    transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
+    transition: menos ? undefined : transition,
+  };
+}
+
+/**
+ * A chave de apresentação COMPARTILHADA entre o item da lista e o chip da
+ * gaveta (fix round 1, achado 2 -- spec D9/§8.3): o mesmo `layoutId` nos
+ * dois é o que faz o bloco encolher para dentro da gaveta ao esconder, e o
+ * caminho inverso ao trazer de volta -- a mesma peça de DOM, na visão do
+ * `motion`. Uma função só, para os dois lados nunca divergirem.
+ */
+export function chaveDeApresentacaoDoBloco(id: IdDoBloco): string {
+  return `personalizar-bloco-${id}`;
+}
+
 export const INSTRUCOES_DO_ARRASTO =
   'Para pegar um bloco, aperte Espaço ou Enter na alça. Use as setas para cima e para baixo para mover, Espaço para soltar e Esc para cancelar.';
 
