@@ -178,6 +178,14 @@ test('12.5 (revisao 3): CARTOES, nao faturas -- a fatura a pagar de cada cartao 
   await faturaDeCartao(db, e, { cartao: centavo, fechamento: await dataRel(db, h, -12), vencimento: await dataRel(db, h, -1), total: 0.01 });
   const semana = await contaDoTipo(db, e, { nome: 'Cartao semana', tipo: 'cartao' });
   await faturaDeCartao(db, e, { cartao: semana, fechamento: await dataRel(db, h, -5), vencimento: await dataRel(db, h, 3), total: 80 });
+  // ANCORA de `fc.paga_em is null`: cada um destes cartoes tem UMA UNICA
+  // fatura, e ela esta PAGA -- sem a perna do "nao paga", a fatura A PAGAR
+  // (order by vencimento, limit 1) seria justamente essa, ja que nao ha outra
+  // candidata. Uma sem a filtragem passaria a contar as duas.
+  const pagoVencida = await contaDoTipo(db, e, { nome: 'Cartao pago vencida', tipo: 'cartao' });
+  await faturaDeCartao(db, e, { cartao: pagoVencida, fechamento: await dataRel(db, h, -60), vencimento: await dataRel(db, h, -50), total: 500, paga: true });
+  const pago7d = await contaDoTipo(db, e, { nome: 'Cartao pago 7d', tipo: 'cartao' });
+  await faturaDeCartao(db, e, { cartao: pago7d, fechamento: await dataRel(db, h, -5), vencimento: await dataRel(db, h, 5), total: 70, paga: true });
   const r = await contas(e.dono, e);
   // `dois` conta UM (com o valor da mais antiga, 100); `centavo` conta (ancora do
   // total > 0); `arquivado` nao; `zerado` nao -- a fatura A PAGAR dele e a de R$ 0.
@@ -359,8 +367,13 @@ test('5.1/5.6: aprovados no mes pelo valor das PARCELAS; comissao apurada, cance
   const e = await empresaDoPainel(db, 'Painel vendas mes');
   await politicaDeComissao(db, e, 10);
   const meioDoMes = await instanteNoFuso(db, e, e.competencia, '12:00');
-  const noMes = await pedidoRascunho(db, e, { autor: e.dono, itens: [{ quantidade: 1, valorUnitario: 1000 }] });
-  await aprovarPedido(db, e, noMes, { parcelas: [600, 400], quando: meioDoMes, numero: 1 });
+  // ANCORA da regra "soma das PARCELAS, nao dos itens" (5.1): desconto de 20%
+  // (o caso que 0054/0055 permite -- guarda 7 de aprovar_pedido, desconto_pct
+  // > 0) faz o subtotal dos itens (1.000,00) DIVERGIR da soma das parcelas
+  // gravadas (800,00, o valor ja com desconto). Uma RPC que somasse
+  // `pedido_itens` em vez de `pedido_parcelas` erraria por 200,00 aqui.
+  const noMes = await pedidoRascunho(db, e, { autor: e.dono, itens: [{ quantidade: 1, valorUnitario: 1000 }], descontoPct: 20 });
+  await aprovarPedido(db, e, noMes, { parcelas: [480, 320], quando: meioDoMes, numero: 1 });
   const mesPassado = await pedidoRascunho(db, e, { autor: e.dono, itens: [{ quantidade: 1, valorUnitario: 5000 }] });
   await aprovarPedido(db, e, mesPassado, {
     parcelas: [5000], quando: await instanteNoFuso(db, e, await dataRel(db, e.competencia, -2), '12:00'), numero: 2,
@@ -369,8 +382,9 @@ test('5.1/5.6: aprovados no mes pelo valor das PARCELAS; comissao apurada, cance
   await aprovarPedido(db, e, cancelado, { parcelas: [300], quando: meioDoMes, numero: 3 });
   await db.query(`update public.pedido_comissoes set cancelada_em = now() where pedido_id = $1`, [cancelado]);
   const r = await vendas(e.dono, e);
-  // Dois aprovados no mes (1.000 + 300); comissao so do nao cancelado (10% de 1.000).
-  expect(r.mes).toEqual({ aprovados_quantidade: 2, aprovados_valor_cent: 130_000, comissoes_cent: 10_000 });
+  // Dois aprovados no mes: 800 (parcelas do noMes, NAO os 1.000 dos itens) + 300;
+  // comissao so do nao cancelado (10% da BASE das parcelas, 800 -> 80,00).
+  expect(r.mes).toEqual({ aprovados_quantidade: 2, aprovados_valor_cent: 110_000, comissoes_cent: 8_000 });
 });
 
 test('5.1 (7.2.3): aprovado_em perto da meia-noite cai no dia do FUSO da empresa', async () => {
@@ -395,16 +409,21 @@ test('5.3 (D24): desconto a aprovar -- sem o autor dono ou com alcada; COM o des
   const gerente = await membroDoPainel(db, e.espaco, { escopo: 'tudo', setor: e.setorA, verbos: ['lancar', 'ver_vendas', 'aprovar_desconto'] });
   const exGerente = await membroDoPainel(db, e.espaco, { escopo: 'tudo', setor: e.setorA, verbos: ['lancar', 'ver_vendas', 'aprovar_desconto'] });
   await db.query('update public.espaco_membros set ativo = false where usuario_id = $1', [exGerente]);
-  const itens = [{ quantidade: 2, valorUnitario: 100.5 }];
-  const doVendedor = await pedidoRascunho(db, e, { autor: vendedor, itens, descontoPct: 10 });
-  await pedidoRascunho(db, e, { autor: e.dono, itens, descontoPct: 10 });
-  await pedidoRascunho(db, e, { autor: gerente, itens, descontoPct: 10 });
-  const doExGerente = await pedidoRascunho(db, e, { autor: exGerente, itens, descontoPct: 10 });
-  await pedidoRascunho(db, e, { autor: vendedor, itens, descontoPct: 0 });
+  // VALORES DIFERENTES por autor (ANCORA contra a guarda invertida: "exists"
+  // no lugar de "not exists" contaria quem PODE se autoaprovar -- dono e
+  // gerente -- em vez de quem NAO pode -- vendedor e o ex-gerente desligado).
+  // 100 e 300 (o par certo) nunca fecham a mesma soma que 500 e 700 (o par
+  // errado), entao o agregado so bate se a RPC contar exatamente os dois
+  // certos.
+  const doVendedor = await pedidoRascunho(db, e, { autor: vendedor, itens: [{ quantidade: 1, valorUnitario: 100 }], descontoPct: 10 });
+  await pedidoRascunho(db, e, { autor: e.dono, itens: [{ quantidade: 1, valorUnitario: 500 }], descontoPct: 10 });
+  await pedidoRascunho(db, e, { autor: gerente, itens: [{ quantidade: 1, valorUnitario: 700 }], descontoPct: 10 });
+  const doExGerente = await pedidoRascunho(db, e, { autor: exGerente, itens: [{ quantidade: 1, valorUnitario: 300 }], descontoPct: 10 });
+  await pedidoRascunho(db, e, { autor: vendedor, itens: [{ quantidade: 1, valorUnitario: 999 }], descontoPct: 0 });
   const r = await vendas(e.dono, e);
-  // Subtotal 201,00 -> 20.100 centavos; desconto 10% = 2.010; total 18.090 cada.
+  // vendedor: 100,00 - 10% = 90,00 (9.000 cent); exGerente: 300,00 - 10% = 270,00 (27.000 cent).
   expect(r.pendencias).toEqual([{
-    id: 'vendas.desconto_a_aprovar', quantidade: 2, valor_cent: 36_180, referencia: e.hoje,
+    id: 'vendas.desconto_a_aprovar', quantidade: 2, valor_cent: 36_000, referencia: e.hoje,
   }]);
   // PARIDADE com `esperaAprovacaoDeDesconto` sobre o MESMO banco.
   const { rows: ped } = await db.query<{ id: string; status: string; desconto_pct: string; criado_por: string | null }>(
