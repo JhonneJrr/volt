@@ -498,9 +498,23 @@ declare
   -- `transacoes_select` (0032:285-296). A Task 7 acrescenta `resumo_de_contas`.
   c_sobre_transacoes constant text[] := array[
     'totais_do_painel', 'gasto_por_setor', 'orcado_versus_realizado'];
-  v_n    integer;
-  v_nome text;
-  v_sig  text;
+  --  M5 (fix round 1, achado do Codex): `totais_do_painel` LE `transacoes` em
+  -- TRES consultas independentes (mes/ano/comparacao, serie de 6 meses,
+  -- projecao) -- um EXISTS por funcao ficaria verde se uma perna sobrevivesse
+  -- em so uma delas e faltasse nas outras duas. Estas cinco pernas sao
+  -- contadas por OCORRENCIA (nao por existencia) e comparadas contra o
+  -- numero de LEITURAS de `transacoes` na mesma funcao (ver loop abaixo).
+  c_pernas_regex constant text[] := array[
+    'espacos_escopo_tudo\(\)', 'meus_setores\(\)', 'espacos_sem_setor\(\)',
+    'criado_por = \(select auth\.uid\(\)\)', 'transferencia_id is null'];
+  c_pernas_nome constant text[] := array[
+    'espacos_escopo_tudo()', 'meus_setores()', 'espacos_sem_setor()',
+    'criado_por = (select auth.uid())', 'transferencia_id is null'];
+  v_n        integer;
+  v_nome     text;
+  v_sig      text;
+  v_leituras integer;
+  v_perna    integer;
 begin
   -- M1. Cada funcao existe com UMA assinatura (sobrecarga calada, 0071:767-769).
   foreach v_nome in array c_publicas || c_auxiliares loop
@@ -559,24 +573,34 @@ begin
     raise exception '0073 M4: totais_do_painel nao chama hoje_no_espaco em codigo';
   end if;
 
-  -- M5. As que somam transacoes copiam as QUATRO pernas em codigo.
-  select count(*) into v_n
-    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname = 'public' and p.proname = any (c_sobre_transacoes)
-     and exists (select 1 from pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
-                  where linha ~ 'espacos_escopo_tudo\(\)' and linha !~ '^\s*--')
-     and exists (select 1 from pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
-                  where linha ~ 'meus_setores\(\)' and linha !~ '^\s*--')
-     and exists (select 1 from pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
-                  where linha ~ 'espacos_sem_setor\(\)' and linha !~ '^\s*--')
-     and exists (select 1 from pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
-                  where linha ~ 'criado_por = \(select auth\.uid\(\)\)' and linha !~ '^\s*--')
-     and exists (select 1 from pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
-                  where linha ~ 'transferencia_id is null' and linha !~ '^\s*--');
-  if v_n <> pg_catalog.cardinality(c_sobre_transacoes) then
-    raise exception '0073 M5: esperava % funcoes com o predicado de transacoes_select, achei %',
-      pg_catalog.cardinality(c_sobre_transacoes), v_n;
-  end if;
+  -- M5. As que somam transacoes copiam as QUATRO pernas (+ transferencia) em
+  -- CADA LEITURA de `transacoes`, nao so em ALGUMA leitura da funcao. Para
+  -- cada funcao, conta quantas leituras de `transacoes` (from/left join) ela
+  -- tem e exige que cada perna ocorra pelo menos esse numero de vezes -- uma
+  -- leitura sem uma perna nao pode se escoder atras de outra leitura da MESMA
+  -- funcao que ainda a tenha.
+  foreach v_nome in array c_sobre_transacoes loop
+    select count(*) into v_leituras
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace,
+           pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
+     where n.nspname = 'public' and p.proname = v_nome
+       and linha ~ '(from|left join) public\.transacoes t\M' and linha !~ '^\s*--';
+    if v_leituras < 1 then
+      raise exception '0073 M5: % nao tem nenhuma leitura de transacoes reconhecida (regex desatualizado?)', v_nome;
+    end if;
+
+    for v_perna in 1 .. pg_catalog.cardinality(c_pernas_regex) loop
+      select count(*) into v_n
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace,
+             pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
+       where n.nspname = 'public' and p.proname = v_nome
+         and linha ~ c_pernas_regex[v_perna] and linha !~ '^\s*--';
+      if v_n < v_leituras then
+        raise exception '0073 M5: % tem % leitura(s) de transacoes mas so % ocorrencia(s) de %',
+          v_nome, v_leituras, v_n, c_pernas_nome[v_perna];
+      end if;
+    end loop;
+  end loop;
 end $$;
 
 commit;

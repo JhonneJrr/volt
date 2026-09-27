@@ -283,6 +283,60 @@ test('R1 (Review Focus 4): empresa SEM setor -- o nulo estrutural chega ao Paine
   }
 });
 
+test('R1 (Codex, fix round 1): a SERIE recorta por escopo e tira transferencia -- por LEITURA, nao so pelo mes', async () => {
+  // `totais_do_painel` le `transacoes` em TRES consultas independentes (mes,
+  // serie, projecao). Os testes de paridade acima so comparam `t.mes` -- este
+  // prova a SERIE (a segunda leitura) com o mesmo rigor: escopo setor ve
+  // MENOS (com ancora positiva do proprio setor) e a transferencia fica fora.
+  const e = await empresaDoPainel(db, 'Painel serie escopo');
+  const c = e.competencia;
+  const mesRef = c.slice(0, 7);
+  // Do PROPRIO setor de doSetorA (autor e o dono -- a visibilidade vem de
+  // `meus_setores()`, nao de `criado_por`, entao esta perna especificamente e provada).
+  await lancar(db, e, { tipo: 'entrada', valor: 500, data: c, setor: e.setorA });
+  // De OUTRO setor -- nao pode aparecer para doSetorA.
+  await lancar(db, e, { tipo: 'entrada', valor: 900, data: c, setor: e.setorB });
+  // Transferencia DENTRO do proprio setor, dentro da janela da serie -- as
+  // duas pernas existem mas nao podem entrar (nem em entradas nem em saidas).
+  const par = randomUUID();
+  await lancar(db, e, { tipo: 'entrada', valor: 300, data: c, setor: e.setorA, transferencia: par });
+  await lancar(db, e, { tipo: 'saida', valor: 300, data: c, setor: e.setorA, transferencia: par });
+
+  const doSetor = await totais(e.doSetorA, e.espaco, c);
+  const doMesSetor = doSetor.serie?.find((s) => s.mes_ref === mesRef);
+  // ANCORA positiva: o valor do PROPRIO setor aparece.
+  expect(doMesSetor?.entradas_cent).toBe(50_000);
+  // Nem a linha do outro setor (900) nem a transferencia (300 saida) entraram.
+  expect(doMesSetor?.saidas_cent).toBe(0);
+
+  // Paridade com o dono (ve os dois setores, nunca a transferencia): 500+900=1400.
+  const doDono = await totais(e.dono, e.espaco, c);
+  expect(doDono.serie?.find((s) => s.mes_ref === mesRef)?.entradas_cent).toBe(140_000);
+  expect(doDono.serie?.find((s) => s.mes_ref === mesRef)?.saidas_cent).toBe(0);
+});
+
+test('12.5 (Codex, fix round 1): a PROJECAO tambem recorta por escopo e tira transferencia', async () => {
+  // A terceira leitura de `transacoes` em `totais_do_painel`. Mesmo molde do
+  // teste da serie, mas na janela da projecao (mes ANTERIOR, nao efetivada).
+  const e = await empresaDoPainel(db, 'Painel projecao escopo');
+  const anterior = await dataRel(db, e.competencia, -5);
+  await lancar(db, e, { tipo: 'entrada', valor: 200, data: anterior, efetivada: false, setor: e.setorA });
+  await lancar(db, e, { tipo: 'entrada', valor: 700, data: anterior, efetivada: false, setor: e.setorB });
+  const par = randomUUID();
+  await lancar(db, e, { tipo: 'entrada', valor: 150, data: anterior, efetivada: false, setor: e.setorA, transferencia: par });
+  await lancar(db, e, { tipo: 'saida', valor: 150, data: anterior, efetivada: false, setor: e.setorA, transferencia: par });
+
+  const doSetor = await totais(e.doSetorA, e.espaco, e.competencia);
+  // ANCORA positiva: o proprio setor (200) aparece; nem o outro setor (700)
+  // nem a transferencia (150) entram no a_receber/a_pagar.
+  expect(doSetor.projecao?.a_receber_cent).toBe(20_000);
+  expect(doSetor.projecao?.a_pagar_cent).toBe(0);
+
+  const doDono = await totais(e.dono, e.espaco, e.competencia);
+  expect(doDono.projecao?.a_receber_cent).toBe(90_000);
+  expect(doDono.projecao?.a_pagar_cent).toBe(0);
+});
+
 test('7.2.2: doutrina do nulo -- nulos e competencia fora do dia 1 dao 22023; nao membro 42501', async () => {
   const e = await empresaDoPainel(db, 'Painel guardas');
   const estranho = await criarUsuario(db, { email: `estranho-${randomUUID().slice(0, 8)}@painel.local` });
