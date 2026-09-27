@@ -58,15 +58,15 @@ export function VistaResultadoCaixa({
             testId="painel-saldo-mes"
           />
           {m?.variacoes.saldo ? <LinhaDeVariacao {...m.variacoes.saldo} /> : null}
-          {verContas ? (
+          {verContas && (m === null || m.projecao !== null) ? (
             <p data-testid="painel-projetado" data-segue-o-mes className="font-dado text-xs text-text-secondary">
               projetado p/ fim do mês:{' '}
-              {m?.projecao ? (
-                <span className={m.projecao.saldoProjetado.valor >= 0 ? 'num font-semibold text-positive' : 'num font-semibold text-negative'}>
-                  {m.projecao.saldoProjetado.texto}
-                </span>
-              ) : (
+              {m === null ? (
                 <EsqueletoDeTexto largura="7ch" className="align-middle" />
+              ) : (
+                <span className={m.projecao!.saldoProjetado.valor >= 0 ? 'num font-semibold text-positive' : 'num font-semibold text-negative'}>
+                  {m.projecao!.saldoProjetado.texto}
+                </span>
               )}
             </p>
           ) : null}
@@ -83,7 +83,7 @@ export function VistaResultadoCaixa({
               valor={<ValorVivo numero={m?.saidas ?? null} metrica="saidas_do_mes" segueOMes testId="painel-saidas-mes" className="text-negative" />}
               variacao={m?.variacoes.saidas ? <LinhaDeVariacao {...m.variacoes.saidas} /> : undefined}
             />
-            {verDreAnalises ? (
+            {verDreAnalises && (m === null || m.ano !== null) ? (
               <LinhaDeRazao
                 indice="c"
                 rotulo={m?.ano?.rotulo ?? 'Acumulado no ano'}

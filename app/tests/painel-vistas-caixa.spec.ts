@@ -32,6 +32,24 @@ test('6.2: bloco 1 pronto -- saldo no texto final, recorte da variacao, projetad
   expect(html).not.toContain('>Lançar<');
 });
 
+test('fix round 2: pronto com projecao/ano null (verbo revogado na sessao, vinculo em cache ainda diz que tem) nao fica "carregando" para sempre', () => {
+  // ANCORA: o resto do corpo (saldo, entradas, rio) continua normal -- o
+  // teste discrimina SO as duas linhas afetadas, com o MESMO verContas/destino
+  // (base) que fariam a linha aparecer se o dado tivesse vindo preenchido.
+  const semProjecao = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, estado: PRONTO, modelo: modeloResultadoCaixa({ ...totaisExemplo(), projecao: null }), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+  }));
+  expect(semProjecao).toContain('data-testid="painel-saldo-mes"');
+  expect(semProjecao).toContain('data-testid="painel-entradas-mes"');
+  expect(semProjecao).not.toContain('data-testid="painel-projetado"'); // nao "carregando pra sempre": a linha some.
+  const semAno = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, estado: PRONTO, modelo: modeloResultadoCaixa({ ...totaisExemplo(), ano: null }), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+  }));
+  expect(semAno).toContain('data-testid="painel-saldo-mes"');
+  expect(semAno).toContain('Fluxo de caixa mensal'); // o rio (mesmo verbo) segue normal -- so o acumulado que falta.
+  expect(semAno).not.toContain('data-testid="painel-acumulado-ano"');
+});
+
 test('9.1: bloco 1 carregando -- a mesma grade com esqueleto, e NENHUM "R$" fabricado', () => {
   const html = renderizar(createElement(VistaResultadoCaixa, {
     ...base, estado: CARREGANDO, modelo: null, rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
