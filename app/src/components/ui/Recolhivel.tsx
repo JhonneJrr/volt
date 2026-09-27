@@ -1,7 +1,16 @@
+/** @jsxImportSource react */
+// Ver o comentário em `movimento.tsx` (D-P6): sem esta anotação, o `.tsx`
+// renderiza com o JSX-runtime FALSO do próprio Playwright.
+import { useEffect, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { m } from 'motion/react';
+import { DURACAO, MOLA_FIRME } from '../../lib/movimento';
 import type { ResumoDeBloco } from './recolhivelEstado';
+import { faseDoRecolher, painelEscondido, partesDoResumo, recolhidoEfetivo } from './recolhivelEstado';
+import type { FaseDoRecolher } from './recolhivelEstado';
 import { useBlocoRecolhido } from './useBlocosRecolhidos';
+import { useMenosMovimento } from './useMenosMovimento';
 import { cn } from './utils';
 
 export interface RecolhivelProps {
@@ -20,11 +29,20 @@ export interface RecolhivelProps {
   resumo: ResumoDeBloco;
   /** O corpo do bloco. Continua montado quando recolhido. */
   children: ReactNode;
+  /** MODO CONTROLADO (Painel, §5.6): com esta prop o `localStorage` nem é lido. */
+  recolhido?: boolean;
+  /** Obrigatória junto de `recolhido`: quem guarda o estado (o banco, no Painel). */
+  aoAlternar?: () => void;
+  /** A variante ANIMADA: o corpo esmaece e só depois some; exige `ProvedorDeMovimento` acima. */
+  animado?: boolean;
+  /** O número-chave que viaja entre o corpo e o resumo (`layoutId`). */
+  chaveDoResumo?: { texto: string; layoutId: string } | null;
 }
 
 /**
- * Recolher e expandir um bloco (spec 2026-09-21 §6). Padrão Disclosure: um
- * botão nativo com `aria-expanded` / `aria-controls`, e um painel.
+ * Recolher e expandir um bloco (spec 2026-09-21 §6; evoluído em
+ * 2026-09-26-painel-novo §5.6). Padrão Disclosure: um botão nativo com
+ * `aria-expanded` / `aria-controls`, e um painel.
  *
  * ── Por que devolve um FRAGMENTO ────────────────────────────────────────────
  * A `<section data-bloco="…" className="flex flex-col gap-3">` de cada bloco
@@ -62,6 +80,16 @@ export interface RecolhivelProps {
  * aria-labelledby="t-…">` que já existe é a região rotulada, e duplicar faria
  * o leitor de tela anunciar o mesmo nome aninhado (spec §6.2).
  *
+ * ── Modo controlado e variante animada (Painel novo, §5.6, D6) ──────────────
+ * Sem `recolhido`/`aoAlternar`, o comportamento é EXATAMENTE o de sempre: o
+ * hook do `localStorage` é assinado sempre (hook não se chama por condição),
+ * e `recolhidoEfetivo` simplesmente devolve o valor dele. Com as props, o
+ * armazenamento nem é lido — é assim que Contas (não controlado) e o Painel
+ * (controlado) compartilham o mesmo componente sem um pisar no outro (R6).
+ * `animado` troca a região estática por `CorpoAnimado`, que esmaece por
+ * `opacity` e só DEPOIS da transição vai para `hidden` — a mesma trava, só que
+ * adiada até `onAnimationComplete`.
+ *
  * ── Decisão visual (skill `impeccable`, modo Operate) ───────────────────────
  * Familiaridade vence invenção num painel de trabalho: a seta é a de
  * disclosure de sempre — `ChevronRight`, que gira 90° quando aberto —, em
@@ -71,8 +99,15 @@ export interface RecolhivelProps {
  * O resumo é dado, não título: `font-dado`, 12px, caixa normal, sem tracking
  * — a caixa alta espaçada da legenda é ilegível para uma frase com valores.
  */
-export function Recolhivel({ tela, bloco, idDoCabecalho, cabecalho, resumo, children }: RecolhivelProps): ReactElement {
-  const { recolhido, alternar } = useBlocoRecolhido(tela, bloco);
+export function Recolhivel({
+  tela, bloco, idDoCabecalho, cabecalho, resumo, children,
+  recolhido: controlado, aoAlternar, animado = false, chaveDoResumo = null,
+}: RecolhivelProps): ReactElement {
+  //  O store de sempre é assinado SEMPRE (hook não se chama por condição); com
+  //  o modo controlado, o valor dele simplesmente não é usado.
+  const doArmazenamento = useBlocoRecolhido(tela, bloco);
+  const recolhido = recolhidoEfetivo(controlado, () => doArmazenamento.recolhido);
+  const alternar = aoAlternar ?? doArmazenamento.alternar;
   const idDaRegiao = `regiao-${tela}-${bloco}`;
 
   return (
@@ -105,13 +140,41 @@ export function Recolhivel({ tela, bloco, idDoCabecalho, cabecalho, resumo, chil
         </button>
         <div className="min-w-0 flex-1">
           {cabecalho}
-          {recolhido ? <LinhaDeResumo bloco={bloco} resumo={resumo} /> : null}
+          {recolhido ? <LinhaDeResumo bloco={bloco} resumo={resumo} chave={animado ? chaveDoResumo : null} /> : null}
         </div>
       </div>
-      <div id={idDaRegiao} hidden={recolhido} className="flex flex-col gap-3 [&[hidden]]:hidden">
-        {children}
-      </div>
+      {animado ? (
+        <CorpoAnimado idDaRegiao={idDaRegiao} recolhido={recolhido}>
+          {children}
+        </CorpoAnimado>
+      ) : (
+        <div id={idDaRegiao} hidden={recolhido} className="flex flex-col gap-3 [&[hidden]]:hidden">
+          {children}
+        </div>
+      )}
     </>
+  );
+}
+
+/** A variante animada: esmaece (`opacity`) e SÓ DEPOIS vai para `display: none`. */
+function CorpoAnimado({ idDaRegiao, recolhido, children }: { idDaRegiao: string; recolhido: boolean; children: ReactNode }) {
+  const menos = useMenosMovimento();
+  const [fase, setFase] = useState<FaseDoRecolher>(recolhido ? 'fechado' : 'aberto');
+  useEffect(() => {
+    setFase((f) => faseDoRecolher(f, recolhido ? 'recolher' : 'expandir'));
+  }, [recolhido]);
+  return (
+    <m.div
+      id={idDaRegiao}
+      hidden={painelEscondido(fase)}
+      className="flex flex-col gap-3 [&[hidden]]:hidden"
+      initial={false}
+      animate={{ opacity: fase === 'fechando' || fase === 'fechado' ? 0 : 1 }}
+      transition={{ duration: (menos ? DURACAO.rapida : DURACAO.base) / 1000 }}
+      onAnimationComplete={() => setFase((f) => faseDoRecolher(f, 'terminou'))}
+    >
+      {children}
+    </m.div>
   );
 }
 
@@ -122,10 +185,24 @@ export function Recolhivel({ tela, bloco, idDoCabecalho, cabecalho, resumo, chil
  *  `display: none` e o `role="alert"` dele sai da árvore de acessibilidade:
  *  sem papel aqui, um erro ficaria MUDO para o leitor de tela justamente
  *  quando o bloco está fechado. Erro é `alert`; "apurando…" é `status`
- *  (educado, sem interromper); o resumo pronto é dado, sem papel. */
-function LinhaDeResumo({ bloco, resumo }: { bloco: string; resumo: ResumoDeBloco }) {
+ *  (educado, sem interromper); o resumo pronto é dado, sem papel.
+ *
+ *  ── A chave que viaja (§5.6, §9.6) ──────────────────────────────────────
+ *  `chave` só chega diferente de `null` na variante animada (o Painel — ver
+ *  `animado ? chaveDoResumo : null` acima). A tela de Contas nunca desenha
+ *  `m.strong`: nenhum `m.*` roda fora do `ProvedorDeMovimento`. */
+function LinhaDeResumo({
+  bloco,
+  resumo,
+  chave,
+}: {
+  bloco: string;
+  resumo: ResumoDeBloco;
+  chave: { texto: string; layoutId: string } | null;
+}) {
   const texto =
     resumo.estado === 'pronto' ? resumo.texto : resumo.estado === 'erro' ? 'não consegui apurar agora' : 'apurando…';
+  const partes = resumo.estado === 'pronto' ? partesDoResumo(texto, chave?.texto ?? null) : null;
   return (
     <p
       data-resumo={bloco}
@@ -135,7 +212,17 @@ function LinhaDeResumo({ bloco, resumo }: { bloco: string; resumo: ResumoDeBloco
         resumo.estado === 'erro' ? 'text-negative' : resumo.estado === 'carregando' ? 'text-text-muted' : 'text-text-secondary',
       )}
     >
-      {texto}
+      {partes !== null && chave !== null ? (
+        <>
+          {partes.antes}
+          <m.strong layoutId={chave.layoutId} transition={MOLA_FIRME} className="font-semibold text-text-primary">
+            {partes.chave}
+          </m.strong>
+          {partes.depois}
+        </>
+      ) : (
+        texto
+      )}
     </p>
   );
 }

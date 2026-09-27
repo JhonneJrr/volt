@@ -1,3 +1,7 @@
+/** @jsxImportSource react */
+// Ver o comentário em `movimento.tsx` (D-P6): sem esta anotação, o `.tsx`
+// renderiza com o JSX-runtime FALSO do próprio Playwright. Precisa daqui a
+// partir da Task 12, primeira que renderiza `GlassCard` em Node via `renderizar()`.
 import { forwardRef } from 'react';
 import type { HTMLAttributes } from 'react';
 import { cn } from './utils';

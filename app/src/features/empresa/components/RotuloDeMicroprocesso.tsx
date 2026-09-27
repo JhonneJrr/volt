@@ -1,3 +1,8 @@
+/** @jsxImportSource react */
+// Ver o comentário em `components/ui/movimento.tsx` (D-P6): sem esta
+// anotação, o `.tsx` renderiza com o JSX-runtime FALSO do próprio Playwright.
+// Precisa daqui a partir da Task 12, primeira que renderiza este componente em
+// Node via `renderizar()` (dentro de `BlocoDoPainel`).
 export interface RotuloDeMicroprocessoProps {
   /** O número do Mapa de Processos, ex.: `2.4` ou `12.1–12.3`. */
   codigo: string;

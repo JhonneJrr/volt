@@ -65,3 +65,42 @@ export function gravarBlocoRecolhido(tela: string, bloco: string, recolhido: boo
     // Preferência cosmética não vale uma exceção que sobe até o render.
   }
 }
+
+/**
+ * O MODO CONTROLADO (Painel novo, spec 2026-09-26-painel-novo §5.6): com a
+ * prop, o armazenamento NEM é lido; sem ela, o de sempre — é assim que a tela
+ * de Contas continua idêntica (R6).
+ */
+export function recolhidoEfetivo(controlado: boolean | undefined, lerArmazenado: () => boolean): boolean {
+  return controlado ?? lerArmazenado();
+}
+
+/**
+ * As fases da variante ANIMADA. O corpo esmaece (`opacity`) e SÓ DEPOIS vai
+ * para `display: none` — continua montado, com as consultas vivas.
+ */
+export type FaseDoRecolher = 'aberto' | 'fechando' | 'fechado' | 'abrindo';
+
+export function faseDoRecolher(fase: FaseDoRecolher, evento: 'recolher' | 'expandir' | 'terminou'): FaseDoRecolher {
+  if (evento === 'recolher') return fase === 'fechado' ? 'fechado' : 'fechando';
+  if (evento === 'expandir') return fase === 'aberto' ? 'aberto' : 'abrindo';
+  if (fase === 'fechando') return 'fechado';
+  if (fase === 'abrindo') return 'aberto';
+  return fase;
+}
+
+export function painelEscondido(fase: FaseDoRecolher): boolean {
+  return fase === 'fechado';
+}
+
+/**
+ * A chave DENTRO do resumo (§5.6, §9.6): o resumo pronto começa por um prefixo
+ * e contém a MESMA string do número-líder; é ela que viaja. Sem a chave no
+ * texto (ou sem chave — o Consultor), `null`: o resumo é texto corrido.
+ */
+export function partesDoResumo(texto: string, chave: string | null): { antes: string; chave: string; depois: string } | null {
+  if (chave === null) return null;
+  const i = texto.indexOf(chave);
+  if (i < 0) return null;
+  return { antes: texto.slice(0, i), chave, depois: texto.slice(i + chave.length) };
+}

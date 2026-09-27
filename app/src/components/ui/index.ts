@@ -47,3 +47,11 @@ export {
 export {
   useBlocoRecolhido, useControleDeBlocos, expandirBloco, recolherTodos,
 } from './useBlocosRecolhidos';
+export { recolhidoEfetivo, faseDoRecolher, painelEscondido, partesDoResumo } from './recolhivelEstado';
+export type { FaseDoRecolher } from './recolhivelEstado';
+export { NumeroVivo } from './NumeroVivo';
+export type { NumeroVivoProps } from './NumeroVivo';
+export { Esqueleto, EsqueletoDeTexto } from './Esqueleto';
+export { ProvedorDeMovimento } from './movimento';
+export { useMenosMovimento } from './useMenosMovimento';
+export { useApareceu } from './useApareceu';
