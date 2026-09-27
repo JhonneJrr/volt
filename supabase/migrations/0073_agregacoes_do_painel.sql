@@ -1429,6 +1429,7 @@ declare
   v_sig      text;
   v_leituras integer;
   v_perna    integer;
+  v_idx      record;
 begin
   -- M1. Cada funcao existe com UMA assinatura (sobrecarga calada, 0071:767-769).
   foreach v_nome in array c_publicas || c_auxiliares loop
@@ -1561,16 +1562,45 @@ begin
     raise exception '0073 M8: resumo_de_faturamento nao soma fatura_itens em codigo';
   end if;
 
-  -- M9. Os indices que a medida (7.2.4) pediu (>300ms) existem.
-  if not exists (select 1 from pg_class where relname = 'idx_transacoes_pendentes_painel' and relkind = 'i') then
-    raise exception '0073 M9: indice idx_transacoes_pendentes_painel ausente';
-  end if;
-  if not exists (select 1 from pg_class where relname = 'idx_faturas_emitidas_painel' and relkind = 'i') then
-    raise exception '0073 M9: indice idx_faturas_emitidas_painel ausente';
-  end if;
-  if not exists (select 1 from pg_class where relname = 'idx_cobrancas_a_faturar_painel' and relkind = 'i') then
-    raise exception '0073 M9: indice idx_cobrancas_a_faturar_painel ausente';
-  end if;
+  -- M9 (fix round 1, achado 2 do Codex). Os indices que a medida (7.2.4)
+  -- pediu (>300ms) tem a FORMA exigida -- nao so o NOME: a mesma TABELA
+  -- (via indrelid, nao `like` no nome), as MESMAS COLUNAS NA MESMA ORDEM
+  -- (via indkey + pg_attribute, nao o texto de `pg_get_indexdef`) e o
+  -- PREDICADO PARCIAL certo (via `pg_get_expr(indpred, indrelid)`). Um
+  -- indice homonimo em outra tabela ou coluna, ou sem o `where`, falha aqui
+  -- -- so olhar nome + relkind (a versao anterior) deixava passar os tres.
+  --  O REGEX DO PREDICADO E TOLERANTE A ESPACO E PARENTESE, NAO AO TEXTO: o
+  -- deparse de `pg_get_expr` muda de parenteses entre PG 18.3 (PGlite) e
+  -- 17.6 (producao) -- a mesma familia de tolerancia que a 0071 usa para
+  -- `pg_get_expr` de policy (0071:1824-1830, `(public\.)?` e `\s+`).
+  for v_idx in
+    select * from (values
+      ('idx_transacoes_pendentes_painel', 'transacoes', 'espaco_id,tipo,data',
+       '\(?NOT\s+efetivada\)?\s+AND\s+\(?transferencia_id\s+IS\s+NULL\)?'),
+      ('idx_faturas_emitidas_painel', 'faturas', 'espaco_id,emitida_em',
+       'status\s*=\s*''emitida''(::\w+)?'),
+      ('idx_cobrancas_a_faturar_painel', 'contrato_cobrancas', 'espaco_id,vencimento',
+       '\(?faturada_em\s+IS\s+NULL\)?\s+AND\s+\(?cancelada_em\s+IS\s+NULL\)?')
+    ) as x(nome, tabela, colunas, pred_regex)
+  loop
+    select count(*) into v_n
+      from pg_index i
+      join pg_class ci on ci.oid = i.indexrelid
+      join pg_class ct on ct.oid = i.indrelid
+      join pg_namespace n on n.oid = ct.relnamespace
+     where n.nspname = 'public'
+       and ci.relname = v_idx.nome
+       and ct.relname = v_idx.tabela
+       and i.indpred is not null
+       and (select pg_catalog.string_agg(a.attname, ',' order by k.ord)
+              from unnest(i.indkey) with ordinality as k(attnum, ord)
+              join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum) = v_idx.colunas
+       and pg_catalog.pg_get_expr(i.indpred, i.indrelid) ~* v_idx.pred_regex;
+    if v_n <> 1 then
+      raise exception '0073 M9: indice % nao tem a forma esperada (tabela %, colunas %, predicado parcial)',
+        v_idx.nome, v_idx.tabela, v_idx.colunas;
+    end if;
+  end loop;
 end $$;
 
 commit;

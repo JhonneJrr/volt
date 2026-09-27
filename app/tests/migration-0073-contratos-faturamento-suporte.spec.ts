@@ -186,6 +186,30 @@ test('10.2 (achado 3): a faturar nos TRES recortes -- mes, anteriores e ate o fi
   });
 });
 
+test('R1 (fix round 1, achado 1 Codex): a_faturar por escopo de SETOR -- cobranca do proprio setor conta, de outro setor NAO; sem ver_contratos, null', async () => {
+  const e = await empresaDoPainel(db, 'Painel a faturar escopo');
+  const membro = await membroDoPainel(db, e.espaco, { escopo: 'setor', setor: e.setorA, verbos: ['lancar', 'ver_faturamento', 'ver_contratos'] });
+  const meu = await contrato(db, e, { setor: e.setorA });
+  const alheio = await contrato(db, e, { setor: e.setorB });
+  // ANCORA POSITIVA: valores distintos, os dois no mesmo recorte (mes ativo), para o
+  // leak nao se escoder atras de uma janela diferente.
+  await cobranca(db, e, { contrato: meu, numero: 1, competencia: e.competencia, vencimento: await dataRel(db, e.competencia, 9), valor: 500 });
+  await cobranca(db, e, { contrato: alheio, numero: 1, competencia: e.competencia, vencimento: await dataRel(db, e.competencia, 9), valor: 900 });
+  const r = await faturamento(membro, e);
+  // O membro de escopo SETOR so alcanca a cobranca do PROPRIO setor, nos TRES recortes.
+  expect(r.a_faturar).toEqual({
+    mes: { quantidade: 1, valor_cent: 50_000 },
+    anteriores: { quantidade: 0, valor_cent: 0 },
+    ate_fim_do_mes_corrente: { quantidade: 1, valor_cent: 50_000, mais_antigo: await dataRel(db, e.competencia, 9) },
+  });
+  // PARIDADE/ANCORA: o dono (escopo tudo) alcanca as DUAS -- prova que a cobranca
+  // de outro setor existe e so nao aparece para o membro por causa do escopo.
+  expect((await faturamento(e.dono, e)).a_faturar!.mes).toEqual({ quantidade: 2, valor_cent: 140_000 });
+  // D32: o MESMO escopo de setor, mas sem ver_contratos, recebe a_faturar NULO.
+  const soFat = await membroDoPainel(db, e.espaco, { escopo: 'setor', setor: e.setorA, verbos: ['lancar', 'ver_faturamento'] });
+  expect((await faturamento(soFat, e)).a_faturar).toBeNull();
+});
+
 test('D32/10.2: sem ver_contratos, a_faturar e NULL e o item das cobrancas NAO vem (nem com zero)', async () => {
   const e = await empresaDoPainel(db, 'Painel sem contratos');
   const soFat = await membroDoPainel(db, e.espaco, { escopo: 'tudo', setor: e.setorA, verbos: ['lancar', 'ver_faturamento'] });
