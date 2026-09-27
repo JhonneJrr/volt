@@ -116,7 +116,7 @@ export function periodoDeComparacao(competencia: DataISO, hoje: DataISO): Period
   };
 }
 
-const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'] as const;
+export const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'] as const;
 
 function trecho(de: DataISO, ate: DataISO): string {
   const d = partes(de);

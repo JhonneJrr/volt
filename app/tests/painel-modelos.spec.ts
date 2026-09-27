@@ -1,0 +1,160 @@
+/**
+ * Os modelos dos blocos do Painel (spec 2026-09-26-painel-novo §6.1-§6.11).
+ * Cada caso responde: consegue ficar vermelho? por qual entrada?
+ */
+import { expect, test } from 'playwright/test';
+import {
+  modeloCaixa,
+  modeloFaturamento,
+  modeloLancamentos,
+  modeloOrcamento,
+  modeloResultado,
+  modeloResultadoCaixa,
+  modeloSuporte,
+  modeloVendas,
+  realcarNumeros,
+  recorteDe,
+  variacaoDe,
+  variacaoEmPp,
+} from '../src/features/empresa/components/painel/modelosDosBlocos';
+import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
+import type { Transacao } from '../src/types';
+import {
+  orcadoExemplo,
+  resumoDeContasExemplo,
+  resumoDeFaturamentoExemplo,
+  resumoDeSuporteExemplo,
+  resumoDeVendasExemplo,
+  totaisExemplo,
+} from './helpers/painelRespostas';
+
+test('6.1: o recorte vai no rotulo -- mes corrente "1–27/09 vs 1–27/08", mes passado "vs ago", futuro nenhum', () => {
+  expect(recorteDe({ competencia: '2026-09-01', hoje: '2026-09-27' })).toBe('1–27/09 vs 1–27/08');
+  expect(recorteDe({ competencia: '2026-09-01', hoje: '2026-10-03' })).toBe('vs ago');
+  expect(recorteDe({ competencia: '2026-11-01', hoje: '2026-09-27' })).toBeNull();
+});
+
+test('6.1/D9: variacao em % -- despesa que sobe e negativa; anterior zero e "—"; inversao vira texto', () => {
+  const despesa = variacaoDe('saidas_do_mes', 2_300_000, 2_000_000, 'r');
+  expect(despesa).toEqual({ texto: '15,0%', direcao: 'sobe', tom: 'negativo', recorte: 'r' });
+  expect(variacaoDe('entradas_do_mes', 500, 0, 'r')).toEqual({ texto: '—', direcao: 'igual', tom: null, recorte: 'r' });
+  // Review Focus 3: prejuizo que virou lucro nao e "+250%", e "saiu do vermelho", na cor do bom.
+  expect(variacaoDe('saldo_do_mes', 50_000, -100_000, 'r')).toEqual({
+    texto: 'saiu do vermelho', direcao: 'sobe', tom: 'positivo', recorte: 'r',
+  });
+  expect(variacaoDe('saldo_do_mes', -100_000, 50_000, 'r').texto).toBe('entrou no vermelho');
+});
+
+test('6.1: margem, taxa e % no SLA comparam em p.p.; sem base nao ha linha', () => {
+  expect(variacaoEmPp('margem', 0.5, 0.476, 'r')).toEqual({ texto: '2,4 p.p.', direcao: 'sobe', tom: 'positivo', recorte: 'r' });
+  expect(variacaoEmPp('pct_no_sla', null, 0.8, 'r')).toBeNull();
+});
+
+test('6.2: bloco 1 -- saldo, 7o ponto do rio com a projecao, acumulado do ano rotulado ate o mes ativo', () => {
+  const m = modeloResultadoCaixa(totaisExemplo());
+  expect(m.saldo).toEqual({ valor: 2_500_000, texto: formatarCentavos(2_500_000) });
+  expect(m.serie).toHaveLength(6);
+  expect(m.serie?.[5]).toEqual({ mesRef: '2026-09', rotulo: 'set', entradas: 50_000, saidas: 25_000 });
+  // O 7o ponto = ultimo real + a_receber / a_pagar (blocosDeTendencia.tsx:105-117).
+  expect(m.projecaoDoRio).toEqual({ entradas: 58_000, saidas: 28_000 });
+  expect(m.ano?.rotulo).toBe('Acumulado em 2026 (jan–set)');
+  expect(m.variacoes.saldo?.recorte).toBe('1–27/09 vs 1–27/08');
+});
+
+test('6.2: sem ver_contas (projecao null) nao ha 7o ponto nem linha de projetado; projecao zerada tambem nao', () => {
+  const semContas = { ...totaisExemplo(), projecao: null };
+  expect(modeloResultadoCaixa(semContas).projecaoDoRio).toBeUndefined();
+  expect(modeloResultadoCaixa(semContas).projecao).toBeNull();
+  const zerada = { ...totaisExemplo(), projecao: { a_receber_cent: 0, a_pagar_cent: 0, saldo_projetado_cent: 2_500_000 } };
+  // ANCORA: com projecao nao-nula o bloco TEM a linha de projetado...
+  expect(modeloResultadoCaixa(zerada).projecao).not.toBeNull();
+  // ...mas o rio nao ganha um 7o ponto identico ao 6o.
+  expect(modeloResultadoCaixa(zerada).projecaoDoRio).toBeUndefined();
+});
+
+test('Review Focus 1: competencia de janeiro -- acumulado "jan–jan" e rotulo curto do rio atravessando o ano', () => {
+  const t = totaisExemplo();
+  const jan = {
+    ...t, competencia: '2027-01-01', hoje: '2027-01-15', comparacao: null,
+    serie: [
+      { mes_ref: '2026-08', entradas_cent: 1, saidas_cent: 0 }, { mes_ref: '2026-09', entradas_cent: 1, saidas_cent: 0 },
+      { mes_ref: '2026-10', entradas_cent: 1, saidas_cent: 0 }, { mes_ref: '2026-11', entradas_cent: 1, saidas_cent: 0 },
+      { mes_ref: '2026-12', entradas_cent: 1, saidas_cent: 0 }, { mes_ref: '2027-01', entradas_cent: 1, saidas_cent: 0 },
+    ],
+  };
+  const m = modeloResultadoCaixa(jan);
+  expect(m.ano?.rotulo).toBe('Acumulado em 2027 (jan–jan)');
+  expect(m.serie?.map((p) => p.rotulo)).toEqual(['ago', 'set', 'out', 'nov', 'dez', 'jan']);
+});
+
+test('6.3: caixa -- chave e o efetivado; proximo leva a fila da aba certa', () => {
+  const m = modeloCaixa(resumoDeContasExemplo());
+  expect(m.emContas.texto).toBe(formatarCentavos(12_345_678));
+  expect(m.primeiraNegativa).toBeNull();
+  expect(m.proximos[0]).toMatchObject({ descricao: 'Aluguel', destino: '/empresa/contas?aba=pagar#bloco-titulos' });
+  expect(m.proximos[1]).toMatchObject({ descricao: 'Cliente Acme', destino: '/empresa/contas?aba=receber#bloco-titulos' });
+});
+
+test('6.4: resultado -- margem e a fracao de cada setor; receita zero da margem null', () => {
+  const m = modeloResultado(totaisExemplo());
+  expect(m.margem).toBe(0.5);
+  expect(m.porSetor?.linhas.map((l) => l.fracao)).toEqual([0.6, 0.28, 0.12]);
+  const semReceita = { ...totaisExemplo(), mes: { receita_cent: 0, despesa_cent: 100, saldo_cent: -100, quantidade: 1 } };
+  expect(modeloResultado(semReceita).margem).toBeNull();
+});
+
+test('6.6: vendas -- ticket medio do banco dividido no cliente; nenhum pedido da ticket null', () => {
+  expect(modeloVendas(resumoDeVendasExemplo()).ticket?.valor).toBe(3_000_000);
+  const vazio = { ...resumoDeVendasExemplo(), mes: { aprovados_quantidade: 0, aprovados_valor_cent: 0, comissoes_cent: 0 } };
+  expect(modeloVendas(vazio).ticket).toBeNull();
+});
+
+test('6.8/5.4: faturamento -- atrasadas so no mes corrente e com quantidade > 0; horas sem valor-hora sem R$', () => {
+  const r = resumoDeFaturamentoExemplo();
+  expect(modeloFaturamento(r, { ehMesCorrente: true, nomeDoMes: 'setembro' }).atrasadas?.quantidade).toBe(1);
+  expect(modeloFaturamento(r, { ehMesCorrente: false, nomeDoMes: 'agosto' }).atrasadas).toBeNull();
+  const semAnteriores = { ...r, a_faturar: { ...r.a_faturar!, anteriores: { quantidade: 0, valor_cent: 0 } } };
+  expect(modeloFaturamento(semAnteriores, { ehMesCorrente: true, nomeDoMes: 'setembro' }).atrasadas).toBeNull();
+  const semValorHora = { ...r, horas: { avulsos_minutos: 600, excedente_minutos: 90, valor_cent: null } };
+  const h = modeloFaturamento(semValorHora, { ehMesCorrente: true, nomeDoMes: 'setembro' }).horas;
+  expect(h).toEqual({ minutos: 690, texto: '11,5', valor: null });
+  // Sem ver_contratos / sem faturar: as linhas somem, nunca "R$ 0,00".
+  const semPartes = { ...r, a_faturar: null, horas: null };
+  const m = modeloFaturamento(semPartes, { ehMesCorrente: true, nomeDoMes: 'setembro' });
+  expect([m.aFaturarNoMes, m.atrasadas, m.horas]).toEqual([null, null, null]);
+});
+
+test('6.9: suporte -- os quatro segmentos fecham o total; % no SLA; nenhum resolvido da "—"', () => {
+  const m = modeloSuporte(resumoDeSuporteExemplo());
+  expect(m.segmentos.reduce((s, x) => s + x.quantidade, 0)).toBe(m.abertos);
+  expect(m.pctNoSla.texto).toBe('90,0%');
+  const semResolvido = { ...resumoDeSuporteExemplo(), mes: { resolvidos_cumprido: 0, resolvidos_com_atraso: 0 } };
+  expect(modeloSuporte(semResolvido).pctNoSla).toEqual({ valor: null, texto: '—' });
+});
+
+test('6.11: orcamento -- os 4 maiores por ORCADO e "3 de 4" dentro do teto; sem centro, vazio que explica', () => {
+  const m = modeloOrcamento(orcadoExemplo(), 'setembro');
+  expect(m.centros.map((c) => c.setor_id)).toEqual(['setor-operacoes', 'setor-comercial', 'setor-ti', 'setor-rh']);
+  expect(m.chave).toBe('3 de 4');
+  expect(m.centros[0]?.estourou).toBe(true);
+  const vazio = modeloOrcamento({ ...orcadoExemplo(), centros: [] }, 'setembro');
+  expect(vazio.vazio).toBe(true);
+});
+
+test('6.11: lancamentos -- o ultimo e o mais recente registrado; sem lancamento, ultimo null', () => {
+  const t = (id: string, criado: string, valor: number): Transacao => ({
+    id, espaco_id: 'e', criado_em: criado, atualizado_em: '', conta_id: 'c', categoria_id: null, valor, tipo: 'saida',
+    descricao: `D ${id}`, data: '2026-09-10', origem: 'manual', origem_metadata: null, boleto_url: null, efetivada: true,
+    criado_por: null, setor_id: null, transferencia_id: null, fornecedor_id: null,
+  });
+  const m = modeloLancamentos([t('a', '2026-09-10T10:00:00Z', 10), t('b', '2026-09-11T10:00:00Z', 25.5)], 42, 'setembro');
+  expect(m.ultimo).toEqual({ valor: { valor: 2_550, texto: formatarCentavos(2_550) }, descricao: 'D b', tipo: 'saida' });
+  expect(modeloLancamentos([], 0, 'setembro').ultimo).toBeNull();
+});
+
+test('8.4: o consultor realca os numeros do insight', () => {
+  const partes = realcarNumeros('Aluguel subiu 12,5% e custou R$ 1.234,56 este mês.');
+  expect(partes.filter((p) => p.numero).map((p) => p.texto)).toEqual(['12,5%', 'R$ 1.234,56']);
+  // ANCORA: o texto inteiro e reconstruido sem perda.
+  expect(partes.map((p) => p.texto).join('')).toBe('Aluguel subiu 12,5% e custou R$ 1.234,56 este mês.');
+});
