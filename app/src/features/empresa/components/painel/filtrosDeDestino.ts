@@ -113,3 +113,47 @@ export function contagemDoHoje(
   if (resumo === null || resumo === undefined) return null;
   return resumo.pendencias.find((i) => i.id === id)?.quantidade ?? null;
 }
+
+/**
+ * Fix round 1 (achado Codex, Task 22): o padrão que se repetiu em quatro
+ * telas de destino -- um recorte que filtra a lista bruta usando OUTRA
+ * consulta (o hoje do espaço, os vínculos/cargos da alçada) checava só se ela
+ * tinha `data`/estava carregando, nunca se ela tinha FALHADO. Erro virava
+ * "trate como se não houvesse filtro" (mostra a lista inteira) ou, pior,
+ * "trate autor não encontrado como esperando aprovação" — as duas mentiras
+ * de domínio que a revisão pegou.
+ */
+export type EstadoDeDependencia = 'carregando' | 'erro' | 'pronto';
+
+/** O estado de uma consulta (React Query) traduzido para as três respostas que importam aqui. */
+export function estadoDaConsulta(consulta: { isPending: boolean; isError: boolean }): EstadoDeDependencia {
+  if (consulta.isPending) return 'carregando';
+  if (consulta.isError) return 'erro';
+  return 'pronto';
+}
+
+/**
+ * Combina VÁRIAS dependências do mesmo recorte (ex.: vínculos E cargos, para
+ * a alçada de desconto): carregando se qualquer uma carrega, erro se
+ * qualquer uma falhou (e nenhuma ainda carrega), pronto só quando TODAS
+ * responderam sem erro.
+ */
+export function combinarEstados(...estados: readonly EstadoDeDependencia[]): EstadoDeDependencia {
+  if (estados.some((e) => e === 'carregando')) return 'carregando';
+  if (estados.some((e) => e === 'erro')) return 'erro';
+  return 'pronto';
+}
+
+/** O estado que a tela vira, com filtro DO HOJE ativo, quando a dependência do recorte está `carregando`. */
+export type EstadoDoRecorte = 'sem_filtro' | EstadoDeDependencia;
+
+/**
+ * A regra única do fix round 1: sem filtro na URL, a tela é a de sempre
+ * (`'sem_filtro'`, nada muda). Com filtro ativo, a tela SEGUE o estado da
+ * dependência — nunca mostra a lista bruta sob o rótulo de filtro
+ * (`'carregando'`/`'erro'` fecham a lista) nem inventa "nenhum resultado"
+ * enquanto a dependência não respondeu.
+ */
+export function estadoDoRecorte(filtroAtivo: boolean, estadoDaDependencia: EstadoDeDependencia): EstadoDoRecorte {
+  return filtroAtivo ? estadoDaDependencia : 'sem_filtro';
+}

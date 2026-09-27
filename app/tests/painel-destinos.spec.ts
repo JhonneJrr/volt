@@ -13,9 +13,12 @@ import {
 } from '../src/features/empresa/components/painel/destinosDoHoje';
 import {
   cartaoNoRecorte,
+  combinarEstados,
   contagemDoHoje,
   contratoNoRecorte,
   esperaAprovacaoDeDesconto,
+  estadoDaConsulta,
+  estadoDoRecorte,
   listaParcial,
   oportunidadeComFechamentoVencido,
   tituloNoRecorte,
@@ -154,4 +157,74 @@ test('D33: aviso de lista parcial so quando a lista chega MENOR que a contagem d
   expect(contagemDoHoje(resumo, 'contas.pagar_vencidos')).toBe(1234);
   expect(contagemDoHoje(resumo, 'contas.receber_vencidos')).toBeNull();
   expect(contagemDoHoje(undefined, 'contas.pagar_vencidos')).toBeNull();
+});
+
+// ── Fix round 1 (achado Codex): recorte que depende de OUTRA consulta ───────
+
+test('fix round 1: estadoDaConsulta -- carregando vence erro, senao pronto', () => {
+  expect(estadoDaConsulta({ isPending: true, isError: false })).toBe('carregando');
+  // ANCORA POSITIVA (o achado da revisao): isPending false E isError true e' ERRO, nunca "pronto".
+  expect(estadoDaConsulta({ isPending: false, isError: true })).toBe('erro');
+  // isPending true E isError true -- carregando vence (a consulta ainda nao desistiu).
+  expect(estadoDaConsulta({ isPending: true, isError: true })).toBe('carregando');
+  expect(estadoDaConsulta({ isPending: false, isError: false })).toBe('pronto');
+});
+
+test('fix round 1: combinarEstados -- qualquer carregando vence; sem carregando, qualquer erro vence; senao pronto', () => {
+  expect(combinarEstados('pronto', 'carregando')).toBe('carregando');
+  expect(combinarEstados('erro', 'carregando')).toBe('carregando');
+  expect(combinarEstados('pronto', 'erro')).toBe('erro');
+  expect(combinarEstados('pronto', 'pronto')).toBe('pronto');
+  expect(combinarEstados('pronto')).toBe('pronto');
+});
+
+test('fix round 1: estadoDoRecorte -- sem filtro e sempre sem_filtro; com filtro, segue a dependencia literal', () => {
+  expect(estadoDoRecorte(false, 'erro')).toBe('sem_filtro');
+  expect(estadoDoRecorte(false, 'carregando')).toBe('sem_filtro');
+  expect(estadoDoRecorte(true, 'carregando')).toBe('carregando');
+  expect(estadoDoRecorte(true, 'erro')).toBe('erro');
+  expect(estadoDoRecorte(true, 'pronto')).toBe('pronto');
+});
+
+test('fix round 1 (item 3/4/5 -- Oportunidades, Cartao, Contratos): a formula ANTIGA (hoje === null) confundia carregando com erro -- as duas caiam no mesmo ramo de "mostrar tudo"', () => {
+  const hojeCarregando = { hoje: null as string | null, isPending: true, isError: false };
+  const hojeComErro = { hoje: null as string | null, isPending: false, isError: true };
+  // cópia temporária da checagem antiga (CartaoDeCredito.tsx/OportunidadesDoEspaco.tsx/ContratosPage.tsx
+  // antes do fix): so perguntava "hoje === null", entao carregando e erro eram INDISTINGUIVEIS.
+  const mostraTudoNaFormulaAntiga = (h: { hoje: string | null }) => h.hoje === null;
+  expect(mostraTudoNaFormulaAntiga(hojeCarregando)).toBe(true); // vermelho: carregando cai em "mostra tudo"
+  expect(mostraTudoNaFormulaAntiga(hojeComErro)).toBe(true); // vermelho: erro TAMBEM cai em "mostra tudo"
+  // a nova (estadoDoRecorte + estadoDaConsulta) distingue os dois -- nenhum dos dois e' 'pronto'
+  // (o unico estado em que a tela filtra e mostra a lista de verdade).
+  expect(estadoDoRecorte(true, estadoDaConsulta(hojeCarregando))).toBe('carregando');
+  expect(estadoDoRecorte(true, estadoDaConsulta(hojeComErro))).toBe('erro');
+  expect(estadoDoRecorte(true, estadoDaConsulta({ hoje: '2026-09-27', isPending: false, isError: false }))).toBe('pronto');
+});
+
+test('fix round 1 (item 2 -- Pedidos, D24): a formula ANTIGA (so isPending) contava ERRO de vinculos/cargos como alcada pronta', () => {
+  const vinculosComErro = { isPending: false, isError: true };
+  const cargosProntos = { isPending: false, isError: false };
+  // cópia temporária da formula antiga de PedidosDoEspaco.tsx: `alcadaPronta = !vinculos.isPending && !cargos.isPending`.
+  const alcadaProntaAntiga = (vinculos: { isPending: boolean }, cargos: { isPending: boolean }) =>
+    !vinculos.isPending && !cargos.isPending;
+  // vermelho: a formula antiga diz "pronta" com vinculos em ERRO -- o autor nao encontrado
+  // (`esperaAprovacaoDeDesconto` com vinculos=[]) contaria como "espera aprovacao".
+  expect(alcadaProntaAntiga(vinculosComErro, cargosProntos)).toBe(true);
+  // a nova: combinarEstados + estadoDoRecorte reconhece o erro e fecha o recorte.
+  expect(estadoDoRecorte(true, combinarEstados(estadoDaConsulta(vinculosComErro), estadoDaConsulta(cargosProntos)))).toBe('erro');
+  // as duas prontas: so ai o recorte filtra de verdade.
+  const vinculosProntos = { isPending: false, isError: false };
+  expect(estadoDoRecorte(true, combinarEstados(estadoDaConsulta(vinculosProntos), estadoDaConsulta(cargosProntos)))).toBe('pronto');
+});
+
+test('fix round 1 (item 1 -- Pedidos): a ficha selecionada tem de vir da lista VISIVEL, nunca da bruta', () => {
+  const lista = [{ id: 'a' }, { id: 'b' }];
+  const listaVisivel = [{ id: 'b' }]; // 'a' ficou fora do recorte (nao espera aprovacao)
+  const selecionadoId = 'a';
+  // vermelho: resolvendo na lista BRUTA, 'a' aparece -- um pedido FORA do recorte na ficha.
+  const selecionadoNaListaBruta = lista.find((c) => c.id === selecionadoId) ?? lista[0] ?? null;
+  expect(selecionadoNaListaBruta?.id).toBe('a');
+  // a correcao: resolvendo na lista VISIVEL, 'a' nao existe -- cai no primeiro item do recorte.
+  const selecionadoNaListaVisivel = listaVisivel.find((c) => c.id === selecionadoId) ?? listaVisivel[0] ?? null;
+  expect(selecionadoNaListaVisivel?.id).toBe('b');
 });

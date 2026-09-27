@@ -25,7 +25,7 @@ import { paths } from '../../../routes/paths';
 import type { EntradaDeOportunidade, Oportunidade } from '../../../lib/services/oportunidades';
 import type { UUID } from '../../../types';
 import { useMesAtivo } from '../mesAtivoContexto';
-import { contagemDoHoje, oportunidadeComFechamentoVencido } from './painel/filtrosDeDestino';
+import { contagemDoHoje, estadoDaConsulta, estadoDoRecorte, oportunidadeComFechamentoVencido } from './painel/filtrosDeDestino';
 
 /**
  * O funil comercial (fase 1 de Comercial, 03/09/2026 -- microprocessos `4.2`
@@ -101,10 +101,18 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
   //  `data_prevista` antes de hoje, pela mesma regra do item.
   const [parametros, setParametros] = useSearchParams();
   const fechamentoVencido = parametros.get('filtro') === 'fechamento_vencido';
-  const { hoje } = useHojeDoEspaco();
+  const hojeDoEspaco = useHojeDoEspaco();
+  const { hoje } = hojeDoEspaco;
   const { competencia } = useMesAtivo();
   const resumoComercial = useResumoComercial(competencia, fechamentoVencido);
-  const listaVisivel = fechamentoVencido && hoje !== null ? lista.filter((o) => oportunidadeComFechamentoVencido(o, hoje)) : lista;
+  //  Fix round 1 (achado Codex, item 3): com o filtro ativo, `hoje === null`
+  //  cobria TANTO carregando quanto erro com o mesmo "mostra tudo" -- agora o
+  //  recorte só filtra quando a dependência está de fato PRONTA.
+  const estadoRecorteDeOportunidades = estadoDoRecorte(fechamentoVencido, estadoDaConsulta(hojeDoEspaco));
+  const listaVisivel =
+    estadoRecorteDeOportunidades === 'pronto' && hoje !== null
+      ? lista.filter((o) => oportunidadeComFechamentoVencido(o, hoje))
+      : lista;
   const grupos = agruparPorEstagio(listaVisivel);
   const funil = totalDoFunil(lista);
   function limparFiltro() {
@@ -179,16 +187,18 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
         </p>
       ) : null}
 
-      {espacoId === null || oportunidades.isLoading ? (
+      {espacoId === null || oportunidades.isLoading || estadoRecorteDeOportunidades === 'carregando' ? (
         <div className="p-5 sm:p-6" role="status" aria-live="polite">
           <span className="sr-only">Carregando o funil…</span>
           <div className="h-24 animate-pulse rounded-glass-sm bg-surface-sunken" />
         </div>
-      ) : oportunidades.isError && lista.length === 0 ? (
+      ) : (oportunidades.isError && lista.length === 0) || estadoRecorteDeOportunidades === 'erro' ? (
         <p role="alert" className="p-5 text-sm text-negative sm:p-6">
-          {tabelaAusente
-            ? 'O funil comercial ainda não foi publicado nesta empresa. Fale com quem cuida do sistema.'
-            : 'Não consegui carregar as oportunidades agora.'}
+          {estadoRecorteDeOportunidades === 'erro'
+            ? 'Não consegui apurar o hoje do espaço para aplicar o filtro. Recarregue a página.'
+            : tabelaAusente
+              ? 'O funil comercial ainda não foi publicado nesta empresa. Fale com quem cuida do sistema.'
+              : 'Não consegui carregar as oportunidades agora.'}
         </p>
       ) : lista.length === 0 ? (
         <div className="p-5 sm:p-6">
@@ -361,7 +371,7 @@ export function OportunidadesDoEspaco({ espacoId }: { espacoId: UUID | null }) {
 
       <AvisoDeListaParcial
         linhas={listaVisivel.length}
-        contagem={fechamentoVencido ? contagemDoHoje(resumoComercial.data, 'comercial.fechamento_vencido') : null}
+        contagem={estadoRecorteDeOportunidades === 'pronto' ? contagemDoHoje(resumoComercial.data, 'comercial.fechamento_vencido') : null}
       />
     </GlassCard>
   );

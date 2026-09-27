@@ -21,7 +21,7 @@ import { podeGerirContrato, rotuloDePeriodicidade, rotuloDeSituacao, situacaoDoC
 import { traduzirErroDeContrato, type Contrato, type EntradaDeContrato, type FiltroDeContrato } from '../../lib/services/contratos';
 import { formatBRL } from '../../lib/format';
 import { useEspacoAtivo } from '../../lib/espacoAtivoContexto';
-import { contagemDoHoje, contratoNoRecorte, ehRecorteDeContratos } from './components/painel/filtrosDeDestino';
+import { contagemDoHoje, contratoNoRecorte, ehRecorteDeContratos, estadoDaConsulta, estadoDoRecorte } from './components/painel/filtrosDeDestino';
 import type { RecorteDeContratos } from './components/painel/filtrosDeDestino';
 import type { IdDoItemDoHoje } from '../../lib/painel/tipos';
 
@@ -120,16 +120,23 @@ export function ContratosPage() {
   //  nos três derivados, a pura `contratoNoRecorte` com o hoje do espaço.
   const recorte = ehRecorteDeContratos(situacao) ? situacao : null;
   const doRecorte = useContratos(espacoId, recorte ?? 'andamento');
-  const { hoje: hojeDoEspaco } = useHojeDoEspaco();
+  const hojeDoEspacoConsulta = useHojeDoEspaco();
+  const { hoje: hojeDoEspaco } = hojeDoEspacoConsulta;
   const resumoDeContratos = useResumoDeContratos(recorte !== null);
+  //  Fix round 1 (achado Codex, item 5): `em_analise` NÃO depende do hoje do
+  //  espaço (é o status gravado); os outros três recortes dependem, e com
+  //  `hoje === null` a tela dizia "Nenhum contrato neste recorte" tanto
+  //  carregando quanto em erro -- um vazio fabricado.
+  const dependeDeHoje = recorte !== null && recorte !== 'em_analise';
+  const estadoRecorteDeContratos = estadoDoRecorte(dependeDeHoje, estadoDaConsulta(hojeDoEspacoConsulta));
   const ativa =
     recorte !== null ? doRecorte : situacao === 'andamento' ? andamento : situacao === 'encerrados' ? encerrados : todos;
   const lista =
     recorte === null || recorte === 'em_analise'
       ? (ativa.data ?? [])
-      : hojeDoEspaco === null
-        ? []
-        : (ativa.data ?? []).filter((c) => contratoNoRecorte(c, recorte, hojeDoEspaco));
+      : estadoRecorteDeContratos === 'pronto' && hojeDoEspaco !== null
+        ? (ativa.data ?? []).filter((c) => contratoNoRecorte(c, recorte, hojeDoEspaco))
+        : [];
 
   const tabelaAusente = ativa.isError && ehTabelaAusente(ativa.error);
   const hoje = new Date();
@@ -201,16 +208,18 @@ export function ContratosPage() {
         ) : null}
       </div>
 
-      {espacoId === null || ativa.isLoading ? (
+      {espacoId === null || ativa.isLoading || estadoRecorteDeContratos === 'carregando' ? (
         <div className="p-5 sm:p-6" role="status" aria-live="polite">
           <span className="sr-only">Carregando os contratos…</span>
           <div className="h-24 animate-pulse rounded-glass-sm bg-surface-sunken" />
         </div>
-      ) : ativa.isError && lista.length === 0 ? (
+      ) : (ativa.isError && lista.length === 0) || estadoRecorteDeContratos === 'erro' ? (
         <p role="alert" className="p-5 text-sm text-negative sm:p-6">
-          {tabelaAusente
-            ? 'Esta área ainda não foi publicada nesta empresa. Fale com quem cuida do sistema.'
-            : 'Não consegui carregar os contratos agora.'}
+          {estadoRecorteDeContratos === 'erro'
+            ? 'Não consegui apurar o hoje do espaço para aplicar o filtro. Recarregue a página.'
+            : tabelaAusente
+              ? 'Esta área ainda não foi publicada nesta empresa. Fale com quem cuida do sistema.'
+              : 'Não consegui carregar os contratos agora.'}
         </p>
       ) : lista.length === 0 ? (
         <div className="p-5 sm:p-6">
@@ -260,7 +269,16 @@ export function ContratosPage() {
         </div>
       )}
 
-      <AvisoDeListaParcial linhas={lista.length} contagem={recorte === null ? null : contagemDoHoje(resumoDeContratos.data, ID_DO_RECORTE[recorte])} />
+      <AvisoDeListaParcial
+        linhas={lista.length}
+        contagem={
+          recorte === null
+            ? null
+            : recorte === 'em_analise' || estadoRecorteDeContratos === 'pronto'
+              ? contagemDoHoje(resumoDeContratos.data, ID_DO_RECORTE[recorte])
+              : null
+        }
+      />
 
       {/* `key={selecionado.id}` remonta a ficha ao trocar de linha -- ver docblock do componente. */}
       {selecionado ? (

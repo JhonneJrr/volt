@@ -35,7 +35,7 @@ import { mensagemDoBanco } from '../../../lib/onboarding';
 import { paths } from '../../../routes/paths';
 import type { UUID } from '../../../types';
 import { useMesAtivo } from '../mesAtivoContexto';
-import { contagemDoHoje, esperaAprovacaoDeDesconto } from './painel/filtrosDeDestino';
+import { combinarEstados, contagemDoHoje, esperaAprovacaoDeDesconto, estadoDaConsulta, estadoDoRecorte } from './painel/filtrosDeDestino';
 
 /**
  * A lista de pedidos e a ficha de recebíveis (fase 1 de Vendas, 04/09/2026 --
@@ -178,12 +178,19 @@ export function PedidosDoEspaco({
   const cargosDoEspaco = useCargos(espacoId);
   const { competencia } = useMesAtivo();
   const resumoDeVendas = useResumoDeVendas(competencia, filtroDesconto);
-  const alcadaPronta = !vinculosDoEspaco.isPending && !cargosDoEspaco.isPending;
-  const listaVisivel = !filtroDesconto
-    ? lista
-    : alcadaPronta
+  //  Fix round 1 (achado Codex): a alçada é a COMBINAÇÃO das duas consultas --
+  //  erro de QUALQUER uma (não só pendência) tira o recorte do estado
+  //  "pronto", senão o autor não encontrado por ERRO de rede conta como
+  //  "aguardando aprovação" (`esperaAprovacaoDeDesconto` trata ausência de
+  //  vínculo como alçada zero, e um array vazio por ERRO parece exatamente isso).
+  const estadoDaAlcada = combinarEstados(estadoDaConsulta(vinculosDoEspaco), estadoDaConsulta(cargosDoEspaco));
+  const estadoRecorteDePedidos = estadoDoRecorte(filtroDesconto, estadoDaAlcada);
+  const listaVisivel =
+    estadoRecorteDePedidos === 'pronto'
       ? lista.filter((p) => esperaAprovacaoDeDesconto(p, vinculosDoEspaco.data ?? [], cargosDoEspaco.data ?? []))
-      : [];
+      : estadoRecorteDePedidos === 'sem_filtro'
+        ? lista
+        : [];
   function limparFiltro() {
     setParametros(
       (antes) => {
@@ -201,7 +208,10 @@ export function PedidosDoEspaco({
     0,
   );
 
-  const selecionado = lista.find((p) => p.id === selecionadoId) ?? lista[0] ?? null;
+  //  Fix round 1 (achado Codex, item 1): a ficha resolve na lista VISÍVEL --
+  //  com filtro ativo, um pedido fora do recorte não pode aparecer na ficha
+  //  mesmo que a tabela (que já usa `listaVisivel`) não o mostre.
+  const selecionado = listaVisivel.find((p) => p.id === selecionadoId) ?? listaVisivel[0] ?? null;
 
   function nomeDoMembro(id: UUID | null): string | null {
     if (id === null) return null;
@@ -377,16 +387,18 @@ export function PedidosDoEspaco({
         </p>
       ) : null}
 
-      {espacoId === null || pedidos.isLoading ? (
+      {espacoId === null || pedidos.isLoading || estadoRecorteDePedidos === 'carregando' ? (
         <div className="p-5 sm:p-6" role="status" aria-live="polite">
           <span className="sr-only">Carregando os pedidos…</span>
           <div className="h-24 animate-pulse rounded-glass-sm bg-surface-sunken" />
         </div>
-      ) : pedidos.isError && lista.length === 0 ? (
+      ) : (pedidos.isError && lista.length === 0) || estadoRecorteDePedidos === 'erro' ? (
         <p role="alert" className="p-5 text-sm text-negative sm:p-6">
-          {tabelaAusente
-            ? 'A tela de pedidos ainda não foi publicada nesta empresa. Fale com quem cuida do sistema.'
-            : 'Não consegui carregar os pedidos agora.'}
+          {estadoRecorteDePedidos === 'erro'
+            ? 'Não consegui conferir quem pode aprovar desconto agora. Recarregue a página.'
+            : tabelaAusente
+              ? 'A tela de pedidos ainda não foi publicada nesta empresa. Fale com quem cuida do sistema.'
+              : 'Não consegui carregar os pedidos agora.'}
         </p>
       ) : lista.length === 0 ? (
         <div className="p-5 sm:p-6">
@@ -623,7 +635,7 @@ export function PedidosDoEspaco({
 
       <AvisoDeListaParcial
         linhas={listaVisivel.length}
-        contagem={filtroDesconto && alcadaPronta ? contagemDoHoje(resumoDeVendas.data, 'vendas.desconto_a_aprovar') : null}
+        contagem={estadoRecorteDePedidos === 'pronto' ? contagemDoHoje(resumoDeVendas.data, 'vendas.desconto_a_aprovar') : null}
       />
     </GlassCard>
   );

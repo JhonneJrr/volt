@@ -16,7 +16,7 @@ import {
 } from '../../../../lib/hooks';
 import type { Conta, FaturaDeCartao } from '../../../../types';
 import { TELA_CONTAS } from '../../blocosDeContas';
-import { cartaoNoRecorte, ehRecorteDeCartoes } from '../painel/filtrosDeDestino';
+import { cartaoNoRecorte, ehRecorteDeCartoes, estadoDaConsulta, estadoDoRecorte } from '../painel/filtrosDeDestino';
 import { CabecalhoDeBloco } from './CabecalhoDeBloco';
 import { cartoesComFaturaEmAberto, faturaAPagar } from './faturasDoCartao';
 import { resumoDoCartao } from './resumosDeBloco';
@@ -64,7 +64,13 @@ export function CartaoDeCredito({ aoPagar }: { aoPagar?: (faturaId: string) => v
   const [parametros, setParametros] = useSearchParams();
   const cartoesDaUrl = parametros.get('cartoes');
   const recorteDeCartoes = ehRecorteDeCartoes(cartoesDaUrl) ? cartoesDaUrl : null;
-  const { hoje: hojeDoEspaco } = useHojeDoEspaco();
+  const hojeDoEspacoConsulta = useHojeDoEspaco();
+  const { hoje: hojeDoEspaco } = hojeDoEspacoConsulta;
+  //  Fix round 1 (achado Codex, item 4): com recorte ativo e `hoje` ainda não
+  //  resolvido, `hojeDoEspaco === null` cobria TANTO carregando quanto erro
+  //  com o mesmo "mostra todos os cartões" -- agora o corpo abaixo trata os
+  //  dois estados antes de chegar na grade.
+  const estadoRecorteDeCartoes = estadoDoRecorte(recorteDeCartoes !== null, estadoDaConsulta(hojeDoEspacoConsulta));
   const cartoesVisiveis =
     recorteDeCartoes === null || hojeDoEspaco === null
       ? cartoes
@@ -107,15 +113,17 @@ export function CartaoDeCredito({ aoPagar }: { aoPagar?: (faturaId: string) => v
   });
 
   let corpo;
-  if (contas.isError || faturas.isError) {
+  if (contas.isError || faturas.isError || estadoRecorteDeCartoes === 'erro') {
     corpo = (
       <GlassCard padding="sm">
         <p role="alert" className="text-sm text-negative">
-          Não consegui carregar os cartões e as faturas agora. Recarregue a página.
+          {estadoRecorteDeCartoes === 'erro' && !(contas.isError || faturas.isError)
+            ? 'Não consegui apurar o hoje do espaço para aplicar o filtro. Recarregue a página.'
+            : 'Não consegui carregar os cartões e as faturas agora. Recarregue a página.'}
         </p>
       </GlassCard>
     );
-  } else if (contas.isPending || faturas.isPending) {
+  } else if (contas.isPending || faturas.isPending || estadoRecorteDeCartoes === 'carregando') {
     corpo = (
       <div role="status" aria-live="polite" className="h-48 animate-pulse rounded-glass bg-surface motion-reduce:animate-none">
         <span className="sr-only">Carregando os cartões…</span>
