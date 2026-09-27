@@ -1,5 +1,6 @@
 import { expect, test } from 'playwright/test';
 import { itensDaFita, TETO_DA_FITA } from '../src/lib/fitaCaixa';
+import { formatBRL } from '../src/lib/format';
 import type { Transacao } from '../src/types';
 
 function t(p: Partial<Transacao>): Transacao {
@@ -40,4 +41,25 @@ test('itensDaFita: mais novo primeiro, corta em 40, rotulo "12 AGO" vem de `data
   );
   expect(TETO_DA_FITA).toBe(40);
   expect(itensDaFita(muitos)).toHaveLength(40);
+});
+
+// Fix round 1 (Codex, CRITICO/dinheiro): `transacoes.valor` e `numeric(14,2)`
+// e o PostgREST devolve numeric de SELECT direto de tabela/view como STRING
+// (regra do CLAUDE.md; mesma familia de `financeiroLinhas.ts` e
+// `listarTitulosEmAberto`, que ja convertem com `Number()`). A fixture usa o
+// formato REAL do PostgREST -- string, nao number -- para os dois valores
+// (pequeno e um maior, com milhar). Sem o `Number()` na porta, `formatBRL`
+// (que usa `Number.isFinite`, sem coercao) fabrica "R$ 0,00".
+test('itensDaFita: converte o numeric-string do PostgREST -- ancora: o valor pequeno bate exato', () => {
+  const pequeno = t({ id: 'a', valor: '25.50' as unknown as number, tipo: 'entrada', descricao: 'Papelaria' });
+  const grande = t({ id: 'b', valor: '1234.56' as unknown as number, tipo: 'saida', descricao: 'Aluguel', criado_em: '2026-08-02T00:00:00Z' });
+  const saida = itensDaFita([pequeno, grande]);
+  const a = saida.find((i) => i.id === 'a');
+  const b = saida.find((i) => i.id === 'b');
+  expect(typeof a!.valor).toBe('number');
+  expect(typeof b!.valor).toBe('number');
+  // ANCORA: o pequeno bate com o formatado esperado -- se a conversao nao
+  // rodasse, isto seria "R$ 0,00" (visto no vermelho antes deste fix).
+  expect(formatBRL(a!.valor)).toBe(formatBRL(25.5));
+  expect(formatBRL(b!.valor)).toBe(formatBRL(1234.56));
 });

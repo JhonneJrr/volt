@@ -69,6 +69,16 @@ test('6.9/8.3: suporte -- % no SLA do mes em p.p., a pilha de hoje e a linha Em 
   expect(calmo).not.toContain('data-pulso');
 });
 
+test('R2/6.0a: suporte com mes ativo != hoje -- Abertos, Em risco e Sem responsavel levam a marca; o lider do mes, nao', () => {
+  const marcaAgosto = createElement(MarcaDeHoje, { hoje: '2026-09-27', mesAtivo: { ano: 2026, mes: 8 } });
+  const html = renderizar(createElement(VistaSuporte, { ...base, estado: PRONTO, modelo: modeloSuporte(resumoDeSuporteExemplo()), marcaDeHoje: marcaAgosto }));
+  // ANCORA: a marca existe, e aparece nas TRES linhas de hoje (Abertos, Em risco, Sem responsavel).
+  expect(html.match(/HOJE · 27\/09/g)).toHaveLength(3);
+  // O lider (% no SLA no mes, ANTES da primeira linha de razao) nao leva a marca.
+  const antesDasLinhas = html.split('painel-suporte-sla')[1]?.split('(a)')[0] ?? '';
+  expect(antesDasLinhas).not.toContain('HOJE');
+});
+
 test('9.3: suporte sem chamado aberto e sem resolvido -- "Nenhum chamado aberto." e o SLA "—"', () => {
   const r = { ...resumoDeSuporteExemplo(), abertos: { total: 0, no_prazo: 0, em_risco: 0, estourado: 0, pausado: 0, sem_responsavel: 0 }, mes: { resolvidos_cumprido: 0, resolvidos_com_atraso: 0 } };
   const html = renderizar(createElement(VistaSuporte, { ...base, estado: PRONTO, modelo: modeloSuporte(r), marcaDeHoje: marca }));

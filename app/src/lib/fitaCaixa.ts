@@ -41,7 +41,12 @@ export function itensDaFita(itens: ReadonlyArray<Transacao>): ItemDaFita[] {
       rotuloData: rotuloDaData(t.data),
       descricao: t.descricao,
       tipo: t.tipo,
-      valor: t.valor,
+      //  `valor` e `numeric(14,2)` -- o PostgREST devolve numeric de SELECT
+      //  direto de tabela/view como STRING (regra do CLAUDE.md; mesma familia
+      //  de `financeiroLinhas.ts` e `listarTitulosEmAberto`). `Number()` aqui
+      //  e a UNICA conta que este mapeador faz, e nao e soma nenhuma -- so a
+      //  porta de entrada corrigindo a mentira do tipo `Transacao.valor: number`.
+      valor: Number(t.valor),
       efetivada: t.efetivada,
     }));
 }

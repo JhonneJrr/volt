@@ -66,12 +66,14 @@ export function VistaSuporte({
           <LinhaDeRazao
             indice="b"
             rotulo="Em risco"
+            deHoje={marcaDeHoje}
             valor={m === null ? <EsqueletoDeTexto largura="3ch" /> : formatarInteiro(m.emRisco)}
           />
         </div>
         <LinhaDeRazao
           indice="c"
           rotulo="Sem responsável"
+          deHoje={marcaDeHoje}
           valor={m === null ? <EsqueletoDeTexto largura="3ch" /> : formatarInteiro(m.semResponsavel)}
         />
       </div>
