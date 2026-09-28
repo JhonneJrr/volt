@@ -13,6 +13,21 @@ export interface MesDaRegua {
   ativo: boolean;
 }
 
+/**
+ * Ano/mês (1-12) a partir de uma data `AAAA-MM-DD`. Pura -- não lê relógio
+ * nenhum; existe para converter o "hoje" DO ESPAÇO (`useHojeDoEspaco`, fuso
+ * da empresa) no formato que `mesesDaRegua` espera como "corrente".
+ *
+ * ONDA FINAL (achado do Codex): `mesesDaRegua` era chamada com `mesCorrente()`
+ * — o mês do RELÓGIO LOCAL — em vez do hoje da empresa. Perto de uma virada
+ * de mês, um fuso à frente do navegador (ou vice-versa) fazia a régua terminar
+ * um mês adiantada ou atrasada em relação ao dia de negócio real.
+ */
+export function anoMesDeISO(dataISO: string): { ano: number; mes: number } {
+  const [anoTxt, mesTxt] = dataISO.split('-');
+  return { ano: Number(anoTxt), mes: Number(mesTxt) };
+}
+
 export function mesesDaRegua(
   ativo: { ano: number; mes: number },
   corrente: { ano: number; mes: number },

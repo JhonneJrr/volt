@@ -156,6 +156,53 @@ test('A8 (ruling do controlador): grant fino por coluna -- placar_do_dia so pelo
   expect(viaRpc).toEqual({ dia: hoje, vistas: ['contas.pagar_vencidos'], zeradas: [] });
 });
 
+test('onda final #1: o upsert QUE O POSTGREST GERA para salvarPreferencias funciona 2x (cria, depois atualiza)', async () => {
+  // O PostgREST, para `.upsert({usuario_id, espaco_id, ...campos}, {onConflict:
+  // 'usuario_id,espaco_id'})`, gera exatamente este `insert ... on conflict do
+  // update set` -- com usuario_id/espaco_id TAMBEM no SET, porque foram
+  // enviados no payload (nao so na clausula de conflito).
+  const a = await espacoComTresAtores(db, { nome: 'Pref 0072 upsert postgrest', ver: 'ver_contas' });
+  const upsert = (ordem: string[]) =>
+    comoUsuario(db, a.dono, () =>
+      db.query(
+        `insert into public.preferencias_do_painel as t (usuario_id, espaco_id, ordem, escondidos, recolhidos)
+         values ($1, $2, $3::text[], '{}', '{}')
+         on conflict (usuario_id, espaco_id) do update
+           set usuario_id = excluded.usuario_id,
+               espaco_id = excluded.espaco_id,
+               ordem = excluded.ordem,
+               escondidos = excluded.escondidos,
+               recolhidos = excluded.recolhidos`,
+        [a.dono, a.espaco, ordem],
+      ),
+    );
+  // 1a chamada: cria a linha.
+  const criou = await upsert(['caixa']);
+  expect(criou.affectedRows).toBe(1);
+  // 2a chamada: a linha JA EXISTE -- e o valor muda (ancora positiva de que o
+  // conflito entrou no ramo DO UPDATE, nao so "nao deu erro").
+  const atualizou = await upsert(['suporte', 'caixa']);
+  expect(atualizou.affectedRows).toBe(1);
+  const { rows } = await db.query<{ ordem: string[] }>(
+    'select ordem from public.preferencias_do_painel where espaco_id = $1', [a.espaco],
+  );
+  expect(rows[0]?.ordem).toEqual(['suporte', 'caixa']);
+});
+
+test('onda final #1: update direto de placar_do_dia CONTINUA 42501 (a protecao do Ruling A8 nao afrouxou)', async () => {
+  const a = await espacoComTresAtores(db, { nome: 'Pref 0072 upsert protege placar', ver: 'ver_contas' });
+  await comoUsuario(db, a.dono, () =>
+    db.query('insert into public.preferencias_do_painel (usuario_id, espaco_id) values ($1, $2)', [a.dono, a.espaco]),
+  );
+  const direto = await comoUsuario(db, a.dono, () =>
+    erroDe(() => db.query(
+      `update public.preferencias_do_painel set placar_do_dia = '{"dia":"2000-01-01","vistas":[],"zeradas":[]}'::jsonb where espaco_id = $1`,
+      [a.espaco],
+    )),
+  );
+  expect(direto.code).toBe('42501');
+});
+
 test('7.1: os checks barram maiuscula, espaco, nulo no array e 41 ids -- 23514; id valido passa', async () => {
   const a = await espacoComTresAtores(db, { nome: 'Pref 0072 forma', ver: 'ver_contas' });
   const inserir = (ordem: (string | null)[]) =>

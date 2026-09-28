@@ -11,6 +11,24 @@ export const CHAVE_PAINEL = ['painel'] as const;
 /** Preferência e placar NÃO invalidam `['painel']` — senão cada clique refaria as nove consultas. */
 export const META_NAO_INVALIDA_PAINEL = { naoInvalidaPainel: true } as const;
 
+/**
+ * ONDA FINAL (achado do controlador, `usePreferenciasDoPainel.ts`): a
+ * gravação dos recolhidos que acabou de responder (sucesso OU erro) só pode
+ * limpar o estado local -- voltar a seguir o servidor -- quando NENHUMA
+ * mudança nova foi agendada DEPOIS dela. Sem essa guarda, um clique rápido
+ * durante os 500 ms de agrupamento agenda uma troca nova (o estado local já
+ * reflete o alvo novo); quando a gravação da troca ANTERIOR responde,
+ * limpar o local incondicionalmente apagava a troca nova ainda em voo -- o
+ * recolhido "pisca" de volta ao estado antigo por um instante.
+ * Pura (mora aqui, e não em `usePreferenciasDoPainel.ts`, para o teste em
+ * Node alcançá-la sem puxar `lib/supabase`): compara a "geração" do envio
+ * (capturada no `agendar` que disparou essa gravação) com a geração ATUAL
+ * (avança a cada `agendar`).
+ */
+export function podeLimparLocalAposGravar(geracaoDoEnvio: number, geracaoAtual: number): boolean {
+  return geracaoDoEnvio === geracaoAtual;
+}
+
 /** O bloco inteiro é de hoje (§6.0a): a chave não leva competência e não muda com o mês. */
 export const MODULOS_SEM_COMPETENCIA: ReadonlySet<ModuloDoHoje> = new Set<ModuloDoHoje>(['contas', 'contratos']);
 

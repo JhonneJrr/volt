@@ -1,9 +1,10 @@
 /** @jsxImportSource react */
 // Ver o comentário em `movimento.tsx` (D-P6): sem esta anotação, o `.tsx`
 // renderiza com o JSX-runtime FALSO do próprio Playwright.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import type { TomDoFlash } from '../../lib/movimento';
-import { celulasDoOdometro } from './odometro';
+import { celulasDoOdometro, estadoInicialDaFita, indiceDaFita, reduzirFita } from './odometro';
+import type { EventoDaFita } from './odometro';
 import { useApareceu } from './useApareceu';
 import { useMenosMovimento } from './useMenosMovimento';
 import { cn } from './utils';
@@ -112,13 +113,16 @@ function FitaDeDigito({
   const celulas = comVolta ? 20 : 10;
   //  Depois da PRIMEIRA volta dos centavos, a fita "assenta" em `alvo` sem
   //  transição (mesmo dígito, na primeira dezena): a próxima mudança rola
-  //  direto, sem dar outra volta.
-  const [assentada, setAssentada] = useState(false);
-  const [semTransicao, setSemTransicao] = useState(false);
-  useEffect(() => {
-    setSemTransicao(false);
-  }, [alvo]);
-  const indice = !pronto ? 0 : !animar ? alvo : comVolta && !assentada ? 10 + alvo : alvo;
+  //  direto, sem dar outra volta. A máquina de estado (pura, `odometro.ts`)
+  //  garante que essa suspensão vale só para o PRÓPRIO salto de ancoragem —
+  //  nunca para a mudança de valor seguinte (onda final, achado do Codex).
+  const [estado, despachar] = useReducer((s: ReturnType<typeof estadoInicialDaFita>, e: EventoDaFita) => reduzirFita(s, e, comVolta), alvo, estadoInicialDaFita);
+  //  "Ajustar estado durante a renderização" (padrão do React): o alvo novo
+  //  tem de derrubar a suspensão da transição NESTE MESMO render, antes de
+  //  o DOM committar o transform novo -- um `useEffect` chegaria tarde (o
+  //  navegador já teria pintado o salto seco com a transição ainda cortada).
+  if (alvo !== estado.ultimoAlvo) despachar({ tipo: 'alvo_mudou', alvo });
+  const indice = indiceDaFita(estado, alvo, comVolta, animar, pronto);
   return (
     // A altura da célula é 1.18em, não 1em (a mesma proporção da B2,
     // `proposta-B2.html:407`): dígitos tabulares encostam no teto de uma
@@ -130,14 +134,9 @@ function FitaDeDigito({
         className="absolute inset-x-0 top-0 flex flex-col"
         style={{
           transform: `translateY(-${(indice / celulas) * 100}%)`,
-          transition: animar && !semTransicao ? `transform var(--duration-contagem) var(--ease-glass) ${atrasoMs}ms` : 'none',
+          transition: animar && !estado.semTransicao ? `transform var(--duration-contagem) var(--ease-glass) ${atrasoMs}ms` : 'none',
         }}
-        onTransitionEnd={() => {
-          if (comVolta && !assentada) {
-            setAssentada(true);
-            setSemTransicao(true);
-          }
-        }}
+        onTransitionEnd={() => despachar({ tipo: 'transicao_terminou' })}
       >
         {Array.from({ length: celulas }, (_, i) => (
           <span key={i} className="block h-[1.18em] leading-[1.18]">

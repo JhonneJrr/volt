@@ -1,7 +1,8 @@
 /** @jsxImportSource react */
 import { m } from 'motion/react';
 import { cn } from '../../../../components/ui';
-import { PASSO_DA_CASCATA_MS } from '../../../../lib/movimento';
+import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
+import { PASSO_DA_CASCATA_MS, entradaDaCascata } from '../../../../lib/movimento';
 import { posicaoNaRegua } from './escalas';
 import { ListaNavegavel } from './ListaNavegavel';
 
@@ -18,6 +19,7 @@ export function ReguaDe90Dias({
   destinoNoToque?: string | null;
 }) {
   const nomes = contratos.map((k) => `${k.rotulo}: vence em ${k.data_fim}, em ${k.dias} ${k.dias === 1 ? 'dia' : 'dias'}`);
+  const menos = useMenosMovimento();
   return (
     <ListaNavegavel rotulo="Contratos a vencer em 90 dias" nomes={nomes} destinoNoToque={destinoNoToque}>
       {({ ativo, aoApontar }) => (
@@ -26,6 +28,7 @@ export function ReguaDe90Dias({
             <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-px bg-border-glass-strong" />
             {contratos.map((k, i) => {
               const pos = posicaoNaRegua(k.dias);
+              const entrada = entradaDaCascata(menos, i * PASSO_DA_CASCATA_MS);
               return (
                 <m.span
                   key={k.id}
@@ -36,10 +39,10 @@ export function ReguaDe90Dias({
                     ativo === i ? 'scale-150' : ativo !== null ? 'scale-75' : '',
                   )}
                   style={{ left: `${pos * 100}%` }}
-                  initial={{ opacity: 0 }}
+                  initial={entrada.pularEntrada ? false : { opacity: 0 }}
                   whileInView={{ opacity: ativo === null || ativo === i ? 1 : 0.4 }}
                   viewport={{ once: true }}
-                  transition={{ delay: (i * PASSO_DA_CASCATA_MS) / 1000 }}
+                  transition={{ delay: entrada.atrasoMs / 1000 }}
                   onPointerEnter={(e) => {
                     if (e.pointerType !== 'touch') aoApontar(i);
                   }}

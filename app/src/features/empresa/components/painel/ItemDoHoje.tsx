@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { m } from 'motion/react';
 import { NumeroVivo, cn } from '../../../../components/ui';
 import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
-import { MOLA, PASSO_DA_CASCATA_MS } from '../../../../lib/movimento';
+import { MOLA, PASSO_DA_CASCATA_MS, entradaDaCascata } from '../../../../lib/movimento';
 import { atrasoDoPulso } from '../graficos/escalas';
 import { formatarInteiro } from './formatacaoDoPainel';
 import type { ItemExibido } from './modeloDaFaixa';
@@ -39,13 +39,16 @@ export function ItemDoHoje({
 }) {
   const menos = useMenosMovimento();
   const pulsa = item.id === 'suporte.sla_em_risco' && !resolvido && !menos;
+  //  Onda final (achado do Codex, mesmo defeito do BlocoDoPainel): com menos
+  //  movimento, a faixa Hoje também aparece pronta -- ver `entradaDaCascata`.
+  const entrada = entradaDaCascata(menos, indice * PASSO_DA_CASCATA_MS);
   return (
     <m.li
       layout
-      initial={{ opacity: 0, y: 6 }}
+      initial={entrada.pularEntrada ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, height: 0 }}
-      transition={{ ...MOLA, delay: (indice * PASSO_DA_CASCATA_MS) / 1000 }}
+      transition={{ ...MOLA, delay: entrada.atrasoMs / 1000 }}
       data-item-do-hoje={item.id}
       data-resolvido={resolvido ? item.id : undefined}
       className="relative"

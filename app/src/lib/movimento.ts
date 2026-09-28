@@ -51,3 +51,25 @@ export const TOKENS_DE_MOVIMENTO: Readonly<Record<string, number>> = {
 export const MOLA = { type: 'spring', stiffness: 230, damping: 25, mass: 1 } as const;
 /** A mola firme (`:824`): o número-chave que viaja entre o corpo e o resumo. */
 export const MOLA_FIRME = { type: 'spring', stiffness: 320, damping: 33, mass: 1 } as const;
+
+/**
+ * A entrada em cascata de UM elemento (D9) -- decisão pura, para os quatro
+ * lugares do Painel que animam `initial` + atraso de cascata (o bloco, a
+ * faixa Hoje, a barra de gráfico e o marcador da régua de 90 dias).
+ *
+ * ONDA FINAL (achado do Codex, citação conferida): `MotionConfig
+ * reducedMotion="always"` só substitui a transição de TRANSFORM por um corte
+ * seco (x/y/scale saltam direto pro valor final) -- ele NÃO zera `delay` nem
+ * afeta propriedades fora de transform (`opacity`). Um elemento com
+ * `initial={{ opacity: 0, y: 8 }}` e `transition={{ delay }}` continuava
+ * INVISÍVEL pelo atraso inteiro mesmo com "reduzir movimento" ligado: o `y`
+ * cortava, a opacidade e o atraso ficavam.
+ *
+ * D9 exige "`prefers-reduced-motion` desliga tudo (fades curtos, valores
+ * prontos)": com `menos`, o elemento pula o `initial` (nasce já no estado
+ * final -- "aparece pronto") e o atraso cai para 0. Sem `menos`, o atraso da
+ * cascata passa direto.
+ */
+export function entradaDaCascata(menos: boolean, atrasoMs: number): { pularEntrada: boolean; atrasoMs: number } {
+  return menos ? { pularEntrada: true, atrasoMs: 0 } : { pularEntrada: false, atrasoMs };
+}

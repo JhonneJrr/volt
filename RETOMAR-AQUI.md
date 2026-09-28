@@ -4,7 +4,7 @@
 
 A faixa Hoje (o que pede ação em todas as áreas) e os onze blocos (os números de cada área, somados no banco), personalizáveis, recolhíveis e com o motion da proposta B2. Spec: `docs/superpowers/specs/2026-09-26-painel-novo-design.md` · plano: `docs/superpowers/plans/2026-09-27-painel-novo.md` · ledger (git-ignored): `.superpowers/sdd/2026-09-27-painel-novo/progress.md`. Worktree `contas`, branch `worktree-contas`, HEAD `e09f879` (tarefas 1–23 + este fecho de docs).
 
-**O que falta, na ordem:** (1) o portão de fecho do controlador, em série e sozinho na máquina (`lint` · `build` · `unit` · `visual-empresa` · `visual --workers=1`), e a revisão final do branch; (2) o **item 85** do `docs/PENDENTE-DO-DONO.md` — aplicar `0072`/`0073` em produção e publicar, **só com a palavra do dono** (Task 25 do plano); (3) o **item 86** — o roteiro manual do dono. O que entrou, as divergências D-P1–D-P12 e as dívidas 312–327 estão em `docs/ROADMAP-EMPRESA.md`, seção "Da fase Painel novo".
+**O que falta, na ordem:** (1) o portão de fecho do controlador, em série e sozinho na máquina (`lint` · `build` · `unit` · `visual-empresa` · `visual --workers=1`), e a revisão final do branch; (2) o **item 87** do `docs/PENDENTE-DO-DONO.md` — aplicar `0072`/`0073` em produção e publicar, **só com a palavra do dono** (Task 25 do plano); (3) o **item 88** — o roteiro manual do dono. O que entrou, as divergências D-P1–D-P12 e as dívidas 312–327 estão em `docs/ROADMAP-EMPRESA.md`, seção "Da fase Painel novo".
 
 ---
 

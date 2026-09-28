@@ -137,3 +137,23 @@ test('6.7: regua de 90 dias -- um marcador por contrato, com nome completo', () 
   expect(html).toContain('#12 Manutenção Acme: vence em 05/10, em 8 dias');
   expect(html).toContain('data-posicao="0.0889"');
 });
+
+test('onda final #3 (D9): regua de 90 dias com "menos movimento" aparece PRONTA -- sem opacidade 0 no marcador', () => {
+  const contratos = [{ id: 'k-1', rotulo: '#12 Manutenção Acme', data_fim: '05/10', dias: 8 }];
+  const semMenos = renderizar(createElement(ReguaDe90Dias, { contratos }), { menosMovimento: false });
+  expect(semMenos).toMatch(/style="[^"]*opacity:0/);
+  // ANCORA da regressao (mesmo achado do Codex em BlocoDoPainel): sem o gate
+  // de `entradaDaCascata`, o marcador ficaria em opacidade 0 pelo atraso da
+  // cascata mesmo com "reduzir movimento" ligado.
+  const comMenos = renderizar(createElement(ReguaDe90Dias, { contratos }), { menosMovimento: true });
+  expect(comMenos).not.toMatch(/style="[^"]*opacity:0/);
+});
+
+// NOTA (onda final #3, D9): `BarraAnimada` também foi corrigida (a mesma
+// `entradaDaCascata` que os testes de `movimento-tokens.spec.ts` provam),
+// mas não dá pra flagrar a diferença por SSR aqui -- o `animate` dela
+// depende de `useApareceu` (IntersectionObserver), que fica sempre `false`
+// em `renderToStaticMarkup` (sem browser real). `initial=false` e
+// `animate={scaleX:0}` colapsam no MESMO `scaleX(0)`, com ou sem "menos" --
+// então a prova real da correção é a de `entradaDaCascata`, não uma
+// renderização desta view.

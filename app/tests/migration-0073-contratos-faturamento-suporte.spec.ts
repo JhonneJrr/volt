@@ -388,6 +388,27 @@ test('7.2.6: as nove no catalogo -- uma assinatura, definer, stable, search_path
   for (const r of rows) expect(r, r.nome).toEqual({ nome: r.nome, n: 1, ok: true, auth: true, anon: false });
 });
 
+test('onda final #6 (M9): a normalizacao do prefixo de schema usa limite de PALAVRA, nunca \\b (BACKSPACE no ARE do Postgres)', async () => {
+  // O padrao usado pela M9 e extraido do PROPRIO arquivo -- este teste prova
+  // o padrao REAL commitado, nao uma reimplementacao paralela.
+  const sql = readFileSync(join(pastaDasMigrations(), '0073_agregacoes_do_painel.sql'), 'utf8');
+  const m = sql.match(/regexp_replace\(pg_catalog\.pg_get_expr\(i\.indpred, i\.indrelid\), '([^']+)', ''/);
+  expect(m, 'M9 sem regexp_replace de normalizacao do predicado').not.toBeNull();
+  const padrao = m![1]!;
+  // ANCORA da regressao: `\b` no ARE do Postgres e BACKSPACE, nao limite de
+  // palavra -- `\y` (qualquer lado) e `\m` (inicio de palavra) sao os certos.
+  expect(padrao.startsWith('\\b')).toBe(false);
+  expect(padrao === '\\ypublic\\.' || padrao === '\\mpublic\\.').toBe(true);
+  // PROVA POR COMPORTAMENTO: um predicado com "public." (duas ocorrencias,
+  // uma logo apos "(" e outra apos espaco) e normalizado -- as duas somem.
+  const comPrefixo = '((NOT public.efetivada) AND (public.transferencia_id IS NULL))';
+  const semPrefixo = '((NOT efetivada) AND (transferencia_id IS NULL))';
+  const { rows } = await db.query<{ normalizado: string }>(
+    'select regexp_replace($1, $2, \'\', \'g\') as normalizado', [comPrefixo, padrao],
+  );
+  expect(rows[0]?.normalizado).toBe(semPrefixo);
+});
+
 test('7.2.7: rollback sobe-desce-sobe', async () => {
   const proprio = await bancoComMigrationsReais();
   try {

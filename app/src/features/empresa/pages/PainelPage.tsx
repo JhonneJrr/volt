@@ -4,6 +4,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import { Button, GlassCard } from '../../../components/ui';
 import { ProvedorDeMovimento } from '../../../components/ui/movimento';
 import {
+  useHojeDoEspaco,
   useMeuVinculo,
   usePreferenciasDoPainel,
   useRecolhidosDoPainel,
@@ -11,8 +12,8 @@ import {
   useTotaisDoPainel,
 } from '../../../lib/hooks';
 import { useNomeDoEspacoAtivo } from '../../espacos/useNomeDoEspacoAtivo';
-import { LIMITE_MESES_FUTURO, mesCorrente, useMesAtivo } from '../mesAtivoContexto';
-import { mesesDaRegua } from '../components/painel/barraDoPainel';
+import { LIMITE_MESES_FUTURO, useMesAtivo } from '../mesAtivoContexto';
+import { anoMesDeISO, mesesDaRegua } from '../components/painel/barraDoPainel';
 import { BarraDoPainel } from '../components/painel/BarraDoPainel.tsx';
 import { modulosDaFaixaAoAlcance } from '../components/painel/destinosDoHoje';
 import { FaixaHoje } from '../components/painel/FaixaHoje';
@@ -53,6 +54,10 @@ export function PainelPage() {
   const { recolhidos, alternar, definirTodos } = useRecolhidosDoPainel();
   //  A contagem da barra: a MESMA consulta do bloco 1 (mesma chave, uma chamada).
   const totais = useTotaisDoPainel(competencia);
+  //  A régua usa o hoje DO ESPAÇO (fuso da empresa), nunca `new Date()` local
+  //  (onda final, achado do Codex): perto de virada de mês, os dois fusos podem
+  //  discordar sobre em que mês estamos. Sem o hoje ainda, a régua NÃO inventa.
+  const { hoje: hojeDoEspaco } = useHojeDoEspaco();
 
   const aoAlcance = useMemo(() => blocosAoAlcance(vinculo, vinculoPendente), [vinculo, vinculoPendente]);
   const efetiva = ordemEfetiva(aoAlcance, preferencias.data ?? null);
@@ -60,7 +65,9 @@ export function PainelPage() {
   const layout = layoutDoPainel({ vinculoPendente, aoAlcance, modulosDaFaixa, visiveis: efetiva.visiveis });
   const preferenciaPronta = !preferencias.isPending || preferencias.isError;
   const todosRecolhidos = efetiva.visiveis.length > 0 && efetiva.visiveis.every((id) => recolhidos.has(id));
-  const meses = mesesDaRegua({ ano, mes }, mesCorrente(), LIMITE_MESES_FUTURO);
+  //  Sem o hoje do espaço ainda (fuso em voo), a régua fica vazia -- não
+  //  inventa mês nenhum a partir do relógio local.
+  const meses = hojeDoEspaco === null ? [] : mesesDaRegua({ ano, mes }, anoMesDeISO(hojeDoEspaco), LIMITE_MESES_FUTURO);
 
   const [personalizando, setPersonalizando] = useState(false);
   const botaoPersonalizar = useRef<HTMLButtonElement>(null);

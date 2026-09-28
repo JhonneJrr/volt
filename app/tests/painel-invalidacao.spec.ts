@@ -11,7 +11,13 @@
  */
 import { expect, test } from 'playwright/test';
 import { queryClient } from '../src/lib/query-client';
-import { CHAVE_PAINEL, META_NAO_INVALIDA_PAINEL, chaveDoResumo, placeholderDoMesmoEspaco } from '../src/lib/painel/chaves';
+import {
+  CHAVE_PAINEL,
+  META_NAO_INVALIDA_PAINEL,
+  chaveDoResumo,
+  placeholderDoMesmoEspaco,
+  podeLimparLocalAposGravar,
+} from '../src/lib/painel/chaves';
 
 async function mutar(meta?: Record<string, unknown>) {
   const mutacao = queryClient.getMutationCache().build(queryClient, { mutationFn: async () => 1, meta });
@@ -57,4 +63,18 @@ test('Ruling A1: placeholderDoMesmoEspaco reaproveita o dado velho SO quando a c
   expect(p('dado-velho', { queryKey: ['painel', 'espaco-b', 'totais', '2026-09-01'] })).toBeUndefined();
   // Sem consulta anterior (primeira carga do espaço): também esqueleto.
   expect(p('dado-velho', undefined)).toBeUndefined();
+});
+
+test('onda final #9: podeLimparLocalAposGravar -- SO quando nenhuma mudanca nova foi agendada depois do envio', () => {
+  // Sequencia real do bug: agendar() #1 (geracao 1) dispara a gravacao; ANTES
+  // dela responder, um clique rapido chama agendar() #2 (geracao 2). Quando a
+  // gravacao #1 responde, a geracao ATUAL ja avancou para 2 -- ela NAO pode
+  // limpar o local (apagaria a troca #2, ainda em voo). "Pisca" e exatamente
+  // isso: o local volta ao servidor por um instante, escondendo a troca #2.
+  expect(podeLimparLocalAposGravar(1, 2)).toBe(false);
+  // Quando a gravacao #2 (a MAIS RECENTE) responde, a geracao atual ainda e 2
+  // -- ela pode limpar o local normalmente (nada mais foi agendado depois).
+  expect(podeLimparLocalAposGravar(2, 2)).toBe(true);
+  // Caso comum (sem rajada): unico agendar, unica gravacao -- sempre limpa.
+  expect(podeLimparLocalAposGravar(1, 1)).toBe(true);
 });

@@ -21,6 +21,7 @@ import {
 } from '../src/features/empresa/components/painel/modelosDosBlocos';
 import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
 import { rotuloDoEstagio } from '../src/lib/comercial';
+import type { OrcadoVersusRealizado } from '../src/lib/painel/tipos';
 import type { Transacao } from '../src/types';
 import {
   orcadoExemplo,
@@ -180,6 +181,28 @@ test('6.11: orcamento -- os 4 maiores por ORCADO e "3 de 4" dentro do teto; sem 
   expect(m.centros[0]?.estourou).toBe(true);
   const vazio = modeloOrcamento({ ...orcadoExemplo(), centros: [] }, 'setembro');
   expect(vazio.vazio).toBe(true);
+});
+
+test('onda final #7: orcamento -- os 4 maiores sao por ORCADO, mesmo quando a ordem diverge de REALIZADO e de %', () => {
+  // `orcadoExemplo()` chega ordenado igual pelos tres criterios -- nao prova
+  // qual campo o codigo realmente usa. Aqui a ordem diverge de proposito:
+  // por orcado: a,b,c,d,e (e e o menor -- fica fora do top 4).
+  // por realizado: e,b,d,a,c (c e o menor -- fica fora, SET diferente).
+  // por %: e,b,d,a,c (mesma ordem de realizado neste caso -- ainda diverge do orcado).
+  const divergente: OrcadoVersusRealizado = {
+    ...orcadoExemplo(),
+    centros: [
+      { setor_id: 'a', orcado_cent: 1_000_000, realizado_cent: 50_000, meta_cent: 0, alcancado_cent: 0 },
+      { setor_id: 'b', orcado_cent: 900_000, realizado_cent: 890_000, meta_cent: 0, alcancado_cent: 0 },
+      { setor_id: 'c', orcado_cent: 800_000, realizado_cent: 10_000, meta_cent: 0, alcancado_cent: 0 },
+      { setor_id: 'd', orcado_cent: 700_000, realizado_cent: 690_000, meta_cent: 0, alcancado_cent: 0 },
+      { setor_id: 'e', orcado_cent: 100_000, realizado_cent: 950_000, meta_cent: 0, alcancado_cent: 0 },
+    ],
+  };
+  const m = modeloOrcamento(divergente, 'setembro');
+  // ANCORA: o SET e a ORDEM sao os do ORCADO (a,b,c,d) -- nunca e,b,d,a
+  // (o que realizado e % dariam).
+  expect(m.centros.map((c) => c.setor_id)).toEqual(['a', 'b', 'c', 'd']);
 });
 
 test('6.11: lancamentos -- o ultimo e o mais recente registrado; sem lancamento, ultimo null', () => {

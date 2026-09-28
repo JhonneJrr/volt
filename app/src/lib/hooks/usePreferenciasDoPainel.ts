@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { avisar } from '../avisos';
 import { useEspacoAtivo } from '../espacoAtivoContexto';
-import { META_NAO_INVALIDA_PAINEL } from '../painel/chaves';
+import { META_NAO_INVALIDA_PAINEL, podeLimparLocalAposGravar } from '../painel/chaves';
 import type { IdDoItemDoHoje, PlacarDoDia, PreferenciasDoPainel } from '../painel/tipos';
 import { lerPreferencias, registrarPlacar, salvarPreferencias } from '../services/preferenciasDoPainel';
 import type { UUID } from '../../types';
@@ -83,6 +83,10 @@ export function useRecolhidosDoPainel(): {
   const prefs = usePreferenciasDoPainel();
   const [local, setLocal] = useState<ReadonlySet<string> | null>(null);
   const temporizador = useRef<number | null>(null);
+  //  A GERACAO avanca a cada `agendar` -- identifica QUAL disparo de
+  //  `agendar` originou a gravacao em voo, para `podeLimparLocalAposGravar`
+  //  decidir se a resposta dela ainda e a MAIS RECENTE (onda final).
+  const geracao = useRef(0);
   //  A rajada ainda nao gravada: se a pagina sair antes dos 500 ms, ela e
   //  gravada na saida (fire-and-forget). Ruling A2 (auditoria externa do
   //  plano): a falha dessa gravacao NAO pode sumir calada num
@@ -91,14 +95,15 @@ export function useRecolhidosDoPainel(): {
   const pendente = useRef<{ espaco: UUID; usuario: UUID; recolhidos: string[] } | null>(null);
   const gravar = useMutation({
     meta: META_NAO_INVALIDA_PAINEL,
-    mutationFn: (recolhidos: string[]) => salvarPreferencias(exigir(espacoId), exigir(usuarioId), { recolhidos }),
-    onError: () => {
-      setLocal(null);
+    mutationFn: (arg: { recolhidos: string[]; geracao: number }) =>
+      salvarPreferencias(exigir(espacoId), exigir(usuarioId), { recolhidos: arg.recolhidos }),
+    onError: (_erro, arg) => {
+      if (podeLimparLocalAposGravar(arg.geracao, geracao.current)) setLocal(null);
       avisar.erro(AVISO_DE_FALHA);
     },
-    onSuccess: (_v, recolhidos) => {
-      qc.setQueryData<PreferenciasDoPainel | null>(chave, (antes) => ({ ...(antes ?? VAZIA), recolhidos }));
-      setLocal(null);
+    onSuccess: (_v, arg) => {
+      qc.setQueryData<PreferenciasDoPainel | null>(chave, (antes) => ({ ...(antes ?? VAZIA), recolhidos: arg.recolhidos }));
+      if (podeLimparLocalAposGravar(arg.geracao, geracao.current)) setLocal(null);
     },
   });
 
@@ -116,6 +121,7 @@ export function useRecolhidosDoPainel(): {
   const atual = local ?? salvos;
 
   function agendar(proximo: ReadonlySet<string>) {
+    const minhaGeracao = (geracao.current += 1);
     setLocal(proximo);
     if (espacoId !== null && usuarioId !== null) {
       pendente.current = { espaco: espacoId, usuario: usuarioId, recolhidos: [...proximo] };
@@ -124,7 +130,7 @@ export function useRecolhidosDoPainel(): {
     temporizador.current = window.setTimeout(() => {
       temporizador.current = null;
       pendente.current = null;
-      gravar.mutate([...proximo]);
+      gravar.mutate({ recolhidos: [...proximo], geracao: minhaGeracao });
     }, INTERVALO_DE_AGRUPAMENTO_MS);
   }
 

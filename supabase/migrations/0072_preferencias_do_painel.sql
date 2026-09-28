@@ -234,15 +234,26 @@ $fn$;
 -- contra a regra "so `registrar_placar_do_hoje` escreve o placar" (D21). O
 -- grant e POR COLUNA: insert leva as colunas que `salvarPreferencias` grava
 -- (as chaves, porque o upsert as informa, `versao` e as tres listas); update
--- leva as MESMAS MENOS as chaves (nunca mudam depois de criadas) e MENOS
--- `placar_do_dia` (so o RPC `security definer` grava ali). `select` e
--- `delete` continuam de tabela inteira -- ler e apagar a propria linha nao
--- tem coluna sensivel.
+-- leva as MESMAS MENOS `placar_do_dia` (so o RPC `security definer` grava
+-- ali). `select` e `delete` continuam de tabela inteira -- ler e apagar a
+-- propria linha nao tem coluna sensivel.
+--  ONDA FINAL (achado do Codex, citacao conferida): `update (versao, ordem,
+-- escondidos, recolhidos)`, SEM usuario_id/espaco_id, dava 42501 no upsert de
+-- verdade -- o PostgREST gera `insert ... on conflict (usuario_id, espaco_id)
+-- do update set <TODAS as colunas do payload>`, e `salvarPreferencias` manda
+-- usuario_id/espaco_id no payload (sao a chave do onConflict). O SET tenta
+-- escrever nessas duas colunas mesmo quando o valor nao muda -- sem grant
+-- nelas, 42501 ANTES de qualquer RLS. A protecao que o Ruling A8 queria
+-- (placar_do_dia fora do alcance do cliente) nao depende de negar update
+-- nas CHAVES: o `with check` de `preferencias_do_painel_update` ja prende a
+-- linha nova a `usuario_id = auth.uid()` e a um espaco da pessoa -- conceder
+-- update nessas duas colunas nao abre a porta de trocar o dono da linha
+-- (o WITH CHECK aborta). Por isso o update passa a levar as chaves tambem.
 revoke all on public.preferencias_do_painel from public, anon;
 grant select, delete on public.preferencias_do_painel to authenticated;
 grant insert (usuario_id, espaco_id, versao, ordem, escondidos, recolhidos)
   on public.preferencias_do_painel to authenticated;
-grant update (versao, ordem, escondidos, recolhidos)
+grant update (usuario_id, espaco_id, versao, ordem, escondidos, recolhidos)
   on public.preferencias_do_painel to authenticated;
 
 --  AS FUNCOES: TODAS comecam por revogar das TRES pernas. Sem `authenticated`
@@ -306,12 +317,16 @@ begin
     raise exception '0072 M3: anon tem privilegio em preferencias_do_painel';
   end if;
 
-  -- M3b (Ruling A8). Ancora: authenticated grava as colunas de preferencia
-  -- por coluna. Negativa: authenticated NAO escreve placar_do_dia, nem em
-  -- insert nem em update -- so o RPC security definer grava ali.
+  -- M3b (Ruling A8, + onda final). Ancora: authenticated grava as colunas de
+  -- preferencia por coluna -- INCLUINDO usuario_id/espaco_id em update (onda
+  -- final: sem isso o upsert do PostgREST, que manda as chaves no SET, da
+  -- 42501). Negativa: authenticated NAO escreve placar_do_dia, nem em insert
+  -- nem em update -- so o RPC security definer grava ali.
   if not (has_column_privilege('authenticated', 'public.preferencias_do_painel', 'ordem', 'update')
           and has_column_privilege('authenticated', 'public.preferencias_do_painel', 'escondidos', 'update')
           and has_column_privilege('authenticated', 'public.preferencias_do_painel', 'recolhidos', 'update')
+          and has_column_privilege('authenticated', 'public.preferencias_do_painel', 'usuario_id', 'update')
+          and has_column_privilege('authenticated', 'public.preferencias_do_painel', 'espaco_id', 'update')
           and has_column_privilege('authenticated', 'public.preferencias_do_painel', 'ordem', 'insert')) then
     raise exception '0072 M3b: authenticated sem grant de coluna nas preferencias';
   end if;

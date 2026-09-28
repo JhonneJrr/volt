@@ -17,6 +17,8 @@ import {
 } from '../src/features/empresa/components/painel/modeloDaFaixa';
 import { montarFaixa, placarDoDia, precisaGravarPlacar } from '../src/features/empresa/components/painel/reguaDoHoje';
 import { VistaDaFaixa } from '../src/features/empresa/components/painel/vistas/VistaDaFaixa';
+import { ItemDoHoje as VistaDoItemDoHoje } from '../src/features/empresa/components/painel/ItemDoHoje';
+import type { ItemExibido } from '../src/features/empresa/components/painel/modeloDaFaixa';
 import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
 import type { ItemDoHoje } from '../src/lib/painel/tipos';
 import {
@@ -371,4 +373,23 @@ test('fix2 round4 (achado 2): uma transicao ocorrida com "menos" ligado nao tem 
   const passo2 = proximoEstadoDaFaixa('r2', passo1.memoria, depois[0]!.pendencias, depois, HOJE_EXEMPLO, COMPETENCIA_EXEMPLO, true);
   expect(passo2.estado.transicao?.resolvidos).toHaveLength(1); // o dado existe...
   expect(passo2.estado.mostrarResolvidos).toBe(false); // ...mas nada foi armado para mostrar.
+});
+
+test('onda final #3 (D9): ItemDoHoje com "menos movimento" aparece PRONTO -- sem opacidade 0 pendurada no atraso da cascata', () => {
+  const item: ItemExibido = {
+    id: 'contas.pagar_vencidos', trilha: 'em_risco', area: 'Contas', codigo: '12.4', caminho: 'ABRIR FILA › Contas',
+    rotulo: '3 títulos a pagar vencidos', restoDoRotulo: 'títulos a pagar vencidos', valor: null,
+    nome: '3 títulos a pagar vencidos. Abrir fila', destino: '/empresa/contas?faixa=vencidos', quantidade: 3,
+  };
+  const props = { item, indice: 3, nova: false, resolvido: false, atravessou: null };
+  // Sem "menos": a entrada nasce em opacidade 0 (whileInView ainda nao rodou
+  // no servidor) -- e o de sempre.
+  const semMenos = renderizar(createElement(VistaDoItemDoHoje, props), { menosMovimento: false });
+  expect(semMenos).toMatch(/style="opacity:0/);
+  // ANCORA da regressao (achado do Codex): com "menos", a MotionConfig sozinha
+  // so cortaria o `y` -- sem o gate desta pura, a opacidade 0 e o atraso da
+  // cascata (indice=3 -> 180ms) continuariam presos aqui. O item tem de
+  // nascer PRONTO (sem opacity:0 no style inicial).
+  const comMenos = renderizar(createElement(VistaDoItemDoHoje, props), { menosMovimento: true });
+  expect(comMenos).not.toMatch(/style="opacity:0/);
 });

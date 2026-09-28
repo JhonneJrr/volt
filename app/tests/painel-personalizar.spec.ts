@@ -151,11 +151,17 @@ const LAYOUT_ID_USA_CHAVE_COMPARTILHADA = /layoutId=\{[^}]*chaveDeApresentacaoDo
  * `<AnimatePresence` -- a abertura vem textualmente antes do `.map(` e o
  * `</AnimatePresence>` depois. Prova a regressao exata do achado 2: o
  * `<AnimatePresence>` sair do arquivo, ou o `.map` ser puxado para fora dele.
+ *
+ * ONDA FINAL (achado do controlador, item 8/9 do ledger, parked na Task 21):
+ * `.map(` sozinho aceita QUALQUER `.map` que caia dentro das tags -- um
+ * `.map` inócuo de outra lista bastava para o tripwire passar mesmo com o
+ * `visiveis.map(` de verdade puxado para FORA. Exige o `.map` de `visiveis`
+ * por nome.
  */
 function mapDentroDeAnimatePresence(codigo: string): boolean {
   const abre = codigo.indexOf('<AnimatePresence');
   if (abre < 0) return false;
-  const doMap = codigo.indexOf('.map(', abre);
+  const doMap = codigo.indexOf('visiveis.map(', abre);
   if (doMap < 0) return false;
   const fecha = codigo.indexOf('</AnimatePresence>', doMap);
   return fecha > doMap;
@@ -186,6 +192,13 @@ test('fix round 2 (b), tripwire preso ao ponto de uso: ListaDeBlocos -- o .map d
   // FORA do AnimatePresence (que sobra vazio, sem presenca de saida real).
   const iscaMapForaDoAnimatePresence = '{visiveis.map((id) => (\n  <m.div layoutId={menos ? undefined : chaveDeApresentacaoDoBloco(id)} />\n))}\n<AnimatePresence initial={false}></AnimatePresence>';
   expect(mapDentroDeAnimatePresence(iscaMapForaDoAnimatePresence)).toBe(false);
+  // ANCORA NEGATIVA 3 (onda final, achado do controlador): um `.map` INOCUO
+  // de outra lista cai DENTRO do `<AnimatePresence>`, mas o `visiveis.map(`
+  // de verdade foi puxado pra FORA -- a regressao exata que o tripwire
+  // generico ('.map(' sem nome) deixava passar (Task 21, parked).
+  const iscaMapInocuoDentroVisiveisFora =
+    '<AnimatePresence initial={false}>\n{outros.map((x) => x)}\n</AnimatePresence>\n{visiveis.map((id) => (\n  <m.div layoutId={menos ? undefined : chaveDeApresentacaoDoBloco(id)} />\n))}';
+  expect(mapDentroDeAnimatePresence(iscaMapInocuoDentroVisiveisFora)).toBe(false);
   // ANCORA NEGATIVA 2: layoutId com uma chave FIXA, nao a pura compartilhada.
   const iscaLayoutIdFixo = '<AnimatePresence>{visiveis.map((id) => (\n  <m.div layoutId="chave-fixa-sem-a-pura" />\n))}</AnimatePresence>';
   expect(LAYOUT_ID_USA_CHAVE_COMPARTILHADA.test(iscaLayoutIdFixo)).toBe(false);

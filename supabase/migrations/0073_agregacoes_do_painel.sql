@@ -1616,7 +1616,12 @@ begin
               join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum) = v_idx.colunas
        --  IGUALDADE EXATA (a substituicao tira SO o token `public.`, nunca
        -- parentese) contra a lista de formas aceitas.
-       and pg_catalog.regexp_replace(pg_catalog.pg_get_expr(i.indpred, i.indrelid), '\bpublic\.', '', 'g')
+       --  ONDA FINAL (achado do Codex, citacao conferida): `\b` no ARE do
+       -- Postgres e BACKSPACE, nao limite de palavra -- `\m` (inicio de
+       -- palavra) e o certo. Com `\b`, a tolerancia ao prefixo de schema
+       -- ficava INOPERANTE (fail-closed, inocuo enquanto nenhuma forma tiver
+       -- o prefixo, mas mudo do jeito errado).
+       and pg_catalog.regexp_replace(pg_catalog.pg_get_expr(i.indpred, i.indrelid), '\mpublic\.', '', 'g')
              = any (v_idx.formas);
     if v_n <> 1 then
       raise exception '0073 M9: indice % nao bate com nenhuma forma aceita (tabela %, colunas %) -- confira pg_get_expr(indpred,indrelid) contra a lista de formas deste bloco; se for so a 17.6 deparsando diferente, acrescente a forma real (Task 25, pre-voo)',

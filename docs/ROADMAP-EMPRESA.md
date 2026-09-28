@@ -3981,7 +3981,7 @@ de permissões — ficou como estava.
 
 ## Da fase Painel novo — a faixa Hoje e os onze blocos, somados no banco (27/09)
 
-**Spec:** `docs/superpowers/specs/2026-09-26-painel-novo-design.md` (revisão 3, D1–D33). **Plano:** `docs/superpowers/plans/2026-09-27-painel-novo.md` (24 + 1 tarefas). **Migrations:** `0072_preferencias_do_painel.sql` e `0073_agregacoes_do_painel.sql` (+ rollback), **NÃO aplicadas** — item 85 do `PENDENTE-DO-DONO.md`. Microprocessos: `12.5` e `2.5` (o Painel), com os blocos indexando `12.1`–`12.5`, `2.1`, `2.3`, `2.6`, `4.2`, `4.7`, `5.1`, `5.3`, `5.6`, `6.2`, `6.4`, `9.3`, `10.2`, `10.4`, `8.2`, `8.3`, `8.6`, `1.5` e `13.1`.
+**Spec:** `docs/superpowers/specs/2026-09-26-painel-novo-design.md` (revisão 3, D1–D33). **Plano:** `docs/superpowers/plans/2026-09-27-painel-novo.md` (24 + 1 tarefas). **Migrations:** `0072_preferencias_do_painel.sql` e `0073_agregacoes_do_painel.sql` (+ rollback), **NÃO aplicadas** — item 87 do `PENDENTE-DO-DONO.md`. Microprocessos: `12.5` e `2.5` (o Painel), com os blocos indexando `12.1`–`12.5`, `2.1`, `2.3`, `2.6`, `4.2`, `4.7`, `5.1`, `5.3`, `5.6`, `6.2`, `6.4`, `9.3`, `10.2`, `10.4`, `8.2`, `8.3`, `8.6`, `1.5` e `13.1`.
 
 ### O que entrou
 

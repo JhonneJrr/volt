@@ -6,7 +6,8 @@ import { Link } from 'react-router-dom';
 import { m } from 'motion/react';
 import { GlassCard, Recolhivel } from '../../../../components/ui';
 import type { ResumoDeBloco } from '../../../../components/ui';
-import { DURACAO_DO_ITEM_DA_CHEGADA_MS } from '../../../../lib/movimento';
+import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
+import { DURACAO_DO_ITEM_DA_CHEGADA_MS, entradaDaCascata } from '../../../../lib/movimento';
 import { RotuloDeMicroprocesso } from '../RotuloDeMicroprocesso';
 import { TELA_PAINEL, idDaChave } from './blocoDoPainelTipos';
 import { atrasosDaCascata } from './formulasDoPainel';
@@ -50,7 +51,13 @@ export function BlocoDoPainel({
   children: ReactNode;
 }) {
   const idDoCabecalho = `t-painel-${bloco}`;
+  const menos = useMenosMovimento();
   const atraso = atrasosDaCascata(Math.max(totalNaChegada, 1))[indiceDeChegada] ?? 0;
+  //  Onda final (achado do Codex): com menos movimento, `entradaDaCascata`
+  //  pula o `initial` (o bloco nasce pronto) e zera o atraso -- o
+  //  `MotionConfig reducedMotion` sozinho só corta o `y`, não a opacidade nem
+  //  a cascata (ver o comentário de `entradaDaCascata`, lib/movimento.ts).
+  const entrada = entradaDaCascata(menos, atraso);
   const cabecalho = (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -80,10 +87,10 @@ export function BlocoDoPainel({
   );
   return (
     <m.div
-      initial={{ opacity: 0, y: 8 }}
+      initial={entrada.pularEntrada ? false : { opacity: 0, y: 8 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.1 }}
-      transition={{ duration: DURACAO_DO_ITEM_DA_CHEGADA_MS / 1000, delay: atraso / 1000 }}
+      transition={{ duration: DURACAO_DO_ITEM_DA_CHEGADA_MS / 1000, delay: entrada.atrasoMs / 1000 }}
     >
       <GlassCard className="cartao-terminal flex flex-col gap-4" data-bloco-painel={bloco}>
         <section aria-labelledby={idDoCabecalho} className="flex flex-col gap-3">

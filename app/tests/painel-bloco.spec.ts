@@ -54,3 +54,14 @@ test('5.3/9.6: o numero-lider e link so com destino, e mostra o texto final ao l
   }));
   expect(semDestino).not.toContain('<a');
 });
+
+test('onda final #3 (D9): com "menos movimento", o bloco aparece PRONTO -- sem opacidade 0 presa no atraso da cascata', () => {
+  const emCascata = { ...base, indiceDeChegada: 2, totalNaChegada: 8 };
+  const semMenos = renderizar(createElement(BlocoDoPainel, { ...emCascata, destino: null }, createElement('p', null, 'corpo')), { menosMovimento: false });
+  expect(semMenos).toMatch(/style="opacity:0/);
+  // ANCORA da regressao (achado do Codex): `MotionConfig reducedMotion="always"`
+  // corta so o `y` -- sem `entradaDaCascata`, a opacidade 0 e o atraso da
+  // cascata continuariam aqui mesmo com "reduzir movimento" ligado.
+  const comMenos = renderizar(createElement(BlocoDoPainel, { ...emCascata, destino: null }, createElement('p', null, 'corpo')), { menosMovimento: true });
+  expect(comMenos).not.toMatch(/style="opacity:0/);
+});

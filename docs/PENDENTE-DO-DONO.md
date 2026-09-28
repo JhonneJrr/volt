@@ -187,7 +187,7 @@ uma ferramenta LF-only gera milhares de linhas de diff por engano.
 
 **Detalhe:** dívida 274 do `ROADMAP-EMPRESA.md`.
 
-### 85. 🔴 Aplicar a `0072` e a `0073` em produção e publicar o Painel novo
+### 87. 🔴 Aplicar a `0072` e a `0073` em produção e publicar o Painel novo
 
 **O que fazer:** autorizar, **na hora e naquela conversa**, a aplicação das duas migrations pelo roteiro de toda migration deste projeto (pré-voo só leitura, ensaio a seco por categoria, pooler `aws-1-sa-east-1` em sessão, instrução por instrução com `rowCount`, `0072` e depois `0073`, as asserções contra o banco real, foto de depois, prova por comportamento em transação com `rollback`) — e **só então** o push que publica o front. A ordem é **migration primeiro, deploy depois** (as duas só acrescentam; o Painel antigo segue intacto no intervalo).
 
@@ -452,7 +452,7 @@ agente; é ato de terminal simples.
 🔴 **Condição de parada geral:** qualquer dado que apareça para quem não
 deveria ver **para a fase**. Não é bug de tela, é vazamento.
 
-### 86. Roteiro do Painel novo (5 passos) — depois do item 85
+### 88. Roteiro do Painel novo (5 passos) — depois do item 87
 
 **Antes do passo 1, o orquestrador** roda, para o seu espaço e o mês corrente, a soma direta de `transacoes` (entradas e saídas do mês, `transferencia_id is null`, sem filtro de `efetivada`) sob a sua sessão, e te entrega os dois números — **esse é o oráculo do saldo**, não o Painel antigo.
 
