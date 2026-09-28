@@ -21,13 +21,15 @@ import { ErroDeTitulo, RETORNO_VAZIO } from './titulosErros';
  * (Node puro), onde os serviços não rodam (`import.meta.env`). Molde da
  * separação de `services/suporteErros.ts`.
  *
- * 🔴 CONVENÇÃO NUMERIC (`types/database.ts:793-794`): coluna `numeric` lida
- * por `select` direto de tabela ou view chega do PostgREST como STRING
- * (`'1000.00'`). `'1000.00' + 1` é `'1000.001'` — concatenação, sem erro. O
- * `Number()` acontece AQUI, no serviço, e a tela só vê o domínio.
- * Retorno de RPC em `jsonb` já vem `number`, e o de `returns table` segue a
- * mesma regra do `select`; `Number()` é idempotente, então TODO retorno passa
- * por ele — nenhum serviço decide caso a caso.
+ * 🔴 CONVENÇÃO NUMERIC (`types/database.ts:793-794`): no PGlite/driver `pg`
+ * dos TESTES, coluna `numeric` lida por `select` direto de tabela ou view
+ * chega como STRING (`'1000.00'`; `'1000.00' + 1` é `'1000.001'` —
+ * concatenação, sem erro). ⚠️ CORREÇÃO (medido em produção, 27/09, conta
+ * real): o PostgREST de PRODUÇÃO devolve `numeric` como NÚMERO JSON
+ * (`{"valor":14200.00}`) — "chega string" não é verdade lá, só nos dois
+ * mundos de teste. O `Number()` acontece AQUI, no serviço, e a tela só vê o
+ * domínio; é idempotente sobre `number` OU `string`, então TODO retorno passa
+ * por ele nos dois ambientes — nenhum serviço decide caso a caso.
  *
  * ⚠️ Nenhuma SOMA nasce aqui. As agregações e a view entregam o número pronto;
  * o que sobra neste arquivo é conversão de tipo.
@@ -63,7 +65,7 @@ export const COLUNAS_TITULO_DA_BAIXA = 'tipo, descricao, setor_id, categoria_id,
 /**
  * Extrato da conta: o lançamento efetivado DIRETO (sem baixa nenhuma) — a
  * segunda perna de `saldo_efetivado_da_conta` (0068:179-212). `valor` é
- * `numeric` e chega string.
+ * `numeric` e pode chegar string.
  */
 export const COLUNAS_MOVIMENTO_DIRETO =
   'id, conta_id, tipo, data, descricao, valor, setor_id, categoria_id, origem, transferencia_id' as const;
@@ -161,7 +163,7 @@ export interface ResultadoDeTransferencia {
 
 // ── Os mapeadores ────────────────────────────────────────────────────────────
 
-/** A linha da view `titulos_em_aberto` → domínio. `valor` e `saldo` chegam string. */
+/** A linha da view `titulos_em_aberto` → domínio. `valor` e `saldo` podem chegar string. */
 export function mapearTituloEmAberto(linha: LinhaTituloEmAberto): TituloEmAberto {
   return {
     id: linha.id,
@@ -182,7 +184,7 @@ export function mapearTituloEmAberto(linha: LinhaTituloEmAberto): TituloEmAberto
   };
 }
 
-/** A linha de `titulo_baixas` → domínio. Os quatro `numeric` chegam string. */
+/** A linha de `titulo_baixas` → domínio. Os quatro `numeric` podem chegar string. */
 export function mapearBaixa(linha: LinhaBaixa): Baixa {
   return {
     ...linha,
@@ -204,7 +206,7 @@ export type LinhaBaixaDoExtrato = LinhaBaixa & {
   } | null;
 };
 
-/** Uma baixa do extrato → domínio. Os quatro `numeric` da baixa chegam string. */
+/** Uma baixa do extrato → domínio. Os quatro `numeric` da baixa podem chegar string. */
 export function mapearBaixaDoExtrato(linha: LinhaBaixaDoExtrato): Baixa & { transacao: LinhaBaixaDoExtrato['transacao'] } {
   return { ...mapearBaixa(linha), transacao: linha.transacao };
 }
@@ -223,12 +225,12 @@ export interface LinhaMovimentoDireto {
   transferencia_id: UUID | null;
 }
 
-/** O lançamento direto → domínio. `valor` chega string. */
+/** O lançamento direto → domínio. `valor` pode chegar string. */
 export function mapearMovimentoDireto(linha: LinhaMovimentoDireto): Omit<LinhaMovimentoDireto, 'valor'> & { valor: number } {
   return { ...linha, valor: Number(linha.valor) };
 }
 
-/** A linha de `conciliacoes` → domínio. Os dois saldos chegam string. */
+/** A linha de `conciliacoes` → domínio. Os dois saldos podem chegar string. */
 export function mapearConciliacao(linha: LinhaConciliacao): Conciliacao {
   return {
     ...linha,
@@ -237,7 +239,7 @@ export function mapearConciliacao(linha: LinhaConciliacao): Conciliacao {
   };
 }
 
-/** A linha de `fatura_de_cartao` → domínio. `total` chega string. */
+/** A linha de `fatura_de_cartao` → domínio. `total` pode chegar string. */
 export function mapearFaturaDeCartao(linha: LinhaFaturaDeCartao): FaturaDeCartao {
   return { ...linha, total: Number(linha.total) };
 }

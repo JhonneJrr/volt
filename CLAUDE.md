@@ -18,8 +18,9 @@ DO PROJETO PRECISA seguir o modelo de mercado atual"**.
   novo não chega a cargo nenhum, igual ao `editar_alheio`"* caiu quando se notou
   que a migration pode **conceder o verbo ao cargo nível 1 na mesma transação** —
   aquele verbo ficou inalcançável por **omissão**, e o defeito virara lei.
-- 🔴 **Ao escrever "assumido, revisar", releia cada justificativa:** em
-  Faturamento, **seis das dez** citavam custo de construir, e as seis mudaram.
+- 🔴 **Ao escrever "assumido, revisar", releia cada justificativa** — o motivo
+  que fala de esforço em vez de negócio já mudou uma fase inteira de decisão
+  ([[2026-09-arquivo#A objeção de custo, medida em Faturamento (regra de mercado, 06/09)]]).
 
 ## Antes de qualquer coisa
 
@@ -102,32 +103,28 @@ Rodar de dentro de `app/`:
   `if not <null> then raise` **não entra no ramo** e qualquer um passa. Use
   `coalesce(chamada(...), false)` em toda checagem de permissão dentro de
   `if not`. **Constraint é rede, não porta.**
-- **Aplicar migration pelo pooler: NUNCA o arquivo inteiro numa query só.** Em
-  31/07 a 0018 foi enviada assim, o Postgres respondeu **COMMIT ok** e **nada
-  mudou**. Envie **instrução por instrução**, confira o `rowCount` de cada uma e
-  releia o banco: commit bem-sucedido **não** prova que algo mudou.
-- **E LISTE as instruções antes (ensaio a seco).** Em 01/08 o separador
-  **descartou em silêncio** todo comando precedido de comentário — 14 reportadas,
-  24 reais; teria criado a tabela **sem RLS, sem policies e sem trigger**, com o
-  log dizendo "sucesso". Conferir a lista contra o arquivo é o que pega isso.
-- **Acentos em migration: use escape Unicode, não o caractere.** Foi assim que
-  "Alimentação" virou `Alimenta<FFFD><FFFD>o` no banco: o arquivo estava em UTF-8
-  correto, mas a aplicação decodificou errado e gravou o caractere de substituição
-  (que é UTF-8 válido, então o Postgres aceitou). Escreva `U&'Alimenta\00E7\00E3o'`
-  — ASCII puro no arquivo, caractere certo no servidor. Ver `0018`.
+- **Aplicar migration pelo pooler: NUNCA o arquivo inteiro numa query só.**
+  Envie **instrução por instrução**, confira o `rowCount` de cada uma e
+  releia o banco — commit bem-sucedido **não** prova que algo mudou
+  ([[2026-09-arquivo#Aplicar migration pelo pooler — o incidente da 0018]]).
+- **E LISTE as instruções antes (ensaio a seco)**: conferir a lista contra
+  o arquivo pega comando engolido em silêncio antes de aplicar
+  ([[2026-09-arquivo#E liste as instruções antes (ensaio a seco) — o incidente da 0019]]).
+- **Acentos em migration: use escape Unicode, não o caractere.** Escreva
+  `U&'Alimenta\00E7\00E3o'` — ASCII puro no arquivo, caractere certo no
+  servidor ([[2026-09-arquivo#Acentos em migration — o incidente que originou a regra]]).
 - **Conexão ao banco:** o "Host do banco" do arquivo de credenciais (`db.<ref>`)
   **não resolve mais**. Use o pooler em `aws-1-sa-east-1.pooler.supabase.com:5432`,
-  usuário `postgres.<ref>` — note **`aws-1`**, não `aws-0`. O caminho pro banco
-  é conexão direta via `pg`, com o script **ao lado do `node_modules` que tem o
-  `pg`** (`NODE_PATH` não funciona com ESM).
-  ⚠️ **A Management API FUNCIONA** (medido 23/08). **O arquivo de credenciais tem
-  DOIS `sbp_`, e o PRIMEIRO é o revogado — use `tail -1`.**
+  usuário `postgres.<ref>` — note **`aws-1`**, não `aws-0` —, conexão direta via
+  `pg`, script **ao lado do `node_modules` que tem o `pg`** (`NODE_PATH` não
+  funciona com ESM). ⚠️ **Management API FUNCIONA**; o arquivo tem DOIS `sbp_`,
+  o PRIMEIRO é o revogado — use `tail -1`.
 - **O pooler 5432 é session mode: `BEGIN/COMMIT` funciona.** A regra "instrução
   por instrução" acima é sobre o *separador* que engole comandos (0019), não
   contra atomicidade. Migration destrutiva vai **dentro** de transação.
-- **Corpo de função plpgsql NÃO acompanha `rename column`** — ele referencia as
-  colunas por texto. A 0024 teve de republicar `handle_new_user()` na MESMA
-  transação do rename; sem isso todo signup morre com 42703 → 500 do GoTrue.
+- **Corpo de função plpgsql NÃO acompanha `rename column`** (referencia
+  colunas por texto): republique a função na MESMA transação do rename, ou
+  todo chamador dela morre com 42703.
 - **`revoke update on table` é desfeito pelo grant em massa da 0016**
   (`grant ... on all tables ... to authenticated`). A proteção de coluna da 0021
   — a que impede o usuário trocar o próprio CPF — evapora sem erro nenhum se a
@@ -147,12 +144,10 @@ Rodar de dentro de `app/`:
 - 🔴 **RLS FILTRA, não levanta erro — em `update` e `delete`.** O `USING` de uma
   policy **recorta as linhas** do comando: quem não alcança recebe **zero linhas
   afetadas e sucesso**, nunca `42501`. Só o `WITH CHECK` de `insert`/`update`
-  levanta. **Todo teste que espera `42501` num `update`/`delete` está errado** e
-  vai vermelho na primeira execução. Errado **duas vezes em dois dias** (04 e
-  05/09), em specs diferentes, sempre no mesmo formato: *"o vendedor tenta
-  atualizar → 42501"*. O certo é `affectedRows === 0` **mais uma releitura
-  provando que o valor não mudou** — sem a releitura, um `update` que falhou por
-  outro motivo passa igual.
+  levanta. **Todo teste que espera `42501` num `update`/`delete` está errado.**
+  O certo é `affectedRows === 0` **mais uma releitura provando que o valor
+  não mudou** — sem a releitura, um `update` que falhou por outro motivo
+  passa igual.
   ⚠️ **A regra vale onde o papel TEM o privilégio.** Em tabela **selada** (as que
   revogam `insert/update/delete` de `authenticated` — `contrato_assinaturas`,
   `contrato_aditivos`, `contrato_cobrancas`, `pedido_parcelas`), o Postgres
@@ -165,14 +160,12 @@ Rodar de dentro de `app/`:
   **para-um** (filho → pai) vira **objeto**. As três leituras convivem na mesma
   string `COLUNAS` de `services/pedidos.ts`: `parcela.transacao.efetivada` e
   `p.cliente?.nome` são objeto; `p.projeto?.[0]` é array. ⚠️ **Chave composta
-  também volta objeto** se a direção for para-um, e `isOneToOne: false` no tipo
-  **não** muda isso — duas relações do repo estão assim e saem objeto. Ler
-  para-um com `?.[0]` dá `undefined` para sempre e **passa em toda a suíte**:
-  nenhum teste de rede mockada pega, só olhar a tela.
+  também volta objeto** se a direção for para-um (`isOneToOne: false` não
+  muda isso). Ler para-um com `?.[0]` dá `undefined` para sempre e **passa em
+  toda a suíte**: nenhum teste de rede mockada pega, só olhar a tela.
 - **RLS é por LINHA, não por coluna.** Liberar a linha de um colega em `perfis`
   exporia CPF e data de nascimento junto; por isso a lista de membros é a RPC
   `security definer` `membros_do_espaco`, que devolve só nome/avatar/papel.
-
 - **`cn()` não usa tailwind-merge.** Classe da base do componente vence a que
   você passa: `hidden sm:inline-flex` num `<Button>` NÃO esconde nada, porque
   o `inline-flex` da base ganha na cascata. Descoberto na revisão da Fase 22.
@@ -185,21 +178,28 @@ Rodar de dentro de `app/`:
   `metaEstaConcluida` de `lib/metas.ts`.
 - As rotas `/__preview/*` **não mostram mais dado mock** (401 + estado vazio);
   para QA visual, intercepte a rede como `app/tests/visual/` faz.
-- **NUNCA rode a suíte concorrente com `npm run build` ou outro Playwright.** Em
-  27/08 deu falso positivo duas vezes (174 e 128 falhas em `visual-empresa`, as
-  duas sumindo na re-rodada isolada): é contenção pelo mesmo dev server, não
-  regressão. **Dezenas de falhas de uma vez? Re-rode sozinha antes de investigar.**
-  ⚠️ **Duas correções medidas em 28/08.** (1) **O próprio `npm test` basta para
-  disparar isso** — ele roda os três projetos juntos, e isso já é contenção;
-  para veredito confiável rode **projeto por projeto**. (2) **A assinatura não é
-  só "dezenas de falhas".** Uma rodada de `npm test` deu **UMA** falha, em
-  `visual/mare.spec.ts`, num `expect(opacidade).toBeGreaterThan(0)` após
-  `waitForTimeout(400)` fixo — sob CPU disputada a animação não chega a tempo.
-  Passou 3/3 isolada. **Toda falha que dependa de tempo fixo é suspeita antes de
-  ser regressão; re-rode isolada primeiro.**
+- **NUNCA rode a suíte concorrente com `npm run build` ou outro Playwright**
+  (nem `npm test`, que já roda os três projetos juntos — rode **projeto por
+  projeto**): contenção pelo mesmo dev server dá falso positivo, dezenas de
+  falhas ou só uma numa `expect` de tempo fixo. Re-rode sozinha e isolada
+  antes de chamar de regressão
+  ([[2026-09-arquivo#Suíte concorrente com build/Playwright — os dois incidentes medidos]]).
 - **`| tail` mascara o exit code do Playwright.** `npm test 2>&1 | tail -40`
   sai com **0 mesmo com teste vermelho** — o código é o do `tail`. Leia a linha
   `N failed` da saída; não confie no status.
+- 🔴 **O transform do Playwright aponta o JSX de todo `.tsx` para um runtime
+  FALSO** (medido, fase Painel novo): componente React real renderizado num
+  teste unit quebra com "Objects are not valid as a React child". Todo `.tsx`
+  NOVO renderizado em teste unit leva `/** @jsxImportSource react */` na
+  primeira linha.
+- **No Windows, arquivos com o MESMO nome e caixa diferente confundem a
+  resolução sem extensão** (`barraDoPainel.ts` × `BarraDoPainel.tsx` dá
+  `TS1149`/`TS2305`, medido fase Painel novo): import desses pares leva
+  extensão EXPLÍCITA (`.ts`/`.tsx`).
+- 🔴 **CORREÇÃO: o PostgREST de PRODUÇÃO devolve `numeric` como NÚMERO JSON**
+  (medido 27/09, conta real: `{"valor":14200.00}`). "Numeric chega string" só
+  vale no PGlite/driver `pg` dos TESTES — não é verdade em produção; não
+  generalize um comentário de teste para o app.
 
 ## Comandos deste projeto
 

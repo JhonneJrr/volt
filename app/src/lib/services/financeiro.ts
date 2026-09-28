@@ -13,9 +13,11 @@ export type { ContaNaPosicao, FaixaDeTitulos, SemanaDeCaixa } from './financeiro
  * real, e `.limit(N)` **não** o vence. Somar no cliente aqui seria somar uma
  * amostra silenciosa.
  *
- * ⚠️ As colunas de dinheiro são `numeric` e chegam como **string**: cada linha
- * passa pelo mapeador de `financeiroLinhas.ts` (`Number()` em cada coluna), no
- * serviço, nunca na tela.
+ * ⚠️ As colunas de dinheiro são `numeric`, e chegam como **string** no PGlite/
+ * driver `pg` dos TESTES (o PostgREST de PRODUÇÃO devolve `numeric` como
+ * NÚMERO JSON, medido 27/09: `{"valor":14200.00}`) — cada linha passa pelo
+ * mapeador de `financeiroLinhas.ts` (`Number()` em cada coluna, idempotente
+ * nos dois mundos), no serviço, nunca na tela.
  */
 export async function posicaoDeCaixa(espacoId: UUID): Promise<ContaNaPosicao[]> {
   const { data, error } = await supabase.rpc('posicao_de_caixa', { p_espaco: espacoId });

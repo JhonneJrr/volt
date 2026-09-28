@@ -187,6 +187,18 @@ uma ferramenta LF-only gera milhares de linhas de diff por engano.
 
 **Detalhe:** dívida 274 do `ROADMAP-EMPRESA.md`.
 
+### 85. 🔴 Aplicar a `0072` e a `0073` em produção e publicar o Painel novo
+
+**O que fazer:** autorizar, **na hora e naquela conversa**, a aplicação das duas migrations pelo roteiro de toda migration deste projeto (pré-voo só leitura, ensaio a seco por categoria, pooler `aws-1-sa-east-1` em sessão, instrução por instrução com `rowCount`, `0072` e depois `0073`, as asserções contra o banco real, foto de depois, prova por comportamento em transação com `rollback`) — e **só então** o push que publica o front. A ordem é **migration primeiro, deploy depois** (as duas só acrescentam; o Painel antigo segue intacto no intervalo).
+
+🔴 **Antes do passo 1 do pré-voo**, imprimir `pg_get_expr(indpred, indrelid)` dos três índices que a `0073` cria (`idx_transacoes_pendentes_painel`, `idx_faturas_emitidas_painel`, `idx_cobrancas_a_faturar_painel`) contra o catálogo do PG **17.6** de produção. A asserção M9 da migration compara **igualdade EXATA** do deparse contra formas medidas no PGlite (PG 18.3) — se a forma real de produção diferir (profundidade de parênteses do deparse já mudou entre versões, medido na Task 8), **acrescente essa forma ao array `formas` do índice ANTES de aplicar**; sem isso a `0073` aborta a transação inteira na M9 (seguro, mas não silencie — ajuste a forma e rode de novo).
+
+**Por que só você:** exige autorização explícita na hora; nenhum plano deste repo autoriza aplicação sozinho.
+
+**Custo de não fazer:** o Painel novo não existe para ninguém; o antigo continua somando lista crua e errando calado acima de 1.000 lançamentos no mês.
+
+**Detalhe:** spec `2026-09-26-painel-novo-design.md` §7.3; plano `2026-09-27-painel-novo.md`, Task 25; `docs/ROADMAP-EMPRESA.md`, seção "Da fase Painel novo".
+
 ---
 
 ## 🔴 Roteiros manuais — com condição de parada
@@ -439,6 +451,18 @@ agente; é ato de terminal simples.
 
 🔴 **Condição de parada geral:** qualquer dado que apareça para quem não
 deveria ver **para a fase**. Não é bug de tela, é vazamento.
+
+### 86. Roteiro do Painel novo (5 passos) — depois do item 85
+
+**Antes do passo 1, o orquestrador** roda, para o seu espaço e o mês corrente, a soma direta de `transacoes` (entradas e saídas do mês, `transferencia_id is null`, sem filtro de `efetivada`) sob a sua sessão, e te entrega os dois números — **esse é o oráculo do saldo**, não o Painel antigo.
+
+1. **Abrir o Painel de manhã.** A chegada termina em pouco mais de um segundo, sem a tela pular quando os dados caem; os números contam uma vez. Mês com **menos de 1.000 lançamentos** (a barra mostra a contagem): o Painel novo, o antigo e a conferência **batem os três** — divergência é defeito. Mês com **1.000 ou mais**: o novo bate com a **conferência**; se diferir do antigo, **a diferença é a correção**. 🔴 **PARE** se o saldo do mês diferir da conferência do banco, ou se algum bloco mostrar "R$ 0,00" onde há movimento.
+2. **Faixa Hoje.** Os itens estão na trilha que faz sentido e clicar em um abre a fila filtrada **com a mesma quantidade** (se um dia a fila não couber, o destino diz *"Mostrando N de M"*). Resolva algo no módulo (uma baixa, atribuir um chamado) e volte: o item confirma e sai, e a célula do placar fica verde. 🔴 **PARE** se a quantidade do item e o tamanho da lista filtrada divergirem **sem** o aviso de lista parcial.
+3. **Trocar de mês** para trás e para a frente. O conteúdo desliza do lado de onde o mês vem, os números do mês rolam, o rio se transforma, as partículas correm em sentidos opostos. A linha de variação diz o recorte ("1–26/09 vs 1–26/08"). O Caixa, os Contratos, a faixa Hoje e as linhas marcadas `HOJE` **ficam parados**. 🔴 **PARE** se algum número marcado `HOJE` mudar com a troca de mês, ou se algum número do mês ficar parado.
+4. **Recolher e personalizar.** Recolher um bloco: o número-chave viaja até o resumo. Esconder, reordenar arrastando e pelo teclado, restaurar padrão, concluir. **Abrir no celular**: a mesma ordem e os mesmos recolhidos. 🔴 **PARE** se a ordem não chegar ao outro aparelho.
+5. **Movimento reduzido** ligado no sistema: nada conta, nada voa, as partículas somem, tudo aparece pronto. E **um cargo de escopo `setor`**: 🔴 **PARE** se os totais dele forem iguais aos do dono numa empresa com movimento em outro setor — é vazamento.
+
+**Detalhe:** spec §10.5.
 
 ---
 

@@ -28,8 +28,10 @@ import type { DataHoraISO, DataISO, UUID } from '../../types';
  * seguinte encerra a anterior. Compatível com `vigenciaEmVigor<T>`
  * (`lib/fiscal.ts`, T1), que decide qual vigência vale para uma data.
  *
- * 🔴 Toda coluna `numeric` chega do PostgREST como STRING (`'0.046500'`,
- * nunca `0.0465`) -- `number | string`, nunca `number` puro.
+ * 🔴 Toda coluna `numeric` chega como STRING (`'0.046500'`, nunca `0.0465`)
+ * no PGlite/driver `pg` dos TESTES -- `number | string`, nunca `number` puro.
+ * O PostgREST de PRODUÇÃO devolve `numeric` como NÚMERO JSON (medido 27/09);
+ * o tipo union e o parse continuam valendo nos dois mundos.
  */
 export interface ParametroFiscal {
   id: UUID;
