@@ -1,10 +1,16 @@
 # RETOMAR AQUI
 
-## ⏳ IMPLEMENTADA, NÃO PUBLICADA — Painel novo (27/09)
+## ⏳ IMPLEMENTADA, NÃO PUBLICADA — Painel novo (parada em 28/09 para reiniciar o PC)
 
-A faixa Hoje (o que pede ação em todas as áreas) e os onze blocos (os números de cada área, somados no banco), personalizáveis, recolhíveis e com o motion da proposta B2. Spec: `docs/superpowers/specs/2026-09-26-painel-novo-design.md` · plano: `docs/superpowers/plans/2026-09-27-painel-novo.md` · ledger (git-ignored): `.superpowers/sdd/2026-09-27-painel-novo/progress.md`. Worktree `contas`, branch `worktree-contas`, HEAD `e09f879` (tarefas 1–23 + este fecho de docs).
+A faixa Hoje (o que pede ação em todas as áreas) e os onze blocos (os números de cada área, somados no banco), personalizáveis, recolhíveis e com o motion da proposta B2. Spec: `docs/superpowers/specs/2026-09-26-painel-novo-design.md` · plano: `docs/superpowers/plans/2026-09-27-painel-novo.md` · ledger (git-ignored, a fonte de tudo): `.superpowers/sdd/2026-09-27-painel-novo/progress.md`. Worktree `contas`, branch `worktree-contas`, HEAD `11dd827` + este commit de docs. **Nada publicado, nenhuma migration aplicada.**
 
-**O que falta, na ordem:** (1) o portão de fecho do controlador, em série e sozinho na máquina (`lint` · `build` · `unit` · `visual-empresa` · `visual --workers=1`), e a revisão final do branch; (2) o **item 87** do `docs/PENDENTE-DO-DONO.md` — aplicar `0072`/`0073` em produção e publicar, **só com a palavra do dono** (Task 25 do plano); (3) o **item 88** — o roteiro manual do dono. O que entrou, as divergências D-P1–D-P12 e as dívidas 312–327 estão em `docs/ROADMAP-EMPRESA.md`, seção "Da fase Painel novo".
+**Feito:** as 24 tarefas de código, cada uma revisada (Codex/Gemini) e consertada; revisão final do branch (Gemini: pronto; Codex: 4 importantes) + onda final `fa1b99b`; dívidas 328/329 = residuais da re-revisão (decisão do dono: registrar); conserto do portão `11dd827` (links de título pela porta única `destinoDeTitulo`).
+
+**Onde o portão parou (HEAD `1372890` + o conserto):** 149/149 fatias — unit 2136 ok / 1 falha (JÁ consertada em `11dd827`, 47/47 isolado) · visual 208 ok / 2 skip (a fatia `nota-fiscal` que travou com a máquina suspensa passou 13/13 isolada) · visual-empresa 751 ok / **2 falhas ainda não re-rodadas isoladas**:
+- `visual-empresa/contas-tela-unica.spec.ts:121` ("vindo da AGENDA do Painel…") — quase certo teste do Painel antigo que a Task 23 não migrou;
+- `visual-empresa/nav-por-permissao.spec.ts:97` ("nav SEM Hierarquia — 12 itens") — medir isolado.
+
+**Para retomar, nesta ordem:** (1) rodar as duas isoladas (`npx playwright test --project=visual-empresa <arquivo> --workers=1`, de `app/`, uma por vez); (2) se real: conserto curto (Sonnet, commit sem trailer) + re-rodada; (3) portão verde → entregar ao dono a lista de rulings do ledger e o roteiro manual (**item 88**); (4) **item 87**: aplicar `0072`/`0073` em produção e publicar, **só com a palavra do dono**. Executor do portão e estado salvos em `.superpowers/sdd/2026-09-27-painel-novo/salvo-scratchpad/portao-painel/` (o scratchpad da sessão pode sumir).
 
 ---
 
