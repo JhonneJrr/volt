@@ -5,6 +5,7 @@
 import { expect, test } from 'playwright/test';
 import { IDS_DO_HOJE } from '../src/lib/painel/tipos';
 import type { VinculoParaModulo } from '../src/lib/permissoes';
+import { destinoDeTitulo } from '../src/features/empresa/destinoDeTitulo';
 import {
   DESTINOS_DO_HOJE,
   destinoDoItem,
@@ -42,6 +43,18 @@ test('8.9: cada item leva a fila filtrada pela URL', () => {
   // Sem cobranca antiga, o "de" cai no 1o dia do mes corrente (nunca "de=null").
   expect(destinoDoItem('faturamento.cobrancas_a_faturar', { ...CTX, maisAntigoAFaturar: null }))
     .toBe('/empresa/faturamento?de=2026-09-01&ate=2026-09-30');
+});
+
+test('destinoDeTitulo com faixa (Painel novo): o Hoje passa pela porta unica, sem faixa continua igual', () => {
+  // A faixa e' um parametro A MAIS -- literal, para provar o formato exato.
+  expect(destinoDeTitulo('pagar', 'vencidos')).toBe('/empresa/contas?aba=pagar&faixa=vencidos#bloco-titulos');
+  expect(destinoDeTitulo('receber', 'vencidos')).toBe('/empresa/contas?aba=receber&faixa=vencidos#bloco-titulos');
+  expect(destinoDeTitulo('pagar', '7dias')).toBe('/empresa/contas?aba=pagar&faixa=7dias#bloco-titulos');
+  expect(destinoDeTitulo('receber', '7dias')).toBe('/empresa/contas?aba=receber&faixa=7dias#bloco-titulos');
+  // Sem faixa (Agenda e demais chamadores antigos): retorno IDENTICO a antes dela existir.
+  expect(destinoDeTitulo('pagar')).toBe('/empresa/contas?aba=pagar#bloco-titulos');
+  expect(destinoDeTitulo('receber')).toBe('/empresa/contas?aba=receber#bloco-titulos');
+  expect(destinoDeTitulo('conferir')).toBe('/empresa/contas?aba=conferir#bloco-titulos');
 });
 
 test('8.9: as listas que o PostgREST pode cortar sao EXATAMENTE seis arquivos', () => {

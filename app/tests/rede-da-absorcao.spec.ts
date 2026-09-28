@@ -346,9 +346,11 @@ test('(e) o destino de um titulo pendente sai de UMA funcao, e a Agenda usa ela'
   ).toEqual([]);
 
   // E o chamador conhecido continua chamando a funcao (nao so "nao monta na mao" --
-  // de fato USA destinoDeTitulo, senao a Agenda ficaria sem link nenhum).
-  const agenda = lerFonte('features', 'empresa', 'components', 'graficos', 'AgendaVencimentos.tsx');
-  expect(agenda).toContain('destinoDeTitulo(');
+  // de fato USA destinoDeTitulo, senao a lista de proximos vencimentos ficaria
+  // sem link nenhum). AgendaVencimentos.tsx saiu na "casca nova" do Painel
+  // (f633b78); quem monta o modelo dos "proximos" hoje e' modelosDosBlocos.ts.
+  const modelosDosBlocos = lerFonte('features', 'empresa', 'components', 'painel', 'modelosDosBlocos.ts');
+  expect(modelosDosBlocos).toContain('destinoDeTitulo(');
 });
 
 /**

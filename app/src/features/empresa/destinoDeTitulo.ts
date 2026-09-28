@@ -2,6 +2,9 @@ import { paths } from '../../routes/paths';
 
 export type AbaDeTitulos = 'pagar' | 'receber' | 'conferir';
 
+/** As duas faixas de vencimento que o bloco de títulos filtra (T-Painel novo, item do Hoje). */
+export type FaixaDeVencimento = 'vencidos' | '7dias';
+
 /**
  * A âncora do bloco "A pagar e a receber" na tela única de Contas (T23). É
  * o `id` do bloco em `ContasPage` e o `#` de todo deep link de título: em
@@ -29,9 +32,14 @@ export function ehAbaDeTitulos(valor: string | null): valor is AbaDeTitulos {
  * Pendências — o destino passou a ser `empresaContas`, na mesma `?aba=`, com
  * a âncora do bloco de títulos (a página rola até ele e põe o foco no
  * cabeçalho quando os dados chegam).
+ *
+ * `faixa` (opcional, fase Painel novo): os itens do Hoje filtram além da aba
+ * — "vencidos" ou "7dias". Omitido, o retorno é IDÊNTICO ao de antes dele
+ * existir: a Agenda e os demais chamadores sem faixa não mudam uma vírgula.
  */
-export function destinoDeTitulo(aba: AbaDeTitulos): string {
-  return `${paths.empresaContas}?aba=${aba}#${ANCORA_DOS_TITULOS}`;
+export function destinoDeTitulo(aba: AbaDeTitulos, faixa?: FaixaDeVencimento): string {
+  const partefaixa = faixa ? `&faixa=${faixa}` : '';
+  return `${paths.empresaContas}?aba=${aba}${partefaixa}#${ANCORA_DOS_TITULOS}`;
 }
 
 /**

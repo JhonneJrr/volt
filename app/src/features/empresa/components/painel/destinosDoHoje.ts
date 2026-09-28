@@ -1,5 +1,6 @@
 import type { DataISO } from '../../../../types';
 import { paths } from '../../../../routes/paths';
+import { destinoDeTitulo } from '../../destinoDeTitulo';
 import { podeVerModulo, temVerbo } from '../../../../lib/permissoes';
 import type { VinculoParaModulo } from '../../../../lib/permissoes';
 import { MODULOS_DO_HOJE } from '../../../../lib/painel/tipos';
@@ -64,13 +65,19 @@ export interface ContextoDoDestino {
   fimDoMesCorrente: DataISO;
 }
 
-/** A URL da fila filtrada (§8.9). */
+/**
+ * A URL da fila filtrada (§8.9).
+ *
+ * Os quatro destinos de título pendente (`contas.*_vencidos`/`*_7d`) passam
+ * pela porta única `destinoDeTitulo` (fase Contas, T23) — nunca montam
+ * `paths.empresaContas?aba=...` na mão; `rede-da-absorcao.spec.ts` prova isso.
+ */
 export function destinoDoItem(id: IdDoItemDoHoje, contexto: ContextoDoDestino): string {
   switch (id) {
-    case 'contas.pagar_vencidos': return `${paths.empresaContas}?aba=pagar&faixa=vencidos#bloco-titulos`;
-    case 'contas.receber_vencidos': return `${paths.empresaContas}?aba=receber&faixa=vencidos#bloco-titulos`;
-    case 'contas.pagar_7d': return `${paths.empresaContas}?aba=pagar&faixa=7dias#bloco-titulos`;
-    case 'contas.receber_7d': return `${paths.empresaContas}?aba=receber&faixa=7dias#bloco-titulos`;
+    case 'contas.pagar_vencidos': return destinoDeTitulo('pagar', 'vencidos');
+    case 'contas.receber_vencidos': return destinoDeTitulo('receber', 'vencidos');
+    case 'contas.pagar_7d': return destinoDeTitulo('pagar', '7dias');
+    case 'contas.receber_7d': return destinoDeTitulo('receber', '7dias');
     case 'contas.cartao_vencida': return `${paths.empresaContas}?cartoes=vencida#bloco-contas`;
     case 'contas.cartao_7d': return `${paths.empresaContas}?cartoes=7dias#bloco-contas`;
     case 'contas.conciliacao_aberta': return `${paths.empresaContas}?conciliacao=abertas#bloco-conciliacao`;
