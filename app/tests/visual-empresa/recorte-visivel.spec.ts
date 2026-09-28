@@ -16,7 +16,22 @@
 import { expect, test } from 'playwright/test';
 import { bloquearRestNaoMockado, interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
 import { paths } from '../../src/routes/paths';
-import { formatBRL } from '../../src/lib/format';
+import { mockarPainel } from '../helpers/mockPainel';
+import { totaisExemplo } from '../helpers/painelRespostas';
+import { formatarCentavos } from '../../src/features/empresa/components/painel/formatacaoDoPainel';
+
+/** `totais_do_painel` com o gasto por setor dado (reais -> centavos), e o saldo do mês. */
+function totaisComSetores(linhas: { setorId: string | null; valor: number }[], saldoCent = 0) {
+  const total = linhas.reduce((s, l) => s + Math.round(l.valor * 100), 0);
+  return {
+    ...totaisExemplo(),
+    competencia: '2026-08-01',
+    hoje: '2026-08-15',
+    comparacao: null,
+    mes: { receita_cent: 0, despesa_cent: total, saldo_cent: saldoCent, quantidade: linhas.length },
+    por_setor: { total_cent: total, linhas: linhas.map((l) => ({ setor_id: l.setorId, total_cent: Math.round(l.valor * 100) })) },
+  };
+}
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
 const USUARIO_MOCK = 'usuario-mock';
@@ -172,13 +187,15 @@ test('Gasto por setor: barras horizontais com % do total, balde "Sem setor" para
   page,
 }) => {
   await page.clock.setFixedTime(MOMENTO_DO_MOCK);
-  await mockarTransacoes(page, [
-    transacao({ id: 't-comercial', tipo: 'saida', valor: 800, data: '2026-08-05', setorId: SETOR_COMERCIAL.id }),
-    transacao({ id: 't-operacional', tipo: 'saida', valor: 200, data: '2026-08-06', setorId: SETOR_OPERACIONAL.id }),
-    transacao({ id: 't-sem-setor', tipo: 'saida', valor: 100, data: '2026-08-07', setorId: null }),
-    // Receita não entra na visão de gasto -- prova que só saídas são somadas.
-    transacao({ id: 't-receita', tipo: 'entrada', valor: 5000, data: '2026-08-01' }),
-  ]);
+  await mockarPainel(page, {
+    respostas: {
+      totais_do_painel: totaisComSetores([
+        { setorId: SETOR_COMERCIAL.id, valor: 800 },
+        { setorId: SETOR_OPERACIONAL.id, valor: 200 },
+        { setorId: null, valor: 100 },
+      ]),
+    },
+  });
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
   await mockarOrcamentosVazio(page);
@@ -201,14 +218,13 @@ test('Gasto por setor: barras horizontais com % do total, balde "Sem setor" para
   await expect(bloco).toContainText('Sem setor');
   await expect(bloco).toContainText('R$ 100,00');
 
-  // Comercial é 800 de 1100 (~73%) -- prova que o % é calculado, não fixo.
-  await expect(bloco).toContainText('73%');
+  // Comercial é 800 de 1100 (~72,7%) -- prova que o % é calculado, não fixo.
+  await expect(bloco).toContainText('72,7%');
 
   // Achado A-3 (Fase C, Task 5): o destino do cartão passou de Lançamentos
-  // para a DRE -- `to={paths.empresaDre}` em `GastoPorSetor.tsx`, commit
-  // 0c4b41d. Este teste ficou órfão dessa migração; conserta a asserção,
-  // não o comportamento.
-  await expect(bloco).toHaveAttribute('href', paths.empresaDre);
+  // para a DRE. O Painel novo (§5.3) tirou o link do cartão em si -- quem
+  // leva à DRE é o TÍTULO do bloco Resultado, onde `BarrasPorSetor` mora.
+  await expect(page.locator('#t-painel-resultado a')).toHaveAttribute('href', paths.empresaDre);
 
   // Dono enxerga a empresa inteira -- não deve aparecer o rodapé de recorte.
   await expect(page.getByTestId('gasto-por-setor-rodape')).toHaveCount(0);
@@ -219,9 +235,7 @@ test('Gasto por setor: cargo de escopo "setor" mostra "Você vê o setor X" -- h
 }) => {
   await page.clock.setFixedTime(MOMENTO_DO_MOCK);
   // RLS já recortou: só transações do setor Comercial chegam aqui.
-  await mockarTransacoes(page, [
-    transacao({ id: 't-comercial', tipo: 'saida', valor: 500, data: '2026-08-05', setorId: SETOR_COMERCIAL.id }),
-  ]);
+  await mockarPainel(page, { respostas: { totais_do_painel: totaisComSetores([{ setorId: SETOR_COMERCIAL.id, valor: 500 }]) } });
   await mockarCategoriasESetores(page, [SETOR_COMERCIAL]);
   await mockarMetasEAportes(page);
   await mockarOrcamentosVazio(page);
@@ -249,7 +263,7 @@ test('Gasto por setor: vazio explica o recorte -- "Você está vendo só o setor
   page,
 }) => {
   await page.clock.setFixedTime(MOMENTO_DO_MOCK);
-  await mockarTransacoes(page, []);
+  await mockarPainel(page, { respostas: { totais_do_painel: totaisComSetores([]) } });
   await mockarCategoriasESetores(page, [SETOR_COMERCIAL]);
   await mockarMetasEAportes(page);
   await mockarOrcamentosVazio(page);
@@ -285,9 +299,9 @@ test('Gasto por setor: cargos falhando esconde o bloco inteiro (fail-closed, D2)
   page,
 }) => {
   await page.clock.setFixedTime(MOMENTO_DO_MOCK);
-  await mockarTransacoes(page, [
-    transacao({ id: 't-comercial', tipo: 'saida', valor: 500, data: '2026-08-05', setorId: SETOR_COMERCIAL.id }),
-  ]);
+  await mockarPainel(page, {
+    respostas: { totais_do_painel: totaisComSetores([{ setorId: SETOR_COMERCIAL.id, valor: 500 }], -50_000) },
+  });
   await mockarCategoriasESetores(page, [SETOR_COMERCIAL]);
   await mockarMetasEAportes(page);
   await mockarOrcamentosVazio(page);
@@ -304,8 +318,9 @@ test('Gasto por setor: cargos falhando esconde o bloco inteiro (fail-closed, D2)
   // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
   // (raiz da página) é a âncora "carregou" que sobra.
   await expect(page.locator('[data-painel]')).toBeVisible();
-  // ANCORA POSITIVA: o hero (incondicional, D2) continua de pé -- a página não quebrou.
-  await expect(page.getByTestId('painel-saldo-mes')).toHaveText(formatBRL(-500));
+  // ANCORA POSITIVA: o hero (incondicional, D2) continua de pé -- a página não
+  // quebrou. Menos tipográfico (Review Focus 3), não hífen.
+  await expect(page.getByTestId('painel-saldo-mes')).toHaveText(formatarCentavos(-50_000));
 
   // Sem vínculo resolvido, `veTendencia` é `false`: `GastoPorSetor` NÃO MONTA
   // -- nem o bloco, nem o rodapé de honestidade do recorte.
@@ -357,7 +372,7 @@ test('Chip de setor: linha com setor_id mostra o NOME do setor (não o uuid); li
 
 test('Gasto por setor: vazio sem escopo de setor mostra só a mensagem, sem inventar recorte', async ({ page }) => {
   await page.clock.setFixedTime(MOMENTO_DO_MOCK);
-  await mockarTransacoes(page, []);
+  await mockarPainel(page, { respostas: { totais_do_painel: totaisComSetores([]) } });
   await mockarCategoriasESetores(page);
   await mockarMetasEAportes(page);
   await mockarOrcamentosVazio(page);

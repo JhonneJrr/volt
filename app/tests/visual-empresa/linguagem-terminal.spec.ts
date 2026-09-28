@@ -14,6 +14,7 @@ import { expect, test } from 'playwright/test';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
+import { mockarPainel } from '../helpers/mockPainel';
 
 // Congela o relógio em agosto/2026 -- as três telas ancoram no MÊS ATIVO
 // (`useMesAtivo`), que deriva de `new Date()` no primeiro render.
@@ -26,6 +27,9 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/rest/v1/**', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  //  Painel novo: sem isto as RPCs voltam `[]` e os blocos ficam em erro -- os
+  //  rótulos aparecem igual, mas o teste passaria a medir uma tela quebrada.
+  await mockarPainel(page);
   await interceptarPerfilAcesso(page, { tipoConta: 'trabalho' });
   await interceptarRest(page, 'espacos', [{ id: EMPRESA_ID, nome: 'Empresa Terminal', pessoal: false }]);
   await interceptarRest(page, 'transacoes', [
@@ -57,7 +61,10 @@ test('o rotulo de microprocesso vem indexado entre parenteses nas tres telas', a
     const total = await rotulos.count();
     expect(total).toBeGreaterThan(0);
     for (let i = 0; i < total; i++) {
-      await expect(rotulos.nth(i)).toHaveText(/^\(\d+\.\d+(–\d+\.\d+)?\)\s+\S/);
+      //  Painel novo: um rótulo pode indexar DOIS microprocessos, `(12.5 · 2.5)`
+      //  (o registro de blocos, Task 4). Continua exigindo os parênteses, o
+      //  número do mapa e o texto depois.
+      await expect(rotulos.nth(i)).toHaveText(/^\(\d+\.\d+((–|\s·\s)\d+\.\d+)*\)\s+\S/);
     }
   }
 });

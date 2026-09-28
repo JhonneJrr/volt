@@ -8,6 +8,7 @@
  */
 import { expect, test } from 'playwright/test';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
+import { mockarPainel } from '../helpers/mockPainel';
 
 const HOJE_DO_MOCK = new Date('2026-08-15T12:00:00');
 
@@ -50,6 +51,7 @@ test('fita mostra a data do lançamento e o clique leva à linha certa em Lança
   await page.route('**/rest/v1/**', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
   );
+  await mockarPainel(page);
   await page.route('**/rest/v1/contas*', (rota) =>
     rota.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([CONTA]) }),
   );

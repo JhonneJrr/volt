@@ -9,6 +9,8 @@ import {
 import type { TituloEmAbertoDoMock } from './helpers/mock-rest';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 import { CAIXA, ITAU } from '../helpers/contasMock';
+import { AGORA_DO_PAINEL, mockarPainel } from '../helpers/mockPainel';
+import { formatarCentavos } from '../../src/features/empresa/components/painel/formatacaoDoPainel';
 
 const PORTA = process.env.VOLT_PORTA_EMPRESA ?? '5184';
 const BASE = `http://localhost:${PORTA}`;
@@ -280,89 +282,9 @@ test('DRE em erro de carga: o cabeçalho não mostra R$ 0,00 fabricado (Importan
   await expect(page.getByText(/R\$/)).toHaveCount(0);
 });
 
-// Painel (12.5 fluxo de caixa, Task 7 — virou o dashboard). QUATRO queries de
-// `useTransacoes` na mesma rota `**/rest/v1/transacoes*`: o mês ativo (hero +
-// mini-stats), a janela de 6 meses (RioFluxo + FitaCaixa), e as duas de
-// pendentes (AgendaVencimentos). O mock abaixo filtra um dataset único como o
-// Postgrest faria de verdade (por `tipo`/`efetivada`/`data` gte-lte) — mais
-// robusto que ramificar por combinação exata de parâmetro, e alcança as
-// QUATRO formas de chamada sem precisar prever cada uma.
-// "Hoje" perto do FIM do mês ativo, de propósito: os títulos pendentes
-// (datados de setembro, o mês seguinte) ficam FORA da janela de 6 meses
-// (que termina em 31/08) e do próprio mês ativo -- exatamente como o mock
-// original fazia. Sem isso, um pendente datado DENTRO de agosto entraria
-// também na query do "mês ativo" (que não filtra `efetivada`) e inflaria o
-// saldo/entradas/saídas do hero com valor ainda não efetivado.
-const HOJE_DO_MOCK = new Date('2026-08-29T12:00:00');
-
-const TRANSACOES_DO_PAINEL = [
-  // Mês ativo (agosto/2026) — efetivadas, alimentam o hero e as mini-stats.
-  { id: 'm1', tipo: 'entrada', efetivada: true, valor: 5000, descricao: 'Venda do mês', data: '2026-08-05', criado_em: '2026-08-05T09:00:00Z' },
-  { id: 'm2', tipo: 'saida', efetivada: true, valor: 3000, descricao: 'Custo do mês', data: '2026-08-10', criado_em: '2026-08-10T14:00:00Z' },
-  // Fora do mês ativo mas dentro da janela de 6 meses — só entra no rio/fita.
-  { id: 'j1', tipo: 'entrada', efetivada: true, valor: 1000, descricao: 'Venda de abril', data: '2026-04-12', criado_em: '2026-04-12T10:00:00Z' },
-  // Pendente ATRASADO, dentro da janela (julho) mas fora do mês ativo — some
-  // do hero, mas aparece na fita com o selo "pendente".
-  { id: 'ar1', tipo: 'entrada', efetivada: false, valor: 800, descricao: 'Cliente atrasado', data: '2026-07-20', criado_em: '2026-07-20T08:00:00Z' },
-  // Pendentes (a pagar): um urgente (em 4d, âmbar) e um tranquilo (em 22d) —
-  // datados de setembro, fora do mês ativo E da janela.
-  { id: 'ap1', tipo: 'saida', efetivada: false, valor: 300, descricao: 'Aluguel', data: '2026-09-02', criado_em: '2026-08-01T08:00:00Z' },
-  { id: 'ap2', tipo: 'saida', efetivada: false, valor: 120, descricao: 'Energia', data: '2026-09-20', criado_em: '2026-08-02T08:00:00Z' },
-  // Pendente (a receber) urgente (em 3d).
-  { id: 'ar2', tipo: 'entrada', efetivada: false, valor: 200, descricao: 'Cliente Y', data: '2026-09-01', criado_em: '2026-08-03T08:00:00Z' },
-].map((t) => ({
-  ...t,
-  categoria_id: null,
-  conta_id: 'c1',
-  espaco_id: 'usuario-mock',
-  setor_id: null,
-  origem: 'manual',
-  origem_metadata: null,
-  boleto_url: null,
-  criado_por: null,
-  atualizado_em: '',
-}));
-
-/** A view `titulos_em_aberto` sobre o dataset: os pendentes, sem baixa (`saldo === valor`). */
-function titulosDoPainel(itens: typeof TRANSACOES_DO_PAINEL) {
-  return itens
-    .filter((t) => !t.efetivada)
-    .map((t) => ({ id: t.id, tipo: t.tipo as 'entrada' | 'saida', data: t.data, valor: t.valor, descricao: t.descricao }));
-}
-
-/** Filtra o dataset como o Postgrest filtraria de verdade — `tipo`, `efetivada`
- *  e `data` (`gte`/`lte`, podem repetir a mesma chave). */
-async function mockarTransacoesDoPainel(page: import('playwright/test').Page, itens = TRANSACOES_DO_PAINEL) {
-  //  T16 (0067): a Agenda e a projeção do Painel leem a view
-  // `titulos_em_aberto`, não mais `transacoes?efetivada=eq.false`. Os
-  // pendentes do MESMO dataset, sem baixa nenhuma (`saldo === valor`).
-  await interceptarTitulosEmAberto(page, titulosDoPainel(itens));
-  //  O fuso do calendario padrao do espaco (`calendarios_expediente.fuso`, a
-  //  coluna que `hoje_no_espaco` le). Entrou com a revisao final do branch da
-  //  fase Contas (I2): a agenda de vencimentos passou a classificar pelo HOJE
-  //  DO ESPACO, como o bloco 1 e o extrato -- sem este mock a leitura falha e a
-  //  agenda nao desenha linha nenhuma. `.maybeSingle()` pede OBJETO.
-  await page.route('**/rest/v1/calendarios_expediente*', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ fuso: 'America/Sao_Paulo' }),
-    }),
-  );
-  await page.route('**/rest/v1/transacoes*', async (route) => {
-    const url = new URL(route.request().url());
-    const tipo = url.searchParams.get('tipo');
-    const efetivada = url.searchParams.get('efetivada');
-    let filtrados = itens;
-    if (tipo) filtrados = filtrados.filter((t) => `eq.${t.tipo}` === tipo);
-    if (efetivada) filtrados = filtrados.filter((t) => `eq.${t.efetivada}` === efetivada);
-    for (const d of url.searchParams.getAll('data')) {
-      if (d.startsWith('gte.')) filtrados = filtrados.filter((t) => t.data >= d.slice(4));
-      if (d.startsWith('lte.')) filtrados = filtrados.filter((t) => t.data <= d.slice(4));
-    }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filtrados) });
-  });
-}
+// Painel (spec 2026-09-26-painel-novo; 12.5/2.5, o bloco 1, e demais blocos)
+// -- rede mockada por `mockarPainel` (Task 23), nunca mais o dataset de
+// `transacoes` filtro-aware que o Painel antigo exigia.
 
 // Fase Hierarquia (Task 10, D2): o Painel some BLOCO A BLOCO atrás do vínculo
 // de quem olha (`useMeuVinculo`) -- sem `espaco_membros`/`cargos`/`setores`
@@ -390,183 +312,83 @@ async function mockarDependenciasDoConsultor(page: import('playwright/test').Pag
   }
 }
 
-test('Painel: hero, agenda de vencimentos e consultor mostram os dados certos (12.5)', async ({ page }) => {
-  await page.clock.setFixedTime(HOJE_DO_MOCK);
+test('Painel: bloco 1, proximos do Caixa, fita e Consultor mostram os dados certos, com alvos de 44 px (12.5)', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.setFixedTime(AGORA_DO_PAINEL);
   await mockarVinculoDoPainel(page);
-  await mockarTransacoesDoPainel(page);
   await mockarDependenciasDoConsultor(page);
-
-  await page.goto(`${BASE}/__preview/empresa`);
-
-  // Ancora positiva ANTES de qualquer asserção negativa: o saldo do mês
-  // (5000 − 3000 = 2000) é o número mais importante da tela.
-  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
-  // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
-  // (raiz da página) é a âncora "carregou" que sobra.
-  await expect(page.locator('[data-painel]')).toBeVisible();
-  // `data-testid` no hero -- "R$ 5.000,00"/"R$ 3.000,00" também aparecem na
-  // fita de lançamentos (marquee duplicado) e na tabela `sr-only` do
-  // `RioFluxo`, então um `getByText` solto seria ambíguo (mesma lição do
-  // "Minor 4" da revisão de Task 17, DRE e afins).
-  await expect(page.getByTestId('painel-saldo-mes')).toHaveText('R$ 2.000,00');
-  await expect(page.getByTestId('painel-entradas-mes')).toHaveText('R$ 5.000,00');
-  await expect(page.getByTestId('painel-saidas-mes')).toHaveText('R$ 3.000,00');
-
-  // Agenda de vencimentos: cada título pendente é uma linha CLICÁVEL — um
-  // `<Link>` de verdade (`role="link"`, com `href` real, o mesmo padrão que
-  // `AtalhoAba` já usava no Painel antigo), não um `<div>` com `onClick`.
-  const linhaUrgente = page.getByRole('link', { name: /Aluguel/ });
-  await expect(linhaUrgente).toContainText('em 4d');
-  await expect(linhaUrgente).toContainText('R$ 300,00');
-  await expect(linhaUrgente).toHaveAttribute('href', '/empresa/contas?aba=pagar#bloco-titulos');
-
-  const linhaTranquila = page.getByRole('link', { name: /Energia/ });
-  await expect(linhaTranquila).toContainText('em 22d');
-
-  // O achado central do Step 3: "venceu há Xd" para quem já passou do prazo
-  // (dias negativos), não "em -40d".
-  const linhaAtrasada = page.getByRole('link', { name: /Cliente atrasado/ });
-  await expect(linhaAtrasada).toContainText('venceu há 40d');
-  await expect(linhaAtrasada).not.toContainText('em -40d');
-
-  // Título "a receber" leva para a sub-aba certa (`?aba=receber`), diferente
-  // da de "a pagar" acima.
-  const linhaReceber = page.getByRole('link', { name: /Cliente Y/ });
-  await expect(linhaReceber).toHaveAttribute('href', '/empresa/contas?aba=receber#bloco-titulos');
-
-  // Fita de caixa (fase FitaCaixa, 02/09): mostra o MÊS ATIVO, com a DATA do
-  // lançamento ("05 AGO"), não mais a hora de registro. O pendente de julho
-  // ("Cliente atrasado") saiu da fita junto com a janela de 6 meses — ele
-  // continua na agenda acima; o selo "pendente" da fita é coberto por
-  // `visual-empresa/fita-caixa.spec.ts`.
-  const fita = page.locator('[aria-label="Últimos lançamentos"]');
-  await expect(fita).toContainText('Venda do mês');
-  await expect(fita).toContainText('05 AGO');
-  await expect(fita).not.toContainText('Cliente atrasado');
-
-  // Consultor: sem insight do dia (as 4 rotas de dependência vieram vazias),
-  // o card convida a perguntar em vez de ficar quebrado/vazio. O 1º chip é
-  // `<Link>` para `paths.empresaConsultor`; o 2º, desde a Fase C Task 5, leva
-  // à leitura da Análises (`paths.empresaAnalises`), não mais "Ver conversa
-  // completa"/`paths.empresaConsultor` -- este teste ficou órfão dessa
-  // migração (commit 0c4b41d); conserta a asserção, não o comportamento.
-  await expect(page.getByText('Pergunte ao Consultor')).toBeVisible();
-  const chipAbrirConsultor = page.getByRole('link', { name: 'Abrir o Consultor' });
-  await expect(chipAbrirConsultor).toBeVisible();
-  await expect(chipAbrirConsultor).toHaveAttribute('href', '/empresa/consultor');
-  await expect(page.getByRole('link', { name: 'Ver a leitura do mês' })).toHaveAttribute(
-    'href',
-    '/empresa/analises',
+  await mockarPainel(page);
+  await page.route('**/rest/v1/transacoes*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: 'f1', tipo: 'entrada', efetivada: true, valor: 5000, descricao: 'Venda do mês', data: '2026-09-05', criado_em: '2026-09-05T09:00:00Z' },
+      ]),
+    }),
   );
 
-  // Piso de 44px: toda linha da agenda + os 2 chips do Consultor. Mesmo
-  // instrumento de `conferencia`/`hierarquia` (helpers/piso.ts): mede a
-  // CAIXA renderizada, não a classe do JSX (`cn()` deste projeto não usa
-  // tailwind-merge).
-  const alvos = await medirAlvosTocaveis(page, '[data-painel]');
-  const semCaixa = alvos.filter((a) => !a.temCaixa);
-  expect(semCaixa.map((a) => `${a.tag} "${a.nome}"`), 'alvo no DOM sem caixa tocável').toEqual([]);
-  expect(alvos.length).toBeGreaterThanOrEqual(6); // 4 linhas da agenda + 2 chips do Consultor
-  for (const a of alvos) {
-    expect(a.alturaTocavel, `"${a.nome}": altura`).toBeGreaterThanOrEqual(44);
-  }
-});
-
-// Achado da revisão da Task 7: `janela` (a query de 6 meses) só era travada
-// por `isError`, nunca por `isPending` — enquanto ela estava em voo,
-// `RioFluxo` desenhava a grade (fallback `Math.max(1, ...)`, o MESMO
-// fabricado que o teste de erro acima prova ser bug) e `FitaCaixa` mostrava
-// "Nenhum lançamento recente." como se de fato não houvesse nada -- um vazio
-// tão fabricado quanto um "R$ 0,00". Este teste segura a resposta da query
-// da janela deliberadamente para provar que, ENQUANTO ela está pendente, o
-// rio e a fita mostram "carregando", não dado zerado/vazio.
-test('Painel: enquanto a janela de 6 meses carrega, rio e fita mostram carregando — não dado fabricado (12.5)', async ({
-  page,
-}) => {
-  await page.clock.setFixedTime(HOJE_DO_MOCK);
-  await mockarVinculoDoPainel(page);
-  await mockarDependenciasDoConsultor(page);
-  //  T16: a Agenda lê a view -- os pendentes do mesmo dataset, sem baixa.
-  await interceptarTitulosEmAberto(page, titulosDoPainel(TRANSACOES_DO_PAINEL));
-
-  let liberarJanela: () => void = () => {};
-  const janelaLiberada = new Promise<void>((resolve) => {
-    liberarJanela = resolve;
-  });
-
-  await page.route('**/rest/v1/transacoes*', async (route) => {
-    const url = new URL(route.request().url());
-    // A query da janela é a única com `data=gte.2026-03-01` (mês ativo − 5,
-    // ver `PainelPage.tsx`) — as outras três (mês ativo, a pagar, a receber)
-    // respondem na hora.
-    const ehJanela = url.searchParams.getAll('data').includes('gte.2026-03-01');
-    if (ehJanela) await janelaLiberada;
-
-    const tipo = url.searchParams.get('tipo');
-    const efetivada = url.searchParams.get('efetivada');
-    let filtrados = TRANSACOES_DO_PAINEL;
-    if (tipo) filtrados = filtrados.filter((t) => `eq.${t.tipo}` === tipo);
-    if (efetivada) filtrados = filtrados.filter((t) => `eq.${t.efetivada}` === efetivada);
-    for (const d of url.searchParams.getAll('data')) {
-      if (d.startsWith('gte.')) filtrados = filtrados.filter((t) => t.data >= d.slice(4));
-      if (d.startsWith('lte.')) filtrados = filtrados.filter((t) => t.data <= d.slice(4));
-    }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filtrados) });
-  });
-
   await page.goto(`${BASE}/__preview/empresa`);
-  // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
-  // aí, e `PainelPage` não desenha mais o próprio <h1>. `[data-painel]`
-  // (raiz da página) é a âncora "carregou" que sobra.
-  await expect(page.locator('[data-painel]')).toBeVisible();
+  await expect(page.getByTestId('painel-saldo-mes')).toHaveText(formatarCentavos(2_500_000));
+  await expect(page.getByTestId('painel-entradas-mes')).toHaveText(formatarCentavos(5_000_000));
+  await expect(page.getByTestId('painel-saidas-mes')).toHaveText(formatarCentavos(2_500_000));
 
-  // O hero NÃO depende da janela (é `transacoesDoMes`, uma query própria) —
-  // já resolvido enquanto a janela segue pendurada.
-  await expect(page.getByTestId('painel-saldo-mes')).toHaveText('R$ 2.000,00');
+  const caixa = page.locator('[data-bloco-painel="caixa"]');
+  await expect(caixa.getByRole('link', { name: /Aluguel/ })).toHaveAttribute('href', '/empresa/contas?aba=pagar#bloco-titulos');
+  await expect(caixa.getByRole('link', { name: /Cliente Acme/ })).toHaveAttribute('href', '/empresa/contas?aba=receber#bloco-titulos');
 
-  // O rio mostra "carregando" -- nem dado zerado. (A fita, desde a fase
-  // FitaCaixa de 02/09, lê `transacoesDoMes` e não a janela: ela já está
-  // resolvida aqui, junto com o hero.)
-  await expect(page.getByText('Carregando o gráfico…')).toBeVisible();
-  await expect(page.locator('[data-painel] svg[role="img"]')).toHaveCount(0);
   await expect(page.locator('[aria-label="Últimos lançamentos"]')).toContainText('Venda do mês');
 
-  // Libera a resposta: o rio aparece com o dado real.
-  liberarJanela();
-  await expect(page.locator('[data-painel] svg[role="img"]')).toBeVisible();
+  await expect(page.getByText('Pergunte ao Consultor')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Abrir o Consultor' })).toHaveAttribute('href', '/empresa/consultor');
+  await expect(page.getByRole('link', { name: 'Ver a leitura do mês' })).toHaveAttribute('href', '/empresa/analises');
+
+  //  §8.6: alvos de 44 px em TODO controle do Painel.
+  const alvos = await medirAlvosTocaveis(page, '[data-painel]');
+  expect(alvos.filter((a) => !a.temCaixa).map((a) => `${a.tag} "${a.nome}"`), 'alvo no DOM sem caixa tocável').toEqual([]);
+  expect(alvos.length).toBeGreaterThanOrEqual(6);
+  for (const a of alvos) expect(a.alturaTocavel, `"${a.nome}": altura`).toBeGreaterThanOrEqual(44);
 });
 
-// Mesma disciplina da DRE (achado da revisão da T5): cada bloco de dado é
-// gateado na SUA PRÓPRIA query — nunca "R$ 0,00" fabricado enquanto o dado
-// está em voo ou falhou. Aqui as três queries de transações (mesma rota) E as
-// duas da view `titulos_em_aberto` (T16: a Agenda lê a view, um pedido por
-// tipo) falham juntas, com 500 DE PROPÓSITO -- a agenda cai no aviso de erro,
-// não em "Nenhum título".
-test('Painel em erro de carga: hero e agenda não mostram dado fabricado (12.5)', async ({ page }) => {
-  await page.clock.setFixedTime(HOJE_DO_MOCK);
+test('Painel: enquanto os totais carregam, o bloco 1 mostra esqueleto -- nao dado fabricado (12.5)', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.setFixedTime(AGORA_DO_PAINEL);
   await mockarVinculoDoPainel(page);
-  await page.route('**/rest/v1/transacoes*', async (route) => {
-    await route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' });
-  });
-  await page.route('**/rest/v1/titulos_em_aberto*', async (route) => {
-    await route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"erro simulado no teste"}' });
-  });
   await mockarDependenciasDoConsultor(page);
+  let liberar: () => void = () => {};
+  const liberado = new Promise<void>((resolve) => {
+    liberar = resolve;
+  });
+  await mockarPainel(page, { seguras: { totais_do_painel: liberado } });
 
   await page.goto(`${BASE}/__preview/empresa`);
+  const bloco = page.locator('[data-bloco-painel="resultado_caixa"]');
+  await expect(bloco.locator('[aria-busy="true"]')).toBeVisible();
+  await expect(bloco.getByText(/R\$/)).toHaveCount(0);
+  await expect(bloco.locator('svg[role="img"]')).toHaveCount(0);
 
-  // Ancora positiva ANTES de qualquer asserção negativa: a tela reagiu ao
-  // erro (o aviso apareceu), não ficou em branco/carregando pra sempre.
-  await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByText('Não consegui carregar os títulos agora.')).toBeVisible();
+  liberar();
+  await expect(bloco.locator('svg[role="img"]')).toBeVisible();
+  await expect(page.getByTestId('painel-saldo-mes')).toHaveText(formatarCentavos(2_500_000));
+});
 
-  // Nenhum valor em "R$" aparece — nem fabricado, nem qualquer outro.
-  await expect(page.getByText(/R\$/)).toHaveCount(0);
+test('Painel em erro de carga: blocos e faixa nao mostram dado fabricado (12.5)', async ({ page }) => {
+  await page.clock.setFixedTime(AGORA_DO_PAINEL);
+  await mockarVinculoDoPainel(page);
+  await mockarDependenciasDoConsultor(page);
+  await mockarPainel(page, {
+    falhas: {
+      totais_do_painel: 500, orcado_versus_realizado: 500, resumo_de_contas: 500, resumo_comercial: 500,
+      resumo_de_vendas: 500, resumo_de_contratos: 500, resumo_de_faturamento: 500, resumo_de_suporte: 500,
+    },
+  });
 
-  // E a agenda não mostra "Nenhum título em aberto" como se de fato não
-  // houvesse pendência — isso seria um vazio FABRICADO, o mesmo defeito que
-  // "R$ 0,00" seria para um valor.
-  await expect(page.getByText('Nenhum título em aberto.')).toHaveCount(0);
+  await page.goto(`${BASE}/__preview/empresa`);
+  await expect(page.locator('[data-bloco-painel="resultado_caixa"]').getByRole('alert')).toBeVisible();
+  await expect(page.getByText('Não consegui carregar Caixa agora.')).toBeVisible();
+  await expect(page.getByText('Não consegui conferir Suporte agora.')).toBeVisible();
+  await expect(page.locator('[data-painel]').getByText(/R\$/)).toHaveCount(0);
+  await expect(page.getByText('Nada pedindo ação hoje.')).toHaveCount(0);
 });
 
 // ── Painel, movimento reduzido: o marquee da fita e a correnteza do rio ────
@@ -607,10 +429,20 @@ test.describe('Painel, movimento reduzido', () => {
   });
 
   test('a fita não duplica itens nem anima, e o rio não tem correnteza (12.5/13.1)', async ({ page }) => {
-    await page.clock.setFixedTime(HOJE_DO_MOCK);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.clock.setFixedTime(AGORA_DO_PAINEL);
     await mockarVinculoDoPainel(page);
-    await mockarTransacoesDoPainel(page);
     await mockarDependenciasDoConsultor(page);
+    await mockarPainel(page);
+    await page.route('**/rest/v1/transacoes*', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          { id: 'f1', tipo: 'entrada', efetivada: true, valor: 5000, descricao: 'Venda do mês', data: '2026-09-05', criado_em: '2026-09-05T09:00:00Z' },
+        ]),
+      }),
+    );
 
     await page.goto(`${BASE}/__preview/empresa`);
     // `/__preview/*` monta a casca sem sessão -- a Topbar (Tarefa 3) não monta
@@ -640,5 +472,10 @@ test.describe('Painel, movimento reduzido', () => {
     // pega no cheque de `animation-name` acima) também precisa estar
     // AUSENTE do DOM, não só parada.
     await expect(page.locator('[data-painel] animateMotion')).toHaveCount(0);
+
+    // As partículas do rio NÃO MONTAM (spec §8.3): nem canvas no DOM.
+    await expect(page.locator('[data-painel] canvas')).toHaveCount(0);
+    // ANCORA: o rio está lá (o SVG), só sem correnteza.
+    await expect(page.locator('[data-painel] svg[role="img"]').first()).toBeVisible();
   });
 });

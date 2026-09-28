@@ -84,6 +84,7 @@ import {
 } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
+import { AGORA_DO_PAINEL, mockarPainel } from '../helpers/mockPainel';
 
 const MOMENTO_DO_MOCK = new Date('2026-08-15T12:00:00');
 const PISO = 4.5;
@@ -175,47 +176,6 @@ async function medir(
 
 // ── Painel ───────────────────────────────────────────────────────────────
 
-/** Filtro-aware (tipo/efetivada/data gte-lte), mesmo instrumento de
- *  `painel-hub.spec.ts:mockarTransacoes` -- `PainelPage` dispara 4 queries
- *  de `useTransacoes` com filtros distintos (mês ativo, janela de 6 meses,
- *  a pagar, a receber); um mock que devolvesse a mesma lista pra qualquer
- *  query string encheria o hero com lixo dos pendentes. */
-async function mockarTransacoesPainel(page: import('playwright/test').Page, itens: Transacao[]) {
-  //  T16 (0067): a Agenda do Painel (onde moram os selos medidos abaixo) lê a
-  // view `titulos_em_aberto`, não mais `transacoes?efetivada=eq.false`. Os
-  // pendentes do MESMO dataset, sem baixa (`saldo === valor`).
-  await interceptarTitulosEmAberto(
-    page,
-    itens
-      //  C da rodada 2: a view NAO filtra por `efetivada` (0068: "titulo
-      //  recem-liquidado continua na lista com saldo 0") -- quem filtra e o
-      //  CHAMADOR, e `interceptarTitulosEmAberto` ja aplica o filtro da URL.
-      //  Pre-filtrar aqui escondia a linha EFETIVADA da leitura de saldo por
-      //  ids, e a tela (fail-closed) travava a celula do valor dela.
-      .map((t) => ({
-        id: String(t.id),
-        tipo: t.tipo as 'entrada' | 'saida',
-        data: t.data,
-        valor: Number(t.valor),
-        descricao: String(t.descricao ?? ''),
-        efetivada: Boolean(t.efetivada),
-      })),
-  );
-  await page.route('**/rest/v1/transacoes*', async (route) => {
-    const url = new URL(route.request().url());
-    const tipo = url.searchParams.get('tipo');
-    const efetivada = url.searchParams.get('efetivada');
-    let filtrados = itens;
-    if (tipo) filtrados = filtrados.filter((t) => `eq.${t.tipo}` === tipo);
-    if (efetivada) filtrados = filtrados.filter((t) => `eq.${t.efetivada}` === efetivada);
-    for (const d of url.searchParams.getAll('data')) {
-      if (d.startsWith('gte.')) filtrados = filtrados.filter((t) => t.data >= d.slice(4));
-      if (d.startsWith('lte.')) filtrados = filtrados.filter((t) => t.data <= d.slice(4));
-    }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(filtrados) });
-  });
-}
-
 async function mockarDependenciasComuns(page: import('playwright/test').Page) {
   //  O fuso do calendario padrao do espaco (`calendarios_expediente.fuso`, a
   //  coluna que `hoje_no_espaco` le). Entrou com a revisao final do branch da
@@ -258,139 +218,30 @@ async function mockarDependenciasComuns(page: import('playwright/test').Page) {
   await mockarVinculoDoDono(page);
 }
 
-// Uma entrada EFETIVADA dentro do mês ativo (alimenta "Entradas do mês", o
-// alvo `--positive` plano). Dois pendentes de SAÍDA fora do mês (a janela de
-// `aPagar`/`aReceber` não filtra por data) -- um a 3 dias (faixa "urgente",
-// `--alerta`) e um a 17 dias (faixa "a vencer", `--text-muted`) do relógio
-// congelado (15/08), ambos SEM atraso (dias >= 0), para cair nas duas faixas
-// que `AgendaVencimentos.tsx:81-89` pinta com os tokens sob teste, não na
-// faixa "atrasado" (`--negative`, fora de escopo).
-const ENTRADA_DO_MES: Transacao = {
-  id: 'entrada-do-mes-ct',
-  tipo: 'entrada',
-  efetivada: true,
-  valor: 5000,
-  descricao: 'Receita de agosto',
-  data: '2026-08-05',
-  categoria_id: CATEGORIA_RECEITA.id,
-  conta_id: CONTA.id,
-  espaco_id: 'usuario-mock',
-  setor_id: null,
-  origem: 'manual',
-  origem_metadata: null,
-  boleto_url: null,
-  criado_por: null,
-  criado_em: '',
-  atualizado_em: '',
-};
-
-const TITULO_URGENTE: Transacao = {
-  id: 'titulo-urgente-ct',
-  tipo: 'saida',
-  efetivada: false,
-  valor: 200,
-  descricao: 'Conta que vence logo',
-  data: '2026-08-18', // 3 dias à frente de 15/08 -- faixa "urgente" (<=5, >=0).
-  categoria_id: CATEGORIA_DESPESA.id,
-  conta_id: CONTA.id,
-  espaco_id: 'usuario-mock',
-  setor_id: null,
-  origem: 'manual',
-  origem_metadata: null,
-  boleto_url: null,
-  criado_por: null,
-  criado_em: '',
-  atualizado_em: '',
-};
-
-const TITULO_A_VENCER: Transacao = {
-  id: 'titulo-a-vencer-ct',
-  tipo: 'saida',
-  efetivada: false,
-  valor: 300,
-  descricao: 'Conta a vencer sem pressa',
-  data: '2026-09-01', // 17 dias à frente -- faixa "a vencer" (>5).
-  categoria_id: CATEGORIA_DESPESA.id,
-  conta_id: CONTA.id,
-  espaco_id: 'usuario-mock',
-  setor_id: null,
-  origem: 'manual',
-  origem_metadata: null,
-  boleto_url: null,
-  criado_por: null,
-  criado_em: '',
-  atualizado_em: '',
-};
-
 for (const tema of ['claro', 'escuro'] as const) {
-  test(`Painel: contraste AA de --text-muted, --positive e --alerta (tema ${tema})`, async ({ page }) => {
+  test(`Painel: contraste AA dos textos novos da faixa e dos blocos (tema ${tema})`, async ({ page }) => {
     await definirTema(page, tema);
-    // Achado da revisão desta rodada (flakiness só no full-suite, não isolado):
-    // `PainelPage` conta o saldo do hero via `useContagemAnimada` (rAF por
-    // ~800ms), que re-renderiza a árvore inteira a cada quadro -- inclusive
-    // `AgendaVencimentos`, mais abaixo. Medir NO MEIO dessa animação podia
-    // acertar um quadro em que a screenshot de 1×1 saía com o fundo do
-    // GlassCard vazando (medido: um `texto` de rgb(30,28,41), exatamente
-    // `--glass-bg` escuro, em vez do `--text-muted` esperado). `mare.spec.ts`
-    // já usa este mesmo interruptor para o problema irmão; `useContagemAnimada`
-    // lê `prefers-reduced-motion` e pula a animação inteira quando ligado --
-    // elimina a corrida em vez de esperar um tempo fixo e torcer.
+    //  Movimento reduzido: sem contagem nem flash no meio da medida (a mesma
+    //  corrida que o `useContagemAnimada` antigo causava).
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.clock.setFixedTime(MOMENTO_DO_MOCK);
+    await page.clock.setFixedTime(AGORA_DO_PAINEL);
     await mockarDependenciasComuns(page);
-    await mockarTransacoesPainel(page, [ENTRADA_DO_MES, TITULO_URGENTE, TITULO_A_VENCER]);
+    await mockarPainel(page);
 
     await page.goto('/__preview/empresa');
-    await expect(page.locator('[data-painel]')).toBeVisible();
+    await expect(page.locator('[data-faixa-hoje]')).toBeVisible();
 
     const medidos: string[] = [];
-
-    // Eyebrow "13.1 · lançamentos" -- fora de qualquer GlassCard, direto
-    // sobre `--bg-base` (o canvas da página). O pior caso real de
-    // `--text-muted` no claro (2,78:1, varredura seção 4.1). 10px,
-    // font-semibold (600) -- não é "grande" (precisa 700).
-    await medir(
-      page,
-      tema,
-      medidos,
-      'Eyebrow "lançamentos" (text-muted sobre bg-base)',
-      'div.text-text-muted.uppercase:has-text("13.1") span:nth-child(2)',
-    );
-
-    // Selo "a vencer" da Agenda de Vencimentos -- `bg-surface-hover` é
-    // `--glass-bg-hover`, um hex SÓLIDO (não translúcido), então o fundo
-    // composto é o próprio token, não uma mistura. 11px, font-medium (500).
-    await medir(
-      page,
-      tema,
-      medidos,
-      'selo "a vencer" (text-muted sobre bg-surface-hover)',
-      'a[aria-label^="Conta a vencer sem pressa"] span.rounded-pill',
-    );
-
-    // Selo "vence logo" (faixa urgente, <=5 dias) -- `bg-alerta-soft`
-    // composto sobre `--glass-bg` (a Agenda de Vencimentos vive dentro do
-    // GlassCard "12.1–12.3 · vencimentos", PainelPage.tsx:315-324). É o pior
-    // caso real de `--alerta` no claro (2,08:1, o pior número da varredura
-    // inteira). 11px, font-medium.
-    await medir(
-      page,
-      tema,
-      medidos,
-      'selo "vence logo" (alerta sobre bg-alerta-soft/glass-bg)',
-      'a[aria-label^="Conta que vence logo"] span.rounded-pill',
-    );
-
-    // "Entradas do mês" -- texto PLANO (não crachá) de `--positive` sobre
-    // `--glass-bg` (dentro do GlassCard do hero). 14px, font-semibold (600,
-    // não 700) -- não é "grande".
-    await medir(
-      page,
-      tema,
-      medidos,
-      '"Entradas do mês" (positive sobre glass-bg)',
-      '[data-testid="painel-entradas-mes"]',
-    );
+    await medir(page, tema, medidos, 'rótulo do bloco Caixa (text-muted sobre glass-bg)',
+      '[data-bloco-painel="caixa"] [data-testid="rotulo-microprocesso"] span:nth-child(2)');
+    await medir(page, tema, medidos, 'selo "Atrasado" (accent-contrast sobre negative)', '[data-trilha="atrasado"] h3 > span:first-child');
+    await medir(page, tema, medidos, 'selo "Em risco" (alerta sobre glass-bg)', '[data-trilha="em_risco"] h3 > span:first-child');
+    await medir(page, tema, medidos, 'área do item do Hoje (text-muted sobre glass-bg)',
+      '[data-item-do-hoje="contas.pagar_vencidos"] a > span:first-child > span:first-child');
+    await medir(page, tema, medidos, 'variação do saldo (positive sobre glass-bg)', '[data-bloco-painel="resultado_caixa"] [data-variacao]');
+    await medir(page, tema, medidos, 'marca HOJE do Caixa (text-muted sobre glass-bg)', '[data-bloco-painel="caixa"] [data-marca-hoje]');
+    await medir(page, tema, medidos, 'entradas do bloco 1 (positive sobre glass-bg)',
+      '[data-bloco-painel="resultado_caixa"] span.text-positive[data-segue-o-mes] [data-odometro]');
 
     test.info().annotations.push({ type: `contraste-painel-${tema}`, description: medidos.join(' | ') });
   });

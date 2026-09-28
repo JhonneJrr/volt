@@ -90,19 +90,25 @@ test(`7.1: cargo só com Consultor — a barra tem ${ROTULOS_SO_CONSULTOR.length
   await page.goto('/empresa');
   await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
 
-  await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ROTULOS_SO_CONSULTOR.length);
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav.locator('a')).toHaveCount(ROTULOS_SO_CONSULTOR.length);
   // ÂNCORAS POSITIVAS: os três que ELE DEVE ver estão lá...
-  await expect(page.getByRole('link', { name: 'Lançamentos' })).toBeVisible();
-  // `exact: true`: sem ele, "Consultor" também casaria por substring com o
-  // CTA "Abrir o Consultor" que o Painel oferece a quem tem `usar_consultor`
-  // (achado do Step 2) -- e um `toBeVisible()` sobre o elemento errado
-  // passaria por acaso, exatamente o alerta que o brief da Task 13 faz sobre
-  // o seletor de conta abaixo.
-  await expect(page.getByRole('link', { name: 'Consultor', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Lançamentos' })).toBeVisible();
+  // Escopado a `[data-nav-empresa]`: o Painel novo (Task 19/23) deu ao bloco
+  // Consultor um TÍTULO que também é link com o texto exato "Consultor"
+  // (`registroDeBlocos.ts`, mesmo href `/empresa/consultor`) -- outros seis
+  // blocos repetem o mesmo padrão (Comercial, Vendas, Contratos, Faturamento,
+  // Suporte, Orçamento: o título do bloco nomeia o módulo que ele resume).
+  // Não é ambiguidade real para quem usa a tela (nav e conteúdo são landmarks
+  // distintos, o mesmo padrão de qualquer dashboard com atalho no card), mas
+  // SEM o escopo o `getByRole` de página inteira resolve para os dois em modo
+  // estrito -- o mesmo achado do Step 2 sobre "não inventar o seletor", uma
+  // camada acima.
+  await expect(nav.getByRole('link', { name: 'Consultor', exact: true })).toBeVisible();
   // ...e os que ele não deve, não.
-  await expect(page.getByRole('link', { name: 'Contratos' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Contas' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Faturamento' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Contratos' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Contas' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Faturamento' })).toHaveCount(0);
 });
 
 test('7.1: cargo sem nenhum verbo de módulo — as DOZE rotas de módulo caem no Painel', async ({ page }) => {

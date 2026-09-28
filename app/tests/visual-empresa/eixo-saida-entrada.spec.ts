@@ -37,6 +37,8 @@ import {
   interceptarTitulosEmAberto,
   interceptarTitulosPorFaixa,
 } from '../visual/helpers/mock-rest';
+import { mockarPainel } from '../helpers/mockPainel';
+import { resumoDeContasExemplo } from '../helpers/painelRespostas';
 
 // Congela o relógio no mês dos mocks: `LancamentosPage` recorta pelo MÊS
 // CORRENTE (`periodoDoMesCorrente`) — sem isto o teste apodrece sozinho
@@ -182,6 +184,24 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   //  prioridade): o que ficar sem mock é abortado, nunca vai à produção.
   await bloquearRestNaoMockado(page);
   await mockarDependenciasDeLancamentos(page);
+
+  //  T23: os próximos vencimentos do Painel novo vêm de `resumo_de_contas`,
+  //  não mais de `titulos_em_aberto` -- refletidos do MESMO `itens`. Registrado
+  //  ANTES da rota de `transacoes` do próprio teste, que vence por ser a
+  //  última (e é ela que grava o POST/filtra o GET desta suíte).
+  function pendentesDoCaixa() {
+    return itens
+      .filter((t) => !t.efetivada)
+      .map((t) => ({
+        transacao_id: t.id,
+        tipo: t.tipo === 'entrada' ? 'entrada' : 'saida',
+        descricao: t.descricao,
+        data: t.data,
+        saldo_cent: Math.round(Number(t.valor) * 100),
+      }));
+  }
+  await mockarPainel(page, { respostaDe: { resumo_de_contas: () => ({ ...resumoDeContasExemplo(), proximos: pendentesDoCaixa() }) } });
+
   await page.route('**/rest/v1/transacoes*', async (route) => {
     if (route.request().method() === 'POST') {
       const corpo = route.request().postDataJSON() as Record<string, unknown>;
@@ -320,26 +340,15 @@ test('o seletor "+ Entrada" grava tipo:\'entrada\' pendente, e ela aparece em La
   await expect(page.getByText('Venda de setembro')).toBeVisible(); // não fica "Nada a receber em aberto"
   await expect(page.getByTestId('total-a-receber')).toHaveText('R$ 500,00');
 
-  // --- 4) A CONSEQUÊNCIA (Task 7): o título aparece na Agenda de
-  // Vencimentos do Painel, não mais escondido num StatTile "A receber" (o
-  // Painel antigo virou dashboard na Task 7 — `AgendaVencimentos` é onde os
-  // pendentes aparecem agora).
-  //
-  // ⚠️ O comentário antigo aqui dizia que a fita de lançamentos (`FitaCaixa`)
-  // "não usa `role=link`" — isso é FALSO (medido na fase Contas, 0066):
-  // `FitaCaixa.tsx:172` usa `<Link>` do react-router para cada item, então tem
-  // `role="link"` igual à Agenda, e a mesma descrição pode aparecer nas duas
-  // (a fita também lista "Venda de setembro"). Por isso o teste escopa à
-  // REGIÃO da Agenda de Vencimentos: o card é identificado pelo landmark
-  // `RotuloDeMicroprocesso` "vencimentos" (`PainelPage.tsx:369`) que só existe
-  // ali — `FitaCaixa` mora sob o rótulo "lançamentos" (`:421`), outro card.
+  // --- 4) A CONSEQUÊNCIA: o título aparece nos PRÓXIMOS VENCIMENTOS do bloco
+  // Caixa do Painel novo (spec 2026-09-26-painel-novo §6.3) -- a Agenda de
+  // Vencimentos deu lugar a eles; o link continua levando à fila da aba certa.
   await page.goto('/__preview/empresa');
   await expect(page.locator('[data-painel]')).toBeVisible();
-  const cartaoAgenda = page.locator('div:has(> [data-testid="rotulo-microprocesso"]):has-text("vencimentos")');
-  await expect(cartaoAgenda.getByText('(12.1–12.3)')).toBeVisible(); // âncora: achou o card certo
-  const linhaAgenda = cartaoAgenda.getByRole('link', { name: /Venda de setembro/ });
-  await expect(linhaAgenda).toContainText('R$ 500,00');
-  await expect(linhaAgenda).toHaveAttribute('href', '/empresa/contas?aba=receber#bloco-titulos');
+  const caixa = page.locator('[data-bloco-painel="caixa"]');
+  const linhaCaixa = caixa.getByRole('link', { name: /Venda de setembro/ });
+  await expect(linhaCaixa).toContainText('R$ 500,00');
+  await expect(linhaCaixa).toHaveAttribute('href', '/empresa/contas?aba=receber#bloco-titulos');
 });
 
 /**

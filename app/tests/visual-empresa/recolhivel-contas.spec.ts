@@ -16,6 +16,8 @@ import { expect, test } from 'playwright/test';
 import type { Page, Route } from 'playwright/test';
 import { CAIXA, CARTAO, EMPRESA, ITAU, montar } from '../helpers/contasMock';
 import { interceptarRest } from '../visual/helpers/mock-rest';
+import { mockarPainel } from '../helpers/mockPainel';
+import { resumoDeContasExemplo } from '../helpers/painelRespostas';
 
 const BOTAO_POSICAO = '[data-recolher="posicao"]';
 
@@ -933,19 +935,32 @@ test('T5: com bloco recolhido, a rolagem continua sendo UMA so, e respeita reduc
  * A REPRODUCAO: `page.goto` warm-up (sem hash) para aquecer TODAS as
  * consultas de `geometriaPronta` -- o corpo do bloco de titulos fica montado
  * mesmo recolhido (Recolhivel nao desmonta), entao `useTitulosEmAberto` e'
- * buscado igual. Sai da tela por CLIQUE no menu (SPA, sem reload) para a
- * Agenda do Painel -- que le os MESMOS `useTitulosEmAberto('saida'|'entrada')`
- * do cache, sem pedido novo. Volta por CLIQUE no link da Agenda (nao
- * `page.goto`) para `#bloco-titulos`: ContasPage REMONTA com o cache ja
- * quente, entao `pronto` e' `true` desde o primeiro commit -- o cenario exato
- * da hipotese.
+ * buscado igual. Sai da tela por CLIQUE no menu (SPA, sem reload) para o
+ * Painel -- o bloco Caixa (Task 23, `resumo_de_contas`) e' quem tem o link
+ * clicavel de volta a `#bloco-titulos`; ele NAO compartilha cache com
+ * `useTitulosEmAberto` (e' uma RPC agregada a parte, D-P2/D-P3), entao so
+ * serve aqui como a PONTE clicavel entre paginas -- a cache quente que a
+ * hipotese testa e' a do PROPRIO `useTitulosEmAberto` de ContasPage, aquecida
+ * no passo 1 e ainda viva quando ContasPage REMONTA no passo 3. Volta por
+ * CLIQUE no link do Caixa (nao `page.goto`) para `#bloco-titulos`: ContasPage
+ * REMONTA com o cache ja quente, entao `pronto` e' `true` desde o primeiro
+ * commit -- o cenario exato da hipotese.
  */
 test('🔴 T7: StrictMode + cache quente -- chegar por CLIQUE (nao goto) ao bloco recolhido expande, rola e foca', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('volt.blocos.contas.titulos', '1'));
   const escapou = await montar(page, { contas: [CAIXA, ITAU, CARTAO] });
-  //  O Painel (passo 2) tambem desenha `OrcadoCompacto` e `GastoPorSetor`,
-  //  que `montar()` nao cobre (ela e' a rede da tela de Contas). Mesmo
-  //  padrao das outras tabelas vazias acima.
+  //  O Painel (passo 2) tambem desenha os outros blocos (Resultado, Orcamento,
+  //  Consultor etc.) -- `mockarPainel` cobre as RPCs deles; o bloco Caixa
+  //  recebe o MESMO "Aluguel" (p1) que `montar()` ja seedou em
+  //  `titulos_em_aberto`, so que pela RPC `resumo_de_contas` (Task 23).
+  await mockarPainel(page, {
+    respostas: {
+      resumo_de_contas: {
+        ...resumoDeContasExemplo(),
+        proximos: [{ transacao_id: 'p1', tipo: 'saida', descricao: 'Aluguel', data: '2026-09-10', saldo_cent: 30_000 }],
+      },
+    },
+  });
   for (const tabela of ['orcamentos', 'metas', 'aportes', 'consultor_insights']) await interceptarRest(page, tabela, []);
 
   //  1) MOUNT INICIAL por goto, SEM hash: aquece o cache de TODAS as
@@ -956,13 +971,14 @@ test('🔴 T7: StrictMode + cache quente -- chegar por CLIQUE (nao goto) ao bloc
   await expect(page.locator('[data-recolher="titulos"]')).toHaveAttribute('aria-expanded', 'false');
 
   //  2) Sai por CLIQUE no menu (SPA) para o Painel -- desmonta ContasPage, o
-  //  QueryClient (modulo-singleton) preserva o cache.
+  //  QueryClient (modulo-singleton) preserva o cache de `useTitulosEmAberto`.
   await page.getByRole('link', { name: 'Painel' }).click();
   await expect(page).toHaveURL(/\/empresa$/);
-  const agenda = page.locator('div:has(> [data-testid="rotulo-microprocesso"]):has-text("vencimentos")');
-  const linkDoTitulo = agenda.getByRole('link', { name: /Aluguel/ });
-  //  ANCORA POSITIVA: a Agenda leu os titulos do cache quente (mesmo hook,
-  //  `useTitulosEmAberto`), sem esperar consulta nova.
+  const caixa = page.locator('[data-bloco-painel="caixa"]');
+  const linkDoTitulo = caixa.getByRole('link', { name: /Aluguel/ });
+  //  ANCORA POSITIVA: o bloco Caixa do Painel novo tem o link de volta --
+  //  a PONTE clicavel que o passo 3 usa (a cache quente sob teste e' a de
+  //  ContasPage, verificada la, nao aqui).
   await expect(linkDoTitulo).toBeVisible();
 
   //  3) Volta por CLIQUE (NAO `page.goto`): remonta ContasPage com o cache JA
