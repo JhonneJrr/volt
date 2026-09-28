@@ -1,5 +1,6 @@
 import { TriangleAlert } from 'lucide-react';
 import { cn } from '../../../components/ui';
+import { horaDaMensagem } from '../datasDoChat';
 import type { ChatMessage } from '../types';
 import { PropostaCard } from './PropostaCard';
 
@@ -14,6 +15,10 @@ type MensagemBolhaProps = {
  * Uma bolha da conversa. Usuário à direita (accent); assistente à esquerda
  * (vidro); `aviso` é uma bolha discreta de alerta (erro/limite do backend),
  * centralizada e com tom neutro para não parecer resposta do consultor.
+ *
+ * `user`/`assistant` mostram a HORA (`HH:mm`) ao lado da bolha, alinhada à
+ * base dela — à esquerda para o usuário (bolha à direita), à direita para o
+ * assistente. `aviso` não mostra hora (não é uma mensagem da conversa).
  */
 export function MensagemBolha({
   mensagem,
@@ -41,13 +46,26 @@ export function MensagemBolha({
     <div className={cn('flex flex-col', ehUsuario ? 'items-end' : 'items-start')}>
       <div
         className={cn(
-          'max-w-[85%] whitespace-pre-wrap break-words rounded-glass px-4 py-2.5 text-sm leading-relaxed sm:max-w-[75%]',
-          ehUsuario
-            ? 'bg-accent-strong text-accent-contrast shadow-accent-glow'
-            : 'border border-border-glass bg-surface text-text-primary backdrop-blur-xl',
+          'flex max-w-[85%] items-end gap-1.5 sm:max-w-[75%]',
+          ehUsuario ? 'flex-row-reverse' : 'flex-row',
         )}
       >
-        {mensagem.content}
+        <div
+          className={cn(
+            'min-w-0 whitespace-pre-wrap break-words rounded-glass px-4 py-2.5 text-sm leading-relaxed',
+            ehUsuario
+              ? 'bg-accent-strong text-accent-contrast shadow-accent-glow'
+              : 'border border-border-glass bg-surface text-text-primary backdrop-blur-xl',
+          )}
+        >
+          {mensagem.content}
+        </div>
+        <time
+          dateTime={mensagem.criadoEm}
+          className="shrink-0 pb-0.5 text-[0.7rem] tabular-nums text-text-muted"
+        >
+          {horaDaMensagem(mensagem.criadoEm)}
+        </time>
       </div>
 
       {!ehUsuario && visiveis.length ? (

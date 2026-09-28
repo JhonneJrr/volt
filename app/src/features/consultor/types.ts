@@ -139,6 +139,14 @@ export type ChatMessage = {
   id: string;
   role: 'user' | 'assistant' | 'aviso';
   content: string;
+  /**
+   * Timestamp ISO de quando a bolha nasceu — hora ao lado dela e divisor de
+   * dia (`datasDoChat.ts`) dependem deste campo. Mensagens vindas do banco
+   * usam `mensagens.criado_em`; as criadas localmente (user, assistant,
+   * confirmação, aviso) usam `new Date().toISOString()` no instante da
+   * criação (`useConsultor.ts`).
+   */
+  criadoEm: string;
   /** Ações propostas nesta bolha (0..N), cada uma com seu id e status próprios. */
   propostas?: PropostaChat[];
 };

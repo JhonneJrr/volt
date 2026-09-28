@@ -46,6 +46,7 @@ export function mensagemParaChat(m: Mensagem): ChatMessage {
     id: m.id,
     role: m.papel,
     content: m.conteudo,
+    criadoEm: m.criado_em,
     propostas: propostas.length > 0 ? propostas : undefined,
   };
 }
