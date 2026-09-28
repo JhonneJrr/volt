@@ -18,12 +18,28 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('2.3: Resultado mostra receita, despesa, resultado e margem do mes e o titulo leva a DRE', async ({ page }) => {
-  await mockarPainel(page);
+  // Codex (fix round 1): a fixture padrao tem despesa e resultado com o MESMO
+  // valor (R$ 25.000,00) -- uma busca por texto no bloco inteiro nao provaria
+  // que cada CAMPO mostra o numero certo (se a linha da despesa sumisse ou
+  // trocasse de lugar com o resultado, a outra ocorrencia do MESMO valor
+  // sustentaria o `toContainText`). Valores DISTINTOS e cada campo pela sua
+  // linha/testid.
+  await mockarPainel(page, {
+    respostas: {
+      totais_do_painel: {
+        ...totaisExemplo(),
+        mes: { receita_cent: 4_000_000, despesa_cent: 1_000_000, saldo_cent: 3_000_000, quantidade: 42 },
+      },
+    },
+  });
   await page.goto('/__preview/empresa');
   const bloco = page.locator('[data-bloco-painel="resultado"]');
-  await expect(bloco).toContainText(formatarCentavos(5_000_000));
-  await expect(bloco).toContainText(formatarCentavos(2_500_000));
-  await expect(bloco.getByTestId('painel-margem')).toContainText('50,0%');
+  await expect(bloco.getByTestId('painel-resultado')).toHaveText(formatarCentavos(3_000_000));
+  const linhaReceita = bloco.locator('div.num', { hasText: 'Receita' });
+  await expect(linhaReceita).toContainText(formatarCentavos(4_000_000));
+  const linhaDespesa = bloco.locator('div.num', { hasText: 'Despesa' });
+  await expect(linhaDespesa).toContainText(formatarCentavos(1_000_000));
+  await expect(bloco.getByTestId('painel-margem')).toContainText('75,0%');
   await expect(bloco.locator('#t-painel-resultado a')).toHaveAttribute('href', '/empresa/dre');
 });
 
@@ -43,13 +59,37 @@ test('9.3: Orcamento sem centro -- o vazio explica e convida a planejar', async 
 });
 
 test('2.6: Orcamento -- os 4 maiores por orcado, o estouro destacado, "3 de 4" e o titulo leva ao Orcamento', async ({ page }) => {
-  await mockarPainel(page);
+  // Codex (fix round 1): o corte "os 4 maiores" é feito no CLIENTE
+  // (`modeloOrcamento`, `modelosDosBlocos.ts:484`: `.sort((a,b) =>
+  // b.orcado_cent - a.orcado_cent).slice(0,4)`), não na RPC -- a fixture
+  // `orcadoExemplo()` já chega ORDENADA por orçado, então "pegar os 4
+  // primeiros" passaria mesmo com o sort quebrado ou ausente. Embaralha os
+  // MESMOS 5 centros (mesmos valores) antes de mockar, e afirma os 4
+  // exibidos, NA ORDEM certa -- só o sort do cliente explica a ordem batendo.
+  const o = orcadoExemplo();
+  const embaralhados = [o.centros[3], o.centros[0], o.centros[4], o.centros[2], o.centros[1]];
+  await mockarPainel(page, { respostas: { orcado_versus_realizado: { ...o, centros: embaralhados } } });
   await page.goto('/__preview/empresa');
   const bloco = page.locator('[data-bloco-painel="orcamento"]');
   await expect(bloco.getByTestId('painel-orcamento-lider')).toHaveText('3 de 4');
   await expect(bloco).toContainText('+7%');
   await expect(bloco).toContainText('Mostrando os 4 maiores de 5 centros');
   await expect(bloco.locator('#t-painel-orcamento a')).toHaveAttribute('href', '/empresa/orcamento');
+
+  // ANCORA: os 4 exibidos são exatamente os de MAIOR orçado (1,5M > 900k >
+  // 400k > 150k), NESTA ORDEM -- prova o sort, não a ordem de chegada.
+  const linhas = bloco.locator('ul[data-grafico="orcado-por-centro"] li');
+  await expect(linhas).toHaveCount(4);
+  await expect(linhas.nth(0)).toContainText('Operações');
+  await expect(linhas.nth(0)).toContainText(formatarCentavos(1_600_000));
+  await expect(linhas.nth(1)).toContainText('Comercial');
+  await expect(linhas.nth(1)).toContainText(formatarCentavos(400_000));
+  await expect(linhas.nth(2)).toContainText('TI');
+  await expect(linhas.nth(2)).toContainText(formatarCentavos(100_000));
+  await expect(linhas.nth(3)).toContainText('RH');
+  await expect(linhas.nth(3)).toContainText(formatarCentavos(0));
+  // ANCORA negativa: "Sem setor" (o 5º, menor orçado) ficou de fora dos 4.
+  await expect(bloco.locator('ul[data-grafico="orcado-por-centro"]')).not.toContainText('Sem setor');
 });
 
 test('12.5: o bloco 1 mostra "projetado p/ fim do mes" e o rio ganha o 7o ponto tracejado', async ({ page }) => {

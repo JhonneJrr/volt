@@ -12,6 +12,7 @@
 import { expect, test } from 'playwright/test';
 import type { Page } from 'playwright/test';
 import { formatarCentavos } from '../../src/features/empresa/components/painel/formatacaoDoPainel';
+import { IDS_DOS_BLOCOS } from '../../src/features/empresa/components/painel/registroDeBlocos';
 import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock-rest';
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
@@ -96,8 +97,17 @@ test('10.3 passo 2: Recolher tudo -- onze resumos, corpos em display none, e a g
   await page.getByRole('button', { name: 'Recolher tudo' }).click();
 
   await expect(page.locator('[data-resumo]')).toHaveCount(11);
-  await expect(page.locator('#regiao-painel-caixa')).toHaveCSS('display', 'none');
-  await expect(page.locator('#regiao-painel-resultado_caixa')).toHaveCSS('display', 'none');
+  // Codex (fix round 1): conferir só dois dos onze corpos deixaria passar se
+  // qualquer um dos outros nove ficasse aberto. Itera `IDS_DOS_BLOCOS` (a
+  // fonte única do registro, `registroDeBlocos.ts`) -- nunca uma lista à mão
+  // que envelheceria se um bloco novo entrasse no registro.
+  for (const id of IDS_DOS_BLOCOS) {
+    const regiao = page.locator(`#regiao-painel-${id}`);
+    // ANCORA POSITIVA: a região existe (sem isto, `toHaveCSS` num locator
+    // vazio nunca reprovaria -- passaria por ausência, não por "escondida").
+    await expect(regiao, `regiao-painel-${id} existe`).toHaveCount(1);
+    await expect(regiao, `regiao-painel-${id} escondida`).toHaveCSS('display', 'none');
+  }
   await gravou;
   const recolhidos = rede.gravacoes.at(-1)?.recolhidos;
   expect(Array.isArray(recolhidos) ? recolhidos.length : -1).toBe(11);
