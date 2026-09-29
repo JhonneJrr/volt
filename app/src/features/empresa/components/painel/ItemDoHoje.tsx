@@ -1,13 +1,15 @@
 /** @jsxImportSource react */
 // Ver o comentário em `components/ui/movimento.tsx` (D-P6): sem esta
 // anotação, o `.tsx` renderiza com o JSX-runtime FALSO do próprio Playwright.
+import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { m } from 'motion/react';
-import { NumeroVivo, cn } from '../../../../components/ui';
+import { NumeroVivo } from '../../../../components/ui';
 import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
 import { MOLA, PASSO_DA_CASCATA_MS, entradaDaCascata } from '../../../../lib/movimento';
 import { atrasoDoPulso } from '../graficos/escalas';
-import { formatarInteiro } from './formatacaoDoPainel';
+import { formatarCentavos, formatarInteiro } from './formatacaoDoPainel';
+import { IcUr } from './iconesB2';
 import type { ItemExibido } from './modeloDaFaixa';
 
 /** Menos filas em jogo é bom, mais é ruim -- regra local (D19), não a
@@ -20,9 +22,13 @@ function tomDoNumero(antes: number, atual: number): 'positivo' | 'negativo' | nu
 }
 
 /**
- * Um item da faixa Hoje (spec §5.4, §8.3, §8.6): um LINK com o nome completo
- * que leva à fila filtrada. No foco/hover, a linha de área vira o caminho. O
- * "chamados em risco" pulsa em fase com o bloco Suporte.
+ * Um item da faixa Hoje (B2, canvas `Main.dc.html` 1 "Topo e Hoje", `<li class=
+ * "pend">`; CSS `proposta-B2.html:232-266`; spec §5.4, §8.3, §8.6): um LINK com o
+ * nome completo que leva à fila filtrada, em DUAS linhas -- área mono + chip do
+ * microprocesso, e o número (na cor da gravidade) + a frase --, o valor à
+ * direita e a seta ↗. No foco/hover, a linha de área vira o caminho e uma
+ * régua cresce à esquerda (tudo em CSS). O "chamados em risco" pulsa em fase
+ * com o bloco Suporte (\`.led\`, mesmo relógio).
  */
 export function ItemDoHoje({
   item,
@@ -42,6 +48,7 @@ export function ItemDoHoje({
   //  Onda final (achado do Codex, mesmo defeito do BlocoDoPainel): com menos
   //  movimento, a faixa Hoje também aparece pronta -- ver `entradaDaCascata`.
   const entrada = entradaDaCascata(menos, indice * PASSO_DA_CASCATA_MS);
+  const [ini, ...resto] = item.caminho.split('›');
   return (
     <m.li
       layout
@@ -51,45 +58,61 @@ export function ItemDoHoje({
       transition={{ ...MOLA, delay: entrada.atrasoMs / 1000 }}
       data-item-do-hoje={item.id}
       data-resolvido={resolvido ? item.id : undefined}
-      className="relative"
+      className="pend"
     >
-      <Link
-        to={item.destino}
-        aria-label={item.nome}
-        className={cn(
-          'group relative flex min-h-11 flex-col gap-0.5 rounded-control px-3 py-2',
-          'transition-colors duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
-          'hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-          resolvido && 'bg-positive-soft',
-        )}
-      >
-        <span aria-hidden="true" className="num font-dado flex items-center gap-1.5 text-[9.5px] tracking-[0.14em] text-text-muted uppercase">
-          <span className="flex items-center gap-1.5 group-hover:hidden group-focus-visible:hidden">
-            {pulsa ? (
-              <span
-                className="size-[6px] shrink-0 rounded-full bg-alerta animate-[pulso-led_2s_ease-in-out_infinite] motion-reduce:animate-none"
-                style={{ animationDelay: `${atrasoDoPulso(Date.now())}ms` }}
-              />
-            ) : null}
-            ({item.codigo}) {item.area}
+      {nova && !menos ? (
+        <m.span
+          className="pend-fx"
+          aria-hidden="true"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: [0, 1, 1, 0] }}
+          transition={{ duration: 1.8, times: [0, 0.1, 0.7, 1] }}
+        >
+          <m.i initial={{ x: '-100%' }} animate={{ x: '300%' }} transition={{ duration: 1.1, ease: [0.4, 0, 0.2, 1] }} />
+        </m.span>
+      ) : null}
+      {resolvido ? <m.span className="pend-ok" aria-hidden="true" initial={menos ? false : { opacity: 0 }} animate={{ opacity: 1 }} /> : null}
+      <Link to={item.destino} aria-label={item.nome} className="pend-a">
+        <span aria-hidden="true" className="pend-l1">
+          <span className="pend-area">
+            {pulsa ? <i className="led" style={{ '--fase': `${atrasoDoPulso(Date.now(), 2400)}ms` } as CSSProperties} /> : null}
+            {item.area}
+            <span className="cod">{item.codigo}</span>
           </span>
-          <span className="hidden group-hover:inline group-focus-visible:inline">{item.caminho}</span>
+          <span className="pend-rota">
+            <b>{ini?.trim().toLowerCase()} ›</b>
+            {resto.join('›').trim()}
+          </span>
         </span>
-        <span aria-hidden="true" className={cn('text-sm text-text-primary', resolvido && 'text-text-secondary line-through')}>
+        <span aria-hidden="true" className="pend-barra" />
+        <span aria-hidden="true" className="pend-valor">
+          {item.valorCent === null ? null : (
+            <>
+              <NumeroVivo valor={item.valorCent} formatar={formatarCentavos} dinheiro tomDoFlash={menos ? undefined : tomDoNumero} />
+              {item.sufixoDoValor ? <span className="pend-suf">{item.sufixoDoValor}</span> : null}
+            </>
+          )}
+        </span>
+        <span aria-hidden="true" className="pend-txt">
           {/* O número-líder rola (fix round 1, achado 1): odômetro, não texto
            * seco -- e é ele que conta até 0 quando o item resolve, em vez de
            * ficar congelado no valor antigo. */}
-          <NumeroVivo valor={item.quantidade} formatar={formatarInteiro} tomDoFlash={menos ? undefined : tomDoNumero} className="num font-dado" />{' '}
-          {item.restoDoRotulo}
-          {item.valor !== null ? <span className="num font-dado ml-2 text-text-secondary">{item.valor}</span> : null}
+          <span className="pend-n">
+            <NumeroVivo valor={item.quantidade} formatar={formatarInteiro} tomDoFlash={menos ? undefined : tomDoNumero} />
+          </span>{' '}
+          <span className="pend-frase">{item.restoDoRotulo}</span>
+          {resolvido ? <m.i className="pend-risco" aria-hidden="true" initial={menos ? false : { scaleX: 0 }} animate={{ scaleX: 1 }} /> : null}
+        </span>
+        <span aria-hidden="true" className="pend-seta">
+          <IcUr />
         </span>
         {nova ? (
-          <span aria-hidden="true" className="absolute top-1 right-2 rounded-[2px] bg-accent-soft px-1 text-[9.5px] font-semibold text-accent-strong">
+          <span aria-hidden="true" className="selo acc" style={{ position: 'absolute', top: 4, right: 22, height: 16, fontSize: 8.5, padding: '0 5px' }}>
             nova
           </span>
         ) : null}
         {resolvido ? (
-          <span aria-hidden="true" className="absolute top-1 right-2 rounded-[2px] bg-positive-soft px-1 text-[9.5px] font-semibold text-positive">
+          <span aria-hidden="true" className="selo pos" style={{ position: 'absolute', top: 4, right: 22, height: 16, fontSize: 8.5, padding: '0 5px' }}>
             ✓ resolvido
           </span>
         ) : null}
@@ -98,7 +121,8 @@ export function ItemDoHoje({
         <m.span
           aria-hidden="true"
           data-atravessou={item.id}
-          className="num pointer-events-none absolute -top-2 right-10 rounded-[2px] bg-negative px-1 text-[9.5px] font-semibold text-accent-contrast"
+          className="selo neg cheio"
+          style={{ position: 'absolute', top: -8, right: 40, height: 16, fontSize: 8.5, padding: '0 5px', pointerEvents: 'none' }}
           initial={{ opacity: 0, x: -32, y: -24 }}
           animate={{ opacity: [0, 1, 1, 0], x: 0, y: 0 }}
           transition={{ duration: 1.4, times: [0, 0.3, 0.8, 1] }}

@@ -35,3 +35,12 @@ export function rotuloDeEstouro(fracao: number): string | null {
   if (!(fracao > 1)) return null;
   return `+${Math.round((fracao - 1) * 100)}%`;
 }
+
+/**
+ * A soma de AGREGADOS que o banco já devolveu (o "em jogo" de uma trilha do Hoje = os
+ * valores dos poucos itens da trilha, cada um já somado no banco; o total de filas).
+ * Nunca soma de lista crua de título/transação/chamado -- essa é vedada (spec 10.1).
+ */
+export function somarAgregados(valores: readonly number[]): number {
+  return valores.reduce((s, v) => s + v, 0);
+}

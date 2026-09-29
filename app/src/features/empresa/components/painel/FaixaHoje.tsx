@@ -150,6 +150,7 @@ export function FaixaHoje({ modulos }: { modulos: readonly ModuloDoHoje[] }) {
       atravessados={atravessados}
       placar={placar}
       mensagem={mensagem}
+      hoje={hoje}
     />
   );
 }

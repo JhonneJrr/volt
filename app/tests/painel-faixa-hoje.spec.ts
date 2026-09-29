@@ -118,7 +118,10 @@ test('D21/8.3: placar "x de y", resolvido no lugar, selo "nova" e a trilha calma
     ...base, placar, resolvidos: [resolvido], novas: new Set(['suporte.sla_estourado' as const]),
     trilhas: base.trilhas.map((t) => (t.trilha === 'na_fila' ? { ...t, itens: [], filas: 0 } : t)),
   }));
-  expect(html).toContain('1 de 3 filas resolvidas');
+  //  B2: os dois numeros do placar sao <span class="odo">; o texto corrido continua o mesmo.
+  expect(html.replace(/<[^>]+>/g, '')).toContain('1 de 3 filas resolvidas');
+  // ANCORA: e a celula zerada fica marcada (a cor da trilha vira verde so nela).
+  expect(html).toMatch(/data-zerada="true"/);
   expect(html).toContain(`data-resolvido="${resolvido.id}"`);
   expect(html).toContain('✓ resolvido');
   expect(html).toContain('>nova<');

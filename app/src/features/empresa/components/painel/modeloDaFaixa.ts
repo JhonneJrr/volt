@@ -39,6 +39,10 @@ export interface ItemExibido {
    * odômetro (`NumeroVivo`), o resto é texto fixo. */
   restoDoRotulo: string;
   valor: string | null;
+  /** O valor em jogo em centavos (a soma da trilha e o odômetro do item), ou `null` sem valor. */
+  valorCent: number | null;
+  /** `/mês` nos contratos (receita recorrente). */
+  sufixoDoValor: '' | '/mês';
   nome: string;
   destino: string;
   quantidade: number;
@@ -73,6 +77,8 @@ export function itensExibidos(
       rotulo,
       restoDoRotulo: semNumeroLider(rotulo, item.quantidade),
       valor,
+      valorCent: valor === null ? null : item.valor_cent,
+      sufixoDoValor: d.sufixoDoValor,
       nome: nomeAcessivelDoItem(item, rotulo, valor),
       destino: destinoDoItem(item.id, {
         maisAntigoAFaturar: aFaturar?.ate_fim_do_mes_corrente.mais_antigo ?? null,
