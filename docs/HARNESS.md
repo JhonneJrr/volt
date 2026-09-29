@@ -818,3 +818,11 @@ Relatório final: top-<N> diferenças vs oráculo (bloco | viewport | mockup | a
   delta), com caminho da captura; termine com "dentro da tolerância: sim/não".
 Commits locais (pt-br, 1 linha), SEM push, sem trailer.
 ```
+
+### 15.2 Quando a impeccable entra (30/09)
+
+A `impeccable` e a UNICA skill de interface (`frontend-design` e `taste-skill` seguem banidas). Regra de uso, para nao contradizer o porte literal (regra H):
+
+- ENTRA quando ha decisao de design NOVA que o mockup aprovado nao cobre (peca nova, variante de layout, hierarquia de um cabecalho, estado vazio): critica e refino sobre as variantes, sem sair da direcao visual aprovada (mesmas fontes, cores, pesos, proporcoes).
+- FICA DE FORA quando o trabalho e copiar um mockup/canvas aprovado para JSX: nao ha decisao estetica a tomar e a skill nao pode redesenhar o que o dono ja aprovou.
+- Todo brief de UI diz qual dos dois casos e. Relatorio do executor registra o que a impeccable apontou e o que foi aplicado ou recusado.
