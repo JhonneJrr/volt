@@ -19,6 +19,8 @@
  */
 import { expect, test } from 'playwright/test';
 import { CAIXA, ITAU, montar } from '../helpers/contasMock';
+import { mockarPainel } from '../helpers/mockPainel';
+import { resumoDeContasExemplo } from '../helpers/painelRespostas';
 
 const ORDEM_DO_MOCKUP = [
   'bloco-posicao',
@@ -123,9 +125,21 @@ test('rodada 1: vindo da AGENDA do Painel, o bloco de titulos fica na tela, na a
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await montar(page);
+  // O Painel novo lê o resumo de contas por RPC: "Venda de setembro" entra nos próximos vencimentos.
+  const resumo = resumoDeContasExemplo();
+  await mockarPainel(page, {
+    respostas: {
+      resumo_de_contas: {
+        ...resumo,
+        proximos: [{ transacao_id: 't-9', tipo: 'entrada', descricao: 'Venda de setembro', data: '2026-09-30', saldo_cent: 50_000 }],
+      },
+    },
+  });
   await page.goto('/empresa');
-  const cartaoAgenda = page.locator('div:has(> [data-testid="rotulo-microprocesso"]):has-text("vencimentos")');
-  const linha = cartaoAgenda.getByRole('link', { name: /Venda de setembro/ });
+  // Painel novo: "Próximos vencimentos" mora na vista Caixa (h3 + lista de links).
+  const titulo = page.getByRole('heading', { name: 'Próximos vencimentos' });
+  await expect(titulo).toBeVisible(); // ancora: a lista existe antes de procurar a linha
+  const linha = titulo.locator('xpath=..').getByRole('link', { name: /Venda de setembro/ });
   await expect(linha).toHaveAttribute('href', '/empresa/contas?aba=receber#bloco-titulos'); // ancora
   await linha.click();
   await expect(page).toHaveURL(/\/empresa\/contas\?aba=receber#bloco-titulos$/);

@@ -103,8 +103,8 @@ test(`RPC devolve [] (sem gerir_pessoas): nav SEM Hierarquia — ${ITENS_SEM_HIE
   await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
 
   await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_SEM_HIERARQUIA);
-  await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Faturamento' })).toBeVisible();
+  await expect(page.locator('[data-nav-empresa]').getByRole('link', { name: 'Contratos' })).toBeVisible();
+  await expect(page.locator('[data-nav-empresa]').getByRole('link', { name: 'Faturamento' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Hierarquia' })).toHaveCount(0);
 });
 
@@ -137,10 +137,10 @@ test(`RPC devolve o espaço (dono OU gerir_pessoas): nav COM Hierarquia — ${IT
 
   await expect(page).toHaveURL(/\/empresa\/pessoas$/);
   await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_COM_HIERARQUIA);
-  await expect(page.getByRole('link', { name: 'Contratos' })).toBeVisible();
+  await expect(page.locator('[data-nav-empresa]').getByRole('link', { name: 'Contratos' })).toBeVisible();
   // Âncora POSITIVA (§10.2 T8): sem ela, a contagem passaria com qualquer
   // último item -- não necessariamente "Faturamento".
-  await expect(page.getByRole('link', { name: 'Faturamento' })).toBeVisible();
+  await expect(page.locator('[data-nav-empresa]').getByRole('link', { name: 'Faturamento' })).toBeVisible();
   // Âncora POSITIVA da fase Suporte: sem ela a contagem passaria com qualquer
   // último item.
   await expect(page.getByRole('link', { name: 'Suporte' })).toBeVisible();
