@@ -64,7 +64,10 @@ test('o rotulo de microprocesso vem indexado entre parenteses nas tres telas', a
       //  Painel novo: um rótulo pode indexar DOIS microprocessos, `(12.5 · 2.5)`
       //  (o registro de blocos, Task 4). Continua exigindo os parênteses, o
       //  número do mapa e o texto depois.
-      await expect(rotulos.nth(i)).toHaveText(/^\(\d+\.\d+((–|\s·\s)\d+\.\d+)*\)\s+\S/);
+      //  B2: no Painel o rotulo e o chip so com o codigo (`12.5 · 2.5`), o texto vira o subtitulo do bloco.
+      await expect(rotulos.nth(i)).toHaveText(
+        rota === '/empresa' ? /^\d+\.\d+((–|\s·\s)\d+\.\d+)*$/ : /^\(\d+\.\d+((–|\s·\s)\d+\.\d+)*\)\s+\S/,
+      );
     }
   }
 });
@@ -101,6 +104,7 @@ test('os selos de variacao sao retangulares, nao pilulas', async ({ page }) => {
 test('a barra de status tecnica nomeia o periodo ativo nas tres telas', async ({ page }) => {
   for (const rota of ['/empresa', '/empresa/dre', '/empresa/analises']) {
     await page.goto(rota);
-    await expect(page.getByTestId('barra-de-status')).toContainText(/agosto de 2026/i);
+    //  B2: a barra do Painel (na topbar) escreve o periodo curto, `AGO/2026`.
+    await expect(page.getByTestId('barra-de-status')).toContainText(rota === '/empresa' ? /AGO\/2026/ : /agosto de 2026/i);
   }
 });

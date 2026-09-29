@@ -18,6 +18,7 @@ import type {
 import type { DataISO, Transacao, UUID } from '../../../../types';
 import { destinoDeTitulo } from '../../destinoDeTitulo';
 import { diaMes, formatarCentavos, formatarHoras, formatarPercentual } from './formatacaoDoPainel';
+import { nomeDoMes as nomeDoMesPorNumero } from './barraDoPainel';
 import {
   MESES_CURTOS,
   margem,
@@ -158,7 +159,7 @@ export function modeloResultadoCaixa(t: TotaisDoPainel): ModeloResultadoCaixa {
             saldo: numero(t.ano.saldo_cent),
             receita_cent: t.ano.receita_cent,
             despesa_cent: t.ano.despesa_cent,
-            rotulo: `Acumulado em ${t.competencia.slice(0, 4)} (jan–${MESES_CURTOS[mesAtivo - 1] ?? ''})`,
+            rotulo: `Acumulado ${t.competencia.slice(0, 4)} · jan–${MESES_CURTOS[mesAtivo - 1] ?? ''}`,
           },
     projecao:
       t.projecao === null
@@ -179,7 +180,7 @@ export function modeloResultadoCaixa(t: TotaisDoPainel): ModeloResultadoCaixa {
 export interface ModeloCaixa {
   emContas: NumeroChave;
   projetado_cent: number;
-  contas: { conta_id: UUID; nome: string; efetivado: NumeroChave; entra_no_total: boolean }[];
+  contas: { conta_id: UUID; nome: string; tipo: string; efetivado: NumeroChave; projetado: NumeroChave; entra_no_total: boolean }[];
   semanas: ResumoDeContas['projecao']['semanas'];
   /** `DD/MM` da primeira semana com saldo negativo, ou `null`. */
   primeiraNegativa: string | null;
@@ -193,7 +194,9 @@ export function modeloCaixa(r: ResumoDeContas): ModeloCaixa {
     contas: r.posicao.contas.map((c) => ({
       conta_id: c.conta_id,
       nome: c.nome,
+      tipo: c.tipo,
       efetivado: numero(c.efetivado_cent),
+      projetado: numero(c.projetado_cent),
       entra_no_total: c.entra_no_total,
     })),
     semanas: r.projecao.semanas,
@@ -270,6 +273,8 @@ export interface ModeloComercial {
   funil: { estagio: EstagioAberto; rotulo: string; quantidade: number; valor: NumeroChave }[];
   funilVazio: boolean;
   ganhos: { quantidade: number; valor: NumeroChave };
+  /** Perdidos no mês: o denominador de "3 de 8" da taxa de ganho. */
+  perdidos: number;
   taxa: number | null;
   variacoes: { ganhos: ModeloDeVariacao | null; taxa: ModeloDeVariacao | null };
 }
@@ -287,6 +292,7 @@ export function modeloComercial(r: ResumoComercial): ModeloComercial {
     })),
     funilVazio: r.funil.every((f) => f.quantidade === 0),
     ganhos: { quantidade: r.mes.ganhos_quantidade, valor: numero(r.mes.ganhos_valor_cent) },
+    perdidos: r.mes.perdidos_quantidade,
     taxa: taxaDeGanho(r.mes.ganhos_quantidade, r.mes.perdidos_quantidade),
     variacoes:
       c !== null && recorte !== null
@@ -307,6 +313,8 @@ export function modeloComercial(r: ResumoComercial): ModeloComercial {
 
 export interface ModeloVendas {
   aprovado: NumeroChave & { quantidade: number };
+  /** Pedidos aprovados no mês da comparação (`9 em agosto`); `null` em mês futuro. */
+  anterior: { quantidade: number; mes: string } | null;
   ticket: NumeroChave | null;
   comissoes: NumeroChave;
   variacoes: {
@@ -325,6 +333,7 @@ export function modeloVendas(r: ResumoDeVendas): ModeloVendas {
   const ticketAnterior = c === null ? null : ticketMedio(c.anterior.aprovados_valor_cent, c.anterior.aprovados_quantidade);
   return {
     aprovado: { ...numero(r.mes.aprovados_valor_cent), quantidade: r.mes.aprovados_quantidade },
+    anterior: c === null ? null : { quantidade: c.anterior.aprovados_quantidade, mes: nomeDoMesPorNumero(Number(c.anterior_de.slice(5, 7))) },
     ticket: ticket === null ? null : numero(ticket),
     comissoes: numero(r.mes.comissoes_cent),
     variacoes:
@@ -473,7 +482,11 @@ export interface ModeloOrcamento {
     estourou: boolean;
   }[];
   dentroDoTeto: number;
-  /** `x de N` — a chave que viaja. */
+  /** Quantos dos maiores centros passaram do orçado (B2: "2 de 4 acima do orçado"). */
+  acimaDoOrcado: number;
+  /** O centro de maior desvio (realizado/orçado), ou `null` sem centros. */
+  maiorDesvio: { setor_id: UUID | null; fracao: number } | null;
+  /** `x de N acima do orçado` (só `x de N`) — a chave que viaja (B2: a nota do bloco). */
   chave: string;
   totalDeCentros: number;
   realizado: NumeroChave;
@@ -492,12 +505,17 @@ export function modeloOrcamento(o: OrcadoVersusRealizado, nomeDoMes: string): Mo
       estourou: c.realizado_cent > c.orcado_cent,
     }));
   const dentro = top.filter((c) => !c.estourou).length;
+  const acima = top.length - dentro;
+  let maior: (typeof top)[number] | null = null;
+  for (const c of top) if (maior === null || c.fracao > maior.fracao) maior = c;
   return {
     vazio: o.centros.length === 0,
     nomeDoMes,
     centros: top,
     dentroDoTeto: dentro,
-    chave: `${dentro} de ${top.length}`,
+    acimaDoOrcado: acima,
+    maiorDesvio: maior === null ? null : { setor_id: maior.setor_id, fracao: maior.fracao },
+    chave: `${acima} de ${top.length}`,
     totalDeCentros: o.centros.length,
     realizado: numero(o.realizado_cent),
     orcado: numero(o.orcado_cent),

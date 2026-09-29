@@ -3,6 +3,7 @@ import { useHojeDoEspaco, useResumoComercial } from '../../../../lib/hooks';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { MarcaDeHoje } from '../terminal/MarcaDeHoje';
 import { BlocoDoPainel } from './BlocoDoPainel';
+import { SUBTITULO_DO_BLOCO } from './subtitulosDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { modeloComercial } from './modelosDosBlocos';
 import { chaveDoBloco, estadoDaFonte, resumoDoBloco } from './resumosDoPainel';
@@ -25,6 +26,7 @@ export function CorpoComercial({ recolhido, aoAlternar, controles, indiceDeChega
       bloco="comercial"
       titulo={def.titulo}
       rotulo={def.rotulo}
+      subtitulo={SUBTITULO_DO_BLOCO.comercial}
       destino={destino}
       recolhido={recolhido}
       aoAlternar={aoAlternar}
@@ -40,7 +42,7 @@ export function CorpoComercial({ recolhido, aoAlternar, controles, indiceDeChega
         destino={destino}
         recolhido={recolhido}
         aoTentarDeNovo={() => void consulta.refetch()}
-        marcaDeHoje={diaDeHoje ? <MarcaDeHoje hoje={diaDeHoje} mesAtivo={{ ano, mes }} /> : null}
+        marcaDeHoje={diaDeHoje ? <MarcaDeHoje hoje={diaDeHoje} mesAtivo={{ ano, mes }} soSeDestacada /> : null}
       />
     </BlocoDoPainel>
   );

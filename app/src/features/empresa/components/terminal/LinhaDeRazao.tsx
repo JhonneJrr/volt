@@ -2,11 +2,14 @@
 // Ver o comentário em `components/ui/movimento.tsx` (D-P6): sem esta
 // anotação, o `.tsx` renderiza com o JSX-runtime FALSO do próprio Playwright.
 import type { ReactNode } from 'react';
+import { cn } from '../../../../components/ui';
 
 /**
- * A linha de razão (spec §8.4): `(b) RECEITA ······ ▲ 3,1% R$ …` — rótulo em
- * mono maiúsculo indexado, fio pontilhado, variação e valor. É também a
- * alternativa textual dos gráficos (§8.6).
+ * A linha de razão (B2, `.rz` -- canvas `Claro-2` etc.; CSS
+ * `proposta-B2.html:383-399`; spec §8.4): `(b) ENTRADAS ······ ▲ -9,9% R$
+ * 187.640,00` -- rótulo mono indexado, fio pontilhado, variação e valor, e
+ * uma nota de terminal embaixo. É também a alternativa textual dos gráficos
+ * (§8.6). \`classe\` = a cor do valor (\`v-pos\`, \`v-neg\`, \`v-ale\`).
  */
 export function LinhaDeRazao({
   indice,
@@ -14,23 +17,45 @@ export function LinhaDeRazao({
   valor,
   variacao,
   deHoje,
+  antes,
+  nota,
+  classe,
+  led,
   testId,
 }: {
   indice: string;
-  rotulo: string;
+  rotulo: ReactNode;
   valor: ReactNode;
   variacao?: ReactNode;
   deHoje?: ReactNode;
+  /** Texto pequeno antes do valor (`3 negócios`). */
+  antes?: ReactNode;
+  /** A nota sob a linha (`+R$ 31,2 mil a receber · …`). */
+  nota?: ReactNode;
+  classe?: string;
+  /** O LED pulsante do "Em risco" (em fase com a faixa Hoje). */
+  led?: ReactNode;
   testId?: string;
 }) {
   return (
-    <div data-testid={testId} className="num font-dado flex min-h-6 items-baseline gap-2 text-xs">
-      <span className="text-text-muted">({indice})</span>
-      <span className="tracking-[0.12em] text-text-secondary uppercase">{rotulo}</span>
-      {deHoje}
-      <span aria-hidden="true" className="min-w-4 flex-1 translate-y-[-3px] border-b border-dotted border-border-glass-strong" />
-      {variacao}
-      <span className="font-semibold text-text-primary">{valor}</span>
+    <div data-testid={testId} className="rz">
+      <span className="rz-k">
+        <i>({indice})</i>
+        {led}
+        {rotulo}
+        {deHoje}
+      </span>
+      <span className="rz-l" aria-hidden="true" />
+      <span className={cn('rz-v', classe)}>
+        {variacao}
+        {antes ? <small>{antes}</small> : null}
+        {valor}
+      </span>
+      {nota ? (
+        <span className="rz-nota">
+          <span className="desl">{nota}</span>
+        </span>
+      ) : null}
     </div>
   );
 }

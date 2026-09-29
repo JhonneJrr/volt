@@ -45,3 +45,21 @@ export function diaMes(iso: string): string {
   const [, mes, dia] = iso.split('-');
   return `${dia}/${mes}`;
 }
+
+/**
+ * O valor compacto do B2 (`proposta-B2.html:785`, `brlc`): `R$ 31,2 mil`,
+ * `R$ 1,72 mi`, `−R$ 8,4 mil`. Recebe REAIS. É o que as notas, o rio e os
+ * rótulos de gráfico usam.
+ */
+export function formatarCompacto(reais: number): string {
+  const a = Math.abs(reais);
+  const s = reais < 0 ? MENOS : '';
+  if (a >= 1e6) return `${s}R$ ${(a / 1e6).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} mi`;
+  if (a >= 1e3) return `${s}R$ ${(a / 1e3).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mil`;
+  return `${s}R$ ${a.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`;
+}
+
+/** `brlcS` do B2: o compacto com `+` nos positivos (`+R$ 15,2 mil`). */
+export function formatarCompactoComSinal(reais: number): string {
+  return (reais > 0 ? '+' : '') + formatarCompacto(reais);
+}

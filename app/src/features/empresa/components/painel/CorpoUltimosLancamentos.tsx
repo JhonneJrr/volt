@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTotaisDoPainel, useUltimosLancamentos } from '../../../../lib/hooks';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { BlocoDoPainel } from './BlocoDoPainel';
+import { subtituloDaFita } from './subtitulosDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { modeloLancamentos } from './modelosDosBlocos';
 import { chaveDoBloco, combinarEstados, estadoDaFonte, resumoDoBloco } from './resumosDoPainel';
@@ -34,6 +35,7 @@ export function CorpoUltimosLancamentos({ recolhido, aoAlternar, controles, indi
       bloco="lancamentos"
       titulo={def.titulo}
       rotulo={def.rotulo}
+      subtitulo={subtituloDaFita(nomeDoMes)}
       destino={destino}
       recolhido={recolhido}
       aoAlternar={aoAlternar}

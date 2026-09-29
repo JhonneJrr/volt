@@ -3,13 +3,12 @@
 // anotação, o `.tsx` renderiza com o JSX-runtime FALSO do próprio Playwright.
 import { Link } from 'react-router-dom';
 import { paths } from '../../../../../routes/paths';
-import { EsqueletoDeTexto } from '../../../../../components/ui';
 import { LinhaDeRazao } from '../../terminal/LinhaDeRazao';
 import { LinhaDeVariacao } from '../../terminal/LinhaDeVariacao';
 import { NumeroLider } from '../../terminal/NumeroLider';
 import { RioFluxo } from '../../graficos/RioFluxo';
 import { idDaChave } from '../blocoDoPainelTipos';
-import { formatarCentavos } from '../formatacaoDoPainel';
+import { formatarCentavos, formatarCompacto } from '../formatacaoDoPainel';
 import type { ModeloResultadoCaixa } from '../modelosDosBlocos';
 import { EstadoDoCorpo } from './EstadoDoCorpo';
 import type { PropsDeVista } from './tiposDasVistas';
@@ -19,8 +18,11 @@ const CLASSE_LINK_ACAO =
   'inline-flex min-h-11 items-center gap-1.5 self-start rounded-pill bg-accent-soft px-3.5 text-xs font-medium text-accent-strong transition-colors duration-[var(--duration-fast)] ease-glass hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 
 /**
- * Bloco 1 — Resultado e caixa do mês (`12.5`, `2.5`; spec §6.2). Tudo aqui
- * SEGUE O MÊS ativo (§6.0a).
+ * Bloco 1 -- Resultado e caixa do mês (`12.5`, `2.5`; spec §6.2), o hero. Porte
+ * do canvas `Claro-2-Resultado-e-caixa.dc.html` (`<div class="hero">`, CSS
+ * `proposta-B2.html:415-428`): à esquerda o saldo (a) e as razões (b) entradas,
+ * (c) saídas, (d) projeção do fim do mês e (e) o acumulado do ano; à direita a
+ * legenda e o rio grande. Tudo aqui SEGUE O MÊS ativo (§6.0a).
  */
 export function VistaResultadoCaixa({
   estado,
@@ -32,7 +34,15 @@ export function VistaResultadoCaixa({
   mostrarLancar,
   verContas,
   ateRotulo,
-}: PropsDeVista<ModeloResultadoCaixa> & { rotuloDoMes: string; mostrarLancar: boolean; verContas: boolean; ateRotulo?: string }) {
+  fimDoMes,
+}: PropsDeVista<ModeloResultadoCaixa> & {
+  rotuloDoMes: string;
+  mostrarLancar: boolean;
+  verContas: boolean;
+  ateRotulo?: string;
+  /** `30/09`: o fim do mês ativo, para "… a pagar até 30/09". */
+  fimDoMes?: string;
+}) {
   // `destino` é o link do número-líder, que só existe com `ver_dre_analises`
   // (o `moduloDoDestino` deste bloco, §5.3) -- o MESMO verbo que o rio e o
   // acumulado do ano exigem (spec §6.2, TotaisDoPainel §6.2: `ano`/`serie`
@@ -43,12 +53,15 @@ export function VistaResultadoCaixa({
   const verDreAnalises = destino !== null;
   return (
     <EstadoDoCorpo estado={estado} area="o resultado e o caixa do mês" aoTentarDeNovo={aoTentarDeNovo}>
-      <div className="grid gap-3 @min-[500px]/bloco:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] @min-[500px]/bloco:gap-x-6">
-        <div className="flex flex-col gap-4">
+      <div className="hero">
+        <div className="hero-kpis">
           <NumeroLider
             valor={m?.saldo.valor ?? 0}
             formatar={formatarCentavos}
             dinheiro
+            variante="hero"
+            indice="a"
+            tom={m !== null && m.saldo.valor < 0 ? 'neg' : 'pos'}
             rotulo={`Saldo de ${rotuloDoMes}`}
             destino={destino}
             metrica="saldo_do_mes"
@@ -57,39 +70,48 @@ export function VistaResultadoCaixa({
             segueOMes
             carregando={m === null}
             testId="painel-saldo-mes"
-          />
-          {m?.variacoes.saldo ? <LinhaDeVariacao {...m.variacoes.saldo} /> : null}
-          {verContas && (m === null || m.projecao !== null) ? (
-            <p data-testid="painel-projetado" data-segue-o-mes className="font-dado text-xs text-text-secondary">
-              projetado p/ fim do mês:{' '}
-              {m === null ? (
-                <EsqueletoDeTexto largura="7ch" className="align-middle" />
-              ) : (
-                <span className={m.projecao!.saldoProjetado.valor >= 0 ? 'num font-semibold text-positive' : 'num font-semibold text-negative'}>
-                  {m.projecao!.saldoProjetado.texto}
-                </span>
-              )}
-            </p>
-          ) : null}
-          <div className="flex flex-col gap-1.5">
-            <LinhaDeRazao
-              indice="a"
-              rotulo="Entradas"
-              valor={<ValorVivo numero={m?.entradas ?? null} metrica="entradas_do_mes" segueOMes testId="painel-entradas-mes" className="text-positive" />}
-              variacao={m?.variacoes.entradas ? <LinhaDeVariacao {...m.variacoes.entradas} /> : undefined}
-            />
+          >
+            {m?.variacoes.saldo ? (
+              <span className="kpi-vr">
+                <LinhaDeVariacao {...m.variacoes.saldo} />
+              </span>
+            ) : null}
+          </NumeroLider>
+          <div className="razao">
             <LinhaDeRazao
               indice="b"
-              rotulo="Saídas"
-              valor={<ValorVivo numero={m?.saidas ?? null} metrica="saidas_do_mes" segueOMes testId="painel-saidas-mes" className="text-negative" />}
-              variacao={m?.variacoes.saidas ? <LinhaDeVariacao {...m.variacoes.saidas} /> : undefined}
+              rotulo="Entradas"
+              classe="v-pos"
+              valor={<ValorVivo numero={m?.entradas ?? null} metrica="entradas_do_mes" segueOMes testId="painel-entradas-mes" />}
+              variacao={m?.variacoes.entradas ? <LinhaDeVariacao {...m.variacoes.entradas} curta /> : undefined}
             />
+            <LinhaDeRazao
+              indice="c"
+              rotulo="Saídas"
+              classe="v-neg"
+              valor={<ValorVivo numero={m?.saidas ?? null} metrica="saidas_do_mes" segueOMes testId="painel-saidas-mes" />}
+              variacao={m?.variacoes.saidas ? <LinhaDeVariacao {...m.variacoes.saidas} curta /> : undefined}
+            />
+            {verContas && (m === null || m.projecao !== null) ? (
+              <LinhaDeRazao
+                indice="d"
+                rotulo="Projeção fim do mês"
+                testId="painel-projetado"
+                valor={<ValorVivo numero={m?.projecao?.saldoProjetado ?? null} metrica="saldo_projetado" segueOMes />}
+                nota={
+                  m?.projecao
+                    ? `+${formatarCompacto(m.projecao.a_receber_cent / 100)} a receber · −${formatarCompacto(m.projecao.a_pagar_cent / 100)} a pagar${fimDoMes ? ` até ${fimDoMes}` : ''}`
+                    : undefined
+                }
+              />
+            ) : null}
             {verDreAnalises && (m === null || m.ano !== null) ? (
               <LinhaDeRazao
-                indice="c"
+                indice="e"
                 rotulo={m?.ano?.rotulo ?? 'Acumulado no ano'}
                 testId="painel-acumulado-ano"
                 valor={<ValorVivo numero={m?.ano?.saldo ?? null} metrica="acumulado_do_ano" segueOMes testId="painel-acumulado-ano-saldo" />}
+                nota={m?.ano ? `entradas ${formatarCompacto(m.ano.receita_cent / 100)} · saídas ${formatarCompacto(m.ano.despesa_cent / 100)}` : undefined}
               />
             ) : null}
           </div>
@@ -101,7 +123,9 @@ export function VistaResultadoCaixa({
         </div>
 
         {!verDreAnalises ? null : m === null ? (
-          <div aria-hidden="true" data-segue-o-mes className="aspect-[760/300] rounded-glass-sm bg-surface-sunken" />
+          <div aria-hidden="true" data-segue-o-mes className="hero-rio">
+            <div className="rio" style={{ background: 'var(--sunken)', borderRadius: 4 }} />
+          </div>
         ) : m.serie === null ? null : m.semMovimento ? (
           <p className="flex items-center gap-2 self-center text-sm text-text-secondary">
             Nenhum lançamento nestes seis meses.
@@ -112,7 +136,25 @@ export function VistaResultadoCaixa({
             ) : null}
           </p>
         ) : (
-          <div data-segue-o-mes className="min-w-0">
+          <div data-segue-o-mes className="hero-rio">
+            <div className="rio-leg">
+              <span>
+                <i className="lg lg-e" />
+                Entradas
+              </span>
+              <span>
+                <i className="lg lg-s" />
+                Saídas
+              </span>
+              <span>
+                <i className="lg lg-n" />
+                Saldo do mês
+              </span>
+              <span>
+                <i className="lg lg-p" />
+                Projeção
+              </span>
+            </div>
             <RioFluxo serie={m.serie} projecao={m.projecaoDoRio} pausado={recolhido} destinoNoToque={destino} ate={ateRotulo} />
           </div>
         )}

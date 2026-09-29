@@ -1,20 +1,35 @@
 import type { PontoMensal } from '../../../../lib/agregacao';
-import { formatBRLCompacto } from '../../../../lib/format';
 
 /**
  * A geometria do "rio" (portada de `desenharRio`, protótipo v4) — MOVIDA de
  * `RioFluxo.tsx` sem mudar um número, para o morph e as partículas lerem a
  * mesma fonte (spec 2026-09-26-painel-novo §8.3). Puras.
  */
+/**
+ * As medidas do rio do B2 (`proposta-B2.html:1493`, `RIO = { W: 760, H: 262, ML: 62,
+ * MR: 16, TOP: 30, BOT: 36 }`): o mesmo viewBox, para o SVG escalar do jeito do
+ * mockup (o rótulo de 9,5 px vira ~12,8 px na largura de projeto).
+ */
 export const W = 760;
-export const H = 300;
-export const BASE = 150; // linha de base (saldo zero) -- entrada sobe, saída desce
-export const MARGEM_ESQ = 52;
-export const MARGEM_DIR = 8;
-const TOPO_MIN = 26;
-const RODAPE_MIN = 30;
+export const H = 262;
+export const MARGEM_ESQ = 62;
+export const MARGEM_DIR = 16;
+export const TOPO = 30;
+export const RODAPE = 36;
+/** Meia altura útil: da linha de base ao topo (e da base ao fundo). */
+export const MEIA = (H - TOPO - RODAPE) / 2;
+/** Linha de base (saldo zero) -- entrada sobe, saída desce. */
+export const BASE = TOPO + MEIA;
+const TOPO_MIN = TOPO;
+const RODAPE_MIN = RODAPE;
 
 export type Ponto = [number, number];
+
+/** `+200 mil` / `+1 mi` (o eixo do B2: só o número e a ordem de grandeza). */
+function rotuloDoTick(reais: number): string {
+  if (reais >= 1e6) return `${(reais / 1e6).toLocaleString('pt-BR')} mi`;
+  return `${(reais / 1e3).toLocaleString('pt-BR')} mil`;
+}
 
 /** Caminho suavizado por curvas de Bézier -- mesma fórmula do protótipo (`smooth`). */
 export function suavizar(pts: Ponto[]): string {
@@ -51,18 +66,18 @@ export function geometriaDoRio(serie: readonly PontoMensal[]): GeometriaDoRio {
   const espacamento = n > 1 ? (W - MARGEM_ESQ - MARGEM_DIR) / (n - 1) : 0;
   const xs = serie.map((_, i) => MARGEM_ESQ + i * espacamento);
   const valorMax = Math.max(1, ...serie.flatMap((p) => [p.entradas, p.saidas]));
-  const maxAltura = BASE - TOPO_MIN;
-  const maxProfundidade = H - RODAPE_MIN - BASE;
-  //  15% de folga acima do maior valor, para o pico não colar no topo/rodapé.
-  const escala = Math.min(maxAltura, maxProfundidade) / (valorMax * 1.15);
+  //  4% de folga acima do maior valor (`ey` do B2: `v * MEIA / (RIO_MAX * 1.04)`).
+  const escala = MEIA / (valorMax * 1.04);
   const pe: Ponto[] = serie.map((p, i) => [xs[i]!, BASE - p.entradas * escala]);
   const ps: Ponto[] = serie.map((p, i) => [xs[i]!, BASE + p.saidas * escala]);
   const net: Ponto[] = serie.map((p, i) => [xs[i]!, BASE - (p.entradas - p.saidas) * escala]);
   const passo = passoAgradavel(valorMax);
-  const gridlines = [passo, passo * 2].flatMap((tick) => [
-    { y: BASE - tick * escala, rotulo: `+${formatBRLCompacto(tick)}` },
-    { y: BASE + tick * escala, rotulo: `-${formatBRLCompacto(tick)}` },
-  ]).filter((l) => l.y >= TOPO_MIN - 4 && l.y <= H - RODAPE_MIN + 4);
+  const gridlines = [passo, passo * 2]
+    .flatMap((tick) => [
+      { y: BASE - tick * escala, rotulo: `+${rotuloDoTick(tick)}` },
+      { y: BASE + tick * escala, rotulo: `−${rotuloDoTick(tick)}` },
+    ])
+    .filter((l) => l.y >= TOPO_MIN - 4 && l.y <= H - RODAPE_MIN + 4);
   return { n, espacamento, xs, pe, ps, net, gridlines };
 }
 

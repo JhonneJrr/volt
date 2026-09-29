@@ -75,7 +75,9 @@ export function NumeroVivo({ valor, formatar, dinheiro = false, tomDoFlash, atra
       <span aria-hidden="true" data-odometro className="inline-flex">
         {celulas.map((c, i) =>
           c.tipo === 'fixo' ? (
-            <span key={i}>{c.texto}</span>
+            <span key={i} className="whitespace-pre">
+              {c.texto}
+            </span>
           ) : (
             <FitaDeDigito key={i} alvo={c.digito} comVolta={c.comVolta} pronto={menos || apareceu} animar={!menos && apareceu} atrasoMs={atrasoMs} />
           ),
@@ -128,6 +130,12 @@ function FitaDeDigito({
     // `proposta-B2.html:407`): dígitos tabulares encostam no teto de uma
     // caixa de 1em e a fita corta o topo em movimento; 1.18em dá a folga.
     <span className="relative inline-block h-[1.18em] w-[1ch] overflow-hidden leading-[1.18]">
+      {/* A LINHA-BASE (medido no B2/canvas): a fita é `absolute` e não deixa linha nenhuma
+       * em fluxo -- sem isto o dígito ficava ~0,25em acima do texto ao lado. O "0"
+       * invisível é a linha de base; a fita escorrega por cima dele. */}
+      <span aria-hidden="true" className="invisible block h-[1.18em] leading-[1.18]">
+        0
+      </span>
       <span
         data-alvo={alvo}
         data-indice={indice}

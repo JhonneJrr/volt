@@ -1,15 +1,17 @@
 /** @jsxImportSource react */
 import { cn } from '../../../../components/ui';
-import { formatarPercentual } from '../painel/formatacaoDoPainel';
+import { formatarCompacto, formatarPercentual } from '../painel/formatacaoDoPainel';
 import type { NumeroChave } from '../painel/modelosDosBlocos';
 import { EstadoVazioRecorte } from '../EstadoVazioRecorte';
-import { BarraAnimada } from './BarraAnimada';
+import { BarraB2 } from './BarraB2';
 import { ListaNavegavel } from './ListaNavegavel';
 
 /**
- * Gasto por setor (spec §6.4; `2.3`): só saídas, do maior para o menor, com o
- * balde "Sem setor". A honestidade do recorte (achado A2) continua: escopo
- * `setor` diz qual setor a pessoa vê.
+ * Gasto por setor (B2, canvas `Claro-2` "(e) Gasto por setor · % da despesa";
+ * CSS `proposta-B2.html:505-510`; spec §6.4; `2.3`): só saídas, do maior para o
+ * menor, com o balde "Sem setor" -- nome, barra no trilho, valor compacto e %.
+ * A honestidade do recorte (achado A2) continua: escopo `setor` diz qual
+ * setor a pessoa vê.
  */
 export function BarrasPorSetor({
   linhas,
@@ -29,31 +31,22 @@ export function BarrasPorSetor({
       ) : (
         <ListaNavegavel rotulo="Gasto por setor" nomes={nomes} destinoNoToque={destinoNoToque}>
           {({ ativo, aoApontar }) => (
-            <ul className="flex flex-col gap-2">
+            <ul className={cn('setores', ativo !== null && 'mirando')}>
               {linhas.map((l, i) => (
                 <li
                   key={l.chave}
-                  className={cn(
-                    'grid grid-cols-[7rem_1fr_auto] items-center gap-3 text-xs transition-opacity duration-[var(--duration-fast)]',
-                    ativo !== null && ativo !== i ? 'opacity-60' : '',
-                  )}
+                  className={cn('alvo', ativo === i && 'foco')}
                   onPointerEnter={(e) => {
                     if (e.pointerType !== 'touch') aoApontar(i);
                   }}
                   onPointerLeave={() => aoApontar(null)}
                 >
-                  <span className="truncate text-text-primary">{l.nome}</span>
-                  <span
-                    className={cn(
-                      'h-3 origin-center transition-transform duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
-                      ativo === i ? 'scale-y-125' : ativo !== null ? 'scale-y-90' : '',
-                    )}
-                  >
-                    <BarraAnimada eixo="x" fracao={maximo > 0 ? l.fracao / maximo : 0} indice={i} tom="negativo" destacada={ativo === i} />
+                  <span className="nome">{l.nome}</span>
+                  <span className="barra">
+                    <BarraB2 fracao={maximo > 0 ? l.fracao / maximo : 0} indice={i} />
                   </span>
-                  <span className="num font-dado text-text-secondary">
-                    {l.total.texto} · {formatarPercentual(l.fracao)}
-                  </span>
+                  <span className="val">{formatarCompacto(l.total.valor / 100)}</span>
+                  <span className="pc">{formatarPercentual(l.fracao)}</span>
                 </li>
               ))}
             </ul>

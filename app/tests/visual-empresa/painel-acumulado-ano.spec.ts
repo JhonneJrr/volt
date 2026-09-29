@@ -21,7 +21,7 @@ test('2.5: o bloco 1 mostra o acumulado do ano (jan -> mes ativo) com o saldo do
   // ANCORA: o mes ativo apurou o saldo do exemplo.
   await expect(page.getByTestId('painel-saldo-mes')).toHaveText(formatarCentavos(2_500_000));
   const linha = page.getByTestId('painel-acumulado-ano');
-  await expect(linha).toContainText('Acumulado em 2026 (jan–set)');
+  await expect(linha).toContainText('Acumulado 2026 · jan–set');
   await expect(page.getByTestId('painel-acumulado-ano-saldo')).toHaveText(formatarCentavos(10_000_000));
 });
 

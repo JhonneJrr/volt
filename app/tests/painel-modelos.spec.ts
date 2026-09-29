@@ -63,7 +63,7 @@ test('6.2: bloco 1 -- saldo, 7o ponto do rio com a projecao, acumulado do ano ro
   expect(m.serie?.[5]).toEqual({ mesRef: '2026-09', rotulo: 'set', entradas: 50_000, saidas: 25_000 });
   // O 7o ponto = ultimo real + a_receber / a_pagar (blocosDeTendencia.tsx:105-117).
   expect(m.projecaoDoRio).toEqual({ entradas: 58_000, saidas: 28_000 });
-  expect(m.ano?.rotulo).toBe('Acumulado em 2026 (jan–set)');
+  expect(m.ano?.rotulo).toBe('Acumulado 2026 · jan–set');
   expect(m.variacoes.saldo?.recorte).toBe('1–27/09 vs 1–27/08');
 });
 
@@ -89,7 +89,7 @@ test('Review Focus 1: competencia de janeiro -- acumulado "jan–jan" e rotulo c
     ],
   };
   const m = modeloResultadoCaixa(jan);
-  expect(m.ano?.rotulo).toBe('Acumulado em 2027 (jan–jan)');
+  expect(m.ano?.rotulo).toBe('Acumulado 2027 · jan–jan');
   expect(m.serie?.map((p) => p.rotulo)).toEqual(['ago', 'set', 'out', 'nov', 'dez', 'jan']);
 });
 
@@ -177,7 +177,12 @@ test('6.9: suporte -- os quatro segmentos fecham o total; % no SLA; nenhum resol
 test('6.11: orcamento -- os 4 maiores por ORCADO e "3 de 4" dentro do teto; sem centro, vazio que explica', () => {
   const m = modeloOrcamento(orcadoExemplo(), 'setembro');
   expect(m.centros.map((c) => c.setor_id)).toEqual(['setor-operacoes', 'setor-comercial', 'setor-ti', 'setor-rh']);
-  expect(m.chave).toBe('3 de 4');
+  //  B2: a chave e quantos dos 4 maiores centros estao ACIMA do orcado (a nota do bloco).
+  expect(m.chave).toBe('1 de 4');
+  expect(m.acimaDoOrcado).toBe(1);
+  // ANCORA: o outro lado continua na conta (3 dentro do teto).
+  expect(m.dentroDoTeto).toBe(3);
+  expect(m.maiorDesvio?.setor_id).toBe('setor-operacoes');
   expect(m.centros[0]?.estourou).toBe(true);
   const vazio = modeloOrcamento({ ...orcadoExemplo(), centros: [] }, 'setembro');
   expect(vazio.vazio).toBe(true);

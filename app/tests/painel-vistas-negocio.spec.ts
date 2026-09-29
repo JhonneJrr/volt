@@ -29,14 +29,16 @@ import { renderizar } from './helpers/renderizar';
 const PRONTO = { estado: 'pronto' as const };
 const base = { destino: null, recolhido: false, aoTentarDeNovo: () => undefined };
 
-test('6.11: orcamento -- "3 de 4" no lider, os centros com nome, o aviso dos 4 maiores', () => {
+test('6.11: orcamento -- "1 de 4" acima do orcado (a chave), os centros com nome, o aviso dos 4 maiores', () => {
   const html = renderizar(createElement(VistaOrcamento, {
     ...base, estado: PRONTO, modelo: modeloOrcamento(orcadoExemplo(), 'setembro'),
     nomeDoSetor: (id: string | null) => (id === null ? 'Sem setor' : id.replace('setor-', '')),
   }));
-  expect(html).toContain('<span class="sr-only" data-testid="painel-orcamento-lider">3 de 4</span>');
+  expect(html).toContain('<span class="sr-only" data-testid="painel-orcamento-lider">1 de 4</span>');
+  expect(html).toContain('acima do orçado');
+  expect(html).toContain('maior desvio: operacoes, 107%');
   expect(html).toContain('operacoes: realizado');
-  expect(html).toContain('Mostrando os 4 maiores de 5 centros');
+  expect(html).toContain('4 maiores de 5 centros');
   expect(html).toContain('data-segue-o-mes');
 });
 
@@ -65,8 +67,8 @@ test('6.5/6.0a: comercial -- em aberto e funil DE HOJE (marca, sem variacao), ga
   // isto (achado da revisao round 1, Codex).
   // O lider "em aberto" e DE HOJE: o wrapper do NumeroLider (`class="flex flex-col gap-1"`)
   // nao leva o atributo -- so ele existe nesta vista, entao a ausencia aqui e ANCORADA no elemento certo.
-  expect(html).toContain('<div class="flex flex-col gap-1">');
-  expect(html).not.toContain('<div data-segue-o-mes="true" class="flex flex-col gap-1">');
+  expect(html).toContain('<div data-tom="acc" class="kpi kpi-lider">');
+  expect(html).not.toContain('<div data-segue-o-mes="true" data-tom="acc" class="kpi kpi-lider">');
   // Os ganhos do mes LEVAM o atributo, bem junto do proprio numero (nao em outro lugar da tela).
   expect(html).toContain(
     '<span data-segue-o-mes="true"><span class="relative inline-flex tabular-nums"><span class="sr-only" data-testid="painel-comercial-ganhos">',
@@ -79,7 +81,10 @@ test('6.6: vendas -- aprovado, ticket e comissoes com variacao; sem pedido o tic
   const html = renderizar(createElement(VistaVendas, { ...base, estado: PRONTO, modelo: modeloVendas(resumoDeVendasExemplo()) }));
   expect(html).toContain(`<span class="sr-only" data-testid="painel-vendas-aprovado">${formatarCentavos(21_000_000)}</span>`);
   expect(html).toContain(formatarCentavos(3_000_000));
-  expect(html.match(/data-variacao/g)?.length).toBeGreaterThanOrEqual(3);
+  //  B2 (`DEF.vendas.vars`): a variacao mora no valor aprovado e no ticket medio -- so essas duas.
+  expect(html.match(/data-variacao/g)?.length).toBe(2);
+  // ANCORA: a aliquota efetiva da comissao (comissoes / aprovado) aparece antes do valor.
+  expect(html).toContain('5%');
   const vazio = { ...resumoDeVendasExemplo(), mes: { aprovados_quantidade: 0, aprovados_valor_cent: 0, comissoes_cent: 0 } };
   const semPedido = renderizar(createElement(VistaVendas, { ...base, estado: PRONTO, modelo: modeloVendas(vazio) }));
   expect(semPedido).toMatch(/data-testid="painel-vendas-ticket"[^>]*>—</);

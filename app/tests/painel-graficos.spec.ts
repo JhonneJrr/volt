@@ -96,7 +96,10 @@ test('6.11: orcado por centro -- o estouro diz quanto passou', () => {
       { chave: 'b', nome: 'Comercial', orcado: n(900_000), realizado: n(400_000), fracao: 0.4444, estourou: false },
     ],
   }));
-  expect(html).toContain('+7%');
+  //  B2: o selo do percentual diz quanto passou (107%), vermelho; o dentro-do-teto nao leva `neg`.
+  expect(html).toContain('107%');
+  expect(html).toMatch(/selo neg">107%/);
+  expect(html).not.toMatch(/selo neg">44%/);
   expect(html).toContain(`Operações: realizado ${formatarCentavos(1_600_000)} de ${formatarCentavos(1_500_000)} orçado, acima do teto`);
 });
 

@@ -3,6 +3,7 @@ import { useHojeDoEspaco, useResumoDeFaturamento } from '../../../../lib/hooks';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { MarcaDeHoje } from '../terminal/MarcaDeHoje';
 import { BlocoDoPainel } from './BlocoDoPainel';
+import { SUBTITULO_DO_BLOCO } from './subtitulosDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { modeloFaturamento } from './modelosDosBlocos';
 import { chaveDoBloco, estadoDaFonte, resumoDoBloco } from './resumosDoPainel';
@@ -29,6 +30,7 @@ export function CorpoFaturamento({ recolhido, aoAlternar, controles, indiceDeChe
       bloco="faturamento"
       titulo={def.titulo}
       rotulo={def.rotulo}
+      subtitulo={SUBTITULO_DO_BLOCO.faturamento}
       destino={destino}
       recolhido={recolhido}
       aoAlternar={aoAlternar}
@@ -44,7 +46,7 @@ export function CorpoFaturamento({ recolhido, aoAlternar, controles, indiceDeChe
         destino={destino}
         recolhido={recolhido}
         aoTentarDeNovo={() => void consulta.refetch()}
-        marcaDeHoje={diaDeHoje ? <MarcaDeHoje hoje={diaDeHoje} mesAtivo={{ ano, mes }} /> : null}
+        marcaDeHoje={diaDeHoje ? <MarcaDeHoje hoje={diaDeHoje} mesAtivo={{ ano, mes }} soSeDestacada /> : null}
       />
     </BlocoDoPainel>
   );

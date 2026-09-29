@@ -1,11 +1,16 @@
 /** @jsxImportSource react */
 import { cn } from '../../../../components/ui';
+import { formatarCompacto } from '../painel/formatacaoDoPainel';
 import type { NumeroChave } from '../painel/modelosDosBlocos';
-import { BarraAnimada } from './BarraAnimada';
-import { rotuloDeEstouro } from './escalas';
+import { BarraB2 } from './BarraB2';
 import { ListaNavegavel } from './ListaNavegavel';
 
-/** Orçado × realizado por centro (spec §6.11; `2.6`): o trilho é o orçado; a barra, o realizado. */
+/**
+ * Orçado × realizado por centro (B2, canvas `Claro-4` Orçamento; CSS
+ * `proposta-B2.html:567-574`; spec §6.11; `2.6`): nome, "realizado de orçado", o
+ * selo do percentual e a barra no trilho com o MARCADOR do orçado (a 80 % do
+ * trilho: a escala vai até 125 %). Vermelha quando estoura.
+ */
 export function OrcadoPorCentro({
   centros,
   destinoNoToque = null,
@@ -19,33 +24,27 @@ export function OrcadoPorCentro({
   return (
     <ListaNavegavel rotulo="Orçado e realizado por centro" nomes={nomes} destinoNoToque={destinoNoToque}>
       {({ ativo, aoApontar }) => (
-        <ul data-grafico="orcado-por-centro" className="flex flex-col gap-2">
+        <ul data-grafico="orcado-por-centro" className={cn('orc', ativo !== null && 'mirando')}>
           {centros.map((c, i) => {
-            const estouro = rotuloDeEstouro(c.fracao);
+            const pct = c.fracao * 100;
+            const tom = pct > 100 ? 'neg' : pct > 95 ? 'ale' : 'neu';
             return (
               <li
                 key={c.chave}
-                className={cn(
-                  'grid grid-cols-[7rem_1fr_auto] items-center gap-3 text-xs transition-opacity duration-[var(--duration-fast)]',
-                  ativo !== null && ativo !== i ? 'opacity-60' : '',
-                )}
+                className={cn('alvo', ativo === i && 'foco')}
                 onPointerEnter={(e) => {
                   if (e.pointerType !== 'touch') aoApontar(i);
                 }}
                 onPointerLeave={() => aoApontar(null)}
               >
-                <span className="truncate text-text-primary">{c.nome}</span>
-                <span
-                  className={cn(
-                    'h-3 origin-center rounded-[2px] bg-surface-sunken transition-transform duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
-                    ativo === i ? 'scale-y-125' : ativo !== null ? 'scale-y-90' : '',
-                  )}
-                >
-                  <BarraAnimada eixo="x" fracao={c.fracao} indice={i} tom={c.estourou ? 'negativo' : 'acento'} destacada={ativo === i} />
+                <span className="orc-nome">{c.nome}</span>
+                <span className="orc-num">
+                  {formatarCompacto(c.realizado.valor / 100)} de {formatarCompacto(c.orcado.valor / 100)}
                 </span>
-                <span className={cn('num font-dado', c.estourou ? 'text-negative' : 'text-text-secondary')}>
-                  {c.realizado.texto}
-                  {estouro !== null ? <span className="ml-1 font-semibold">{estouro}</span> : null}
+                <span className={`selo ${tom}`}>{Math.round(pct)}%</span>
+                <span className="barra">
+                  <BarraB2 fracao={Math.min(c.fracao, 1.25) / 1.25} indice={i} classe={c.estourou ? 'acima' : undefined} />
+                  <span className="orc-marca" aria-hidden="true" />
                 </span>
               </li>
             );

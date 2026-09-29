@@ -24,7 +24,7 @@ export interface RecolhivelProps {
   idDoCabecalho: string;
   /** O cabeçalho pronto — normalmente um <CabecalhoDeBloco>. Fica SEMPRE
    *  visível, recolhido ou não. */
-  cabecalho: ReactNode;
+  cabecalho: ReactNode | ((c: CabecalhoDoRecolhivel) => ReactNode);
   /** O resumo de uma linha, mostrado SÓ quando recolhido. */
   resumo: ResumoDeBloco;
   /** O corpo do bloco. Continua montado quando recolhido. */
@@ -37,6 +37,30 @@ export interface RecolhivelProps {
   animado?: boolean;
   /** O número-chave que viaja entre o corpo e o resumo (`layoutId`). */
   chaveDoResumo?: { texto: string; layoutId: string } | null;
+  /**
+   * A classe do painel do corpo, no lugar de `flex flex-col gap-3` (o cabeçalho do
+   * Painel B2 é dono do próprio espaçamento: `.b-corpo`, `margin-top:14px`).
+   */
+  classeDoCorpo?: string;
+}
+
+/**
+ * Cabeçalho por função (o do Painel B2): quem chama desenha o cabeçalho INTEIRO --
+ * o botão de disclosure vai no lugar que ele escolher (`propsDoBotao`, com os
+ * MESMOS atributos do botão padrão) e o resumo (`null` aberto; a linha do resumo
+ * recolhido, com a chave que viaja) entra onde ele quiser.
+ */
+export interface CabecalhoDoRecolhivel {
+  propsDoBotao: {
+    type: 'button';
+    'data-recolher': string;
+    'aria-expanded': boolean;
+    'aria-controls': string;
+    'aria-labelledby': string;
+    onClick: () => void;
+  };
+  resumo: ReactNode;
+  recolhido: boolean;
 }
 
 /**
@@ -101,7 +125,7 @@ export interface RecolhivelProps {
  */
 export function Recolhivel({
   tela, bloco, idDoCabecalho, cabecalho, resumo, children,
-  recolhido: controlado, aoAlternar, animado = false, chaveDoResumo = null,
+  recolhido: controlado, aoAlternar, animado = false, chaveDoResumo = null, classeDoCorpo,
 }: RecolhivelProps): ReactElement {
   //  O store de sempre é assinado SEMPRE (hook não se chama por condição); com
   //  o modo controlado, o valor dele simplesmente não é usado.
@@ -109,6 +133,35 @@ export function Recolhivel({
   const recolhido = recolhidoEfetivo(controlado, () => doArmazenamento.recolhido);
   const alternar = aoAlternar ?? doArmazenamento.alternar;
   const idDaRegiao = `regiao-${tela}-${bloco}`;
+  const corpo = classeDoCorpo ?? 'flex flex-col gap-3';
+
+  if (typeof cabecalho === 'function') {
+    return (
+      <>
+        {cabecalho({
+          propsDoBotao: {
+            type: 'button',
+            'data-recolher': bloco,
+            'aria-expanded': !recolhido,
+            'aria-controls': idDaRegiao,
+            'aria-labelledby': idDoCabecalho,
+            onClick: alternar,
+          },
+          resumo: recolhido ? <LinhaDeResumo bloco={bloco} resumo={resumo} chave={animado ? chaveDoResumo : null} classe="b-res" /> : null,
+          recolhido,
+        })}
+        {animado ? (
+          <CorpoAnimado idDaRegiao={idDaRegiao} recolhido={recolhido} classe={corpo}>
+            {children}
+          </CorpoAnimado>
+        ) : (
+          <div id={idDaRegiao} hidden={recolhido} className={cn(corpo, '[&[hidden]]:hidden')}>
+            {children}
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <>
@@ -144,11 +197,11 @@ export function Recolhivel({
         </div>
       </div>
       {animado ? (
-        <CorpoAnimado idDaRegiao={idDaRegiao} recolhido={recolhido}>
+        <CorpoAnimado idDaRegiao={idDaRegiao} recolhido={recolhido} classe={corpo}>
           {children}
         </CorpoAnimado>
       ) : (
-        <div id={idDaRegiao} hidden={recolhido} className="flex flex-col gap-3 [&[hidden]]:hidden">
+        <div id={idDaRegiao} hidden={recolhido} className={cn(corpo, '[&[hidden]]:hidden')}>
           {children}
         </div>
       )}
@@ -157,7 +210,7 @@ export function Recolhivel({
 }
 
 /** A variante animada: esmaece (`opacity`) e SÓ DEPOIS vai para `display: none`. */
-function CorpoAnimado({ idDaRegiao, recolhido, children }: { idDaRegiao: string; recolhido: boolean; children: ReactNode }) {
+function CorpoAnimado({ idDaRegiao, recolhido, classe, children }: { idDaRegiao: string; recolhido: boolean; classe: string; children: ReactNode }) {
   const menos = useMenosMovimento();
   const [fase, setFase] = useState<FaseDoRecolher>(recolhido ? 'fechado' : 'aberto');
   useEffect(() => {
@@ -167,7 +220,7 @@ function CorpoAnimado({ idDaRegiao, recolhido, children }: { idDaRegiao: string;
     <m.div
       id={idDaRegiao}
       hidden={painelEscondido(fase)}
-      className="flex flex-col gap-3 [&[hidden]]:hidden"
+      className={cn(classe, '[&[hidden]]:hidden')}
       initial={false}
       animate={{ opacity: fase === 'fechando' || fase === 'fechado' ? 0 : 1 }}
       transition={{ duration: (menos ? DURACAO.rapida : DURACAO.base) / 1000 }}
@@ -195,10 +248,13 @@ function LinhaDeResumo({
   bloco,
   resumo,
   chave,
+  classe,
 }: {
   bloco: string;
   resumo: ResumoDeBloco;
   chave: { texto: string; layoutId: string } | null;
+  /** `b-res`: o resumo do cabeçalho B2 (mono 11,5, na célula do subtítulo). */
+  classe?: string;
 }) {
   const texto =
     resumo.estado === 'pronto' ? resumo.texto : resumo.estado === 'erro' ? 'não consegui apurar agora' : 'apurando…';
@@ -207,10 +263,13 @@ function LinhaDeResumo({
     <p
       data-resumo={bloco}
       role={resumo.estado === 'erro' ? 'alert' : resumo.estado === 'carregando' ? 'status' : undefined}
-      className={cn(
-        'num font-dado mt-2 text-xs leading-snug',
-        resumo.estado === 'erro' ? 'text-negative' : resumo.estado === 'carregando' ? 'text-text-muted' : 'text-text-secondary',
-      )}
+      className={
+        classe ??
+        cn(
+          'num font-dado mt-2 text-xs leading-snug',
+          resumo.estado === 'erro' ? 'text-negative' : resumo.estado === 'carregando' ? 'text-text-muted' : 'text-text-secondary',
+        )
+      }
     >
       {partes !== null && chave !== null ? (
         <>

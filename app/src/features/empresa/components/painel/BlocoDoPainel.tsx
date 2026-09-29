@@ -4,26 +4,29 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { m } from 'motion/react';
-import { GlassCard, Recolhivel } from '../../../../components/ui';
+import { Recolhivel } from '../../../../components/ui';
 import type { ResumoDeBloco } from '../../../../components/ui';
 import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
 import { DURACAO_DO_ITEM_DA_CHEGADA_MS, entradaDaCascata } from '../../../../lib/movimento';
-import { RotuloDeMicroprocesso } from '../RotuloDeMicroprocesso';
 import { TELA_PAINEL, idDaChave } from './blocoDoPainelTipos';
 import { atrasosDaCascata } from './formulasDoPainel';
+import { IcChev, IcUr } from './iconesB2';
 import type { IdDoBloco } from './registroDeBlocos';
 
 /**
- * A casca comum de TODO bloco do Painel (spec 2026-09-26-painel-novo §5.3):
- * cabeçalho (seta, título, rótulo do microprocesso, controles do
- * Personalizar), o resumo recolhido e o corpo. O cartão inteiro NÃO é link —
- * ele contém botões; o link é o título (e o número-líder, dentro do corpo),
- * e só existe quando o cargo vê o destino.
+ * A casca comum de TODO bloco do Painel (B2, canvas `Claro-2..5` -- o cabeçalho
+ * de cada card; CSS `proposta-B2.html:280-321`; spec 2026-09-26-painel-novo
+ * §5.3): título + chip do microprocesso na 1ª linha, subtítulo descritivo (ou o
+ * resumo, recolhido) na 2ª, e à direita `ABRIR ↗` (no hover), os controles do
+ * Personalizar e a seta de recolher. O cartão inteiro NÃO é link -- ele contém
+ * botões; o link é o título (e o número-líder, dentro do corpo), e só existe
+ * quando o cargo vê o destino.
  */
 export function BlocoDoPainel({
   bloco,
   titulo,
   rotulo,
+  subtitulo,
   destino,
   recolhido,
   aoAlternar,
@@ -38,6 +41,8 @@ export function BlocoDoPainel({
   bloco: IdDoBloco;
   titulo: string;
   rotulo: { codigo: string; texto: string };
+  /** O subtítulo descritivo do B2 (`DEF[id].sub`); sem ele, o texto do microprocesso. */
+  subtitulo?: string;
   destino: string | null;
   recolhido: boolean;
   aoAlternar: () => void;
@@ -58,33 +63,6 @@ export function BlocoDoPainel({
   //  `MotionConfig reducedMotion` sozinho só corta o `y`, não a opacidade nem
   //  a cascata (ver o comentário de `entradaDaCascata`, lib/movimento.ts).
   const entrada = entradaDaCascata(menos, atraso);
-  const cabecalho = (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2
-          id={idDoCabecalho}
-          tabIndex={-1}
-          className="font-numero text-[12.5px] font-bold tracking-[0.075em] text-text-primary uppercase focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-        >
-          {destino !== null ? (
-            <Link
-              to={destino}
-              className="inline-flex min-h-11 items-center rounded-control underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            >
-              {titulo}
-            </Link>
-          ) : (
-            titulo
-          )}
-        </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          {marcaDeHoje}
-          {controles}
-        </div>
-      </div>
-      <RotuloDeMicroprocesso codigo={rotulo.codigo} texto={rotulo.texto} variante="chip" />
-    </div>
-  );
   return (
     <m.div
       initial={entrada.pularEntrada ? false : { opacity: 0, y: 8 }}
@@ -92,23 +70,57 @@ export function BlocoDoPainel({
       viewport={{ once: true, amount: 0.1 }}
       transition={{ duration: DURACAO_DO_ITEM_DA_CHEGADA_MS / 1000, delay: entrada.atrasoMs / 1000 }}
     >
-      <GlassCard className="cartao-terminal cartao-painel flex flex-col gap-3" data-bloco-painel={bloco}>
-        <section aria-labelledby={idDoCabecalho} className="flex flex-col gap-2.5">
-          <Recolhivel
-            tela={TELA_PAINEL}
-            bloco={bloco}
-            idDoCabecalho={idDoCabecalho}
-            cabecalho={cabecalho}
-            resumo={resumo}
-            recolhido={recolhido}
-            aoAlternar={aoAlternar}
-            animado
-            chaveDoResumo={chave === null ? null : { texto: chave, layoutId: idDaChave(bloco) }}
-          >
-            {children}
-          </Recolhivel>
-        </section>
-      </GlassCard>
+      <section aria-labelledby={idDoCabecalho} data-bloco-painel={bloco} className={`caixa pn-card${recolhido ? ' recolhido' : ''}`}>
+        <Recolhivel
+          tela={TELA_PAINEL}
+          bloco={bloco}
+          idDoCabecalho={idDoCabecalho}
+          classeDoCorpo="b-corpo"
+          cabecalho={({ propsDoBotao, resumo: linhaDoResumo }) => (
+            <header className="b-cab">
+              <div className="b-tit">
+                <h2 id={idDoCabecalho} tabIndex={-1}>
+                  {destino !== null ? (
+                    <Link to={destino} className="b-link">
+                      {titulo}
+                    </Link>
+                  ) : (
+                    titulo
+                  )}
+                </h2>
+                <span className="cod" data-testid="rotulo-microprocesso" title={rotulo.texto}>
+                  {rotulo.codigo}
+                </span>
+              </div>
+              <div className="b-l2">
+                <p className="b-sub">
+                  <span className="desl">
+                    {subtitulo ?? rotulo.texto}
+                    {marcaDeHoje ? <> {marcaDeHoje}</> : null}
+                  </span>
+                </p>
+                {linhaDoResumo ?? <p className="b-res" aria-hidden="true" />}
+              </div>
+              <div className="b-acoes">
+                {controles}
+                <span className="b-abrir" aria-hidden="true">
+                  Abrir <IcUr />
+                </span>
+                <button {...propsDoBotao} className="ib b-chev">
+                  <IcChev />
+                </button>
+              </div>
+            </header>
+          )}
+          resumo={resumo}
+          recolhido={recolhido}
+          aoAlternar={aoAlternar}
+          animado
+          chaveDoResumo={chave === null ? null : { texto: chave, layoutId: idDaChave(bloco) }}
+        >
+          {children}
+        </Recolhivel>
+      </section>
     </m.div>
   );
 }

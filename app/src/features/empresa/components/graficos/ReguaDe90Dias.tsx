@@ -7,9 +7,11 @@ import { posicaoNaRegua } from './escalas';
 import { ListaNavegavel } from './ListaNavegavel';
 
 /**
- * A régua de 90 dias (spec §6.7; `6.4`, `9.3`): hoje à esquerda, 90 dias à
- * direita, um marcador por contrato a vencer; entram do mais próximo ao mais
- * distante. A posição é fixa (não anima); o que anima é a chegada (opacidade).
+ * A régua de 90 dias (B2, canvas `Claro-3` Contratos "(d) Régua de 90 dias"; CSS
+ * `proposta-B2.html:528-545`; spec §6.7; `6.4`, `9.3`): hoje à esquerda, 90 dias
+ * à direita, a faixa AVISO nos primeiros 30, os ticks 30/60/90 e um losango por
+ * contrato a vencer (âmbar dentro do aviso, roxo fora); entram do mais próximo
+ * ao mais distante. A posição é fixa (não anima); o que anima é a chegada.
  */
 export function ReguaDe90Dias({
   contratos,
@@ -23,37 +25,47 @@ export function ReguaDe90Dias({
   return (
     <ListaNavegavel rotulo="Contratos a vencer em 90 dias" nomes={nomes} destinoNoToque={destinoNoToque}>
       {({ ativo, aoApontar }) => (
-        <div data-grafico="regua-90-dias" className="flex flex-col gap-1">
-          <div className="relative h-6">
-            <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-px bg-border-glass-strong" />
+        <div data-grafico="regua-90-dias" className={cn('r90', ativo !== null && 'mirando')}>
+          <div className="r90-aviso">
+            <span>aviso</span>
+          </div>
+          <div className="r90-trilho" />
+          <span className="r90-tick" style={{ left: 0 }}>
+            hoje
+          </span>
+          <span className="r90-tick" style={{ left: '33.333%' }}>
+            30
+          </span>
+          <span className="r90-tick" style={{ left: '66.666%' }}>
+            60
+          </span>
+          <span className="r90-tick" style={{ left: '100%' }}>
+            90 dias
+          </span>
+          <div className="r90-mk">
             {contratos.map((k, i) => {
               const pos = posicaoNaRegua(k.dias);
               const entrada = entradaDaCascata(menos, i * PASSO_DA_CASCATA_MS);
               return (
-                <m.span
+                <m.div
                   key={k.id}
                   aria-hidden="true"
                   data-posicao={pos.toFixed(4)}
-                  className={cn(
-                    'absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-alerta transition-transform duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
-                    ativo === i ? 'scale-150' : ativo !== null ? 'scale-75' : '',
-                  )}
-                  style={{ left: `${pos * 100}%` }}
+                  className={cn('cmk', k.dias <= 30 && 'aviso', ativo === i && 'foco')}
+                  style={{ transform: `translateX(${(Math.max(-0.12, Math.min(1.12, pos)) * 100).toFixed(2)}%)`, pointerEvents: 'auto' }}
                   initial={entrada.pularEntrada ? false : { opacity: 0 }}
-                  whileInView={{ opacity: ativo === null || ativo === i ? 1 : 0.4 }}
+                  whileInView={{ opacity: 1 }}
                   viewport={{ once: true }}
                   transition={{ delay: entrada.atrasoMs / 1000 }}
                   onPointerEnter={(e) => {
                     if (e.pointerType !== 'touch') aoApontar(i);
                   }}
                   onPointerLeave={() => aoApontar(null)}
-                />
+                >
+                  <b />
+                </m.div>
               );
             })}
-          </div>
-          <div className="num font-dado flex justify-between text-[10px] text-text-muted">
-            <span>hoje</span>
-            <span>90 dias</span>
           </div>
         </div>
       )}

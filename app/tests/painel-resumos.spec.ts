@@ -111,7 +111,7 @@ test('5.6: os textos literais da tabela dos onze resumos', () => {
   );
   expect(textoDoResumo(suporte!)).toBe('90,0% no SLA · 11 abertos · 2 estourados · 3 em risco');
   expect(textoDoResumo(orcamento!)).toBe(
-    `3 de 4 centros dentro do teto · realizado ${formatarCentavos(2_100_000)} de ${formatarCentavos(3_000_000)} orçado`,
+    `1 de 4 acima do orçado · orçado ${formatarCentavos(3_000_000)} · realizado ${formatarCentavos(2_100_000)}`,
   );
   // Consultor: a propria frase do insight, sem chave (§14.2) -- sai IDENTICA.
   expect(textoDoResumo(consultor!)).toBe('Aluguel subiu 12,5% neste mês.');

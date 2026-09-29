@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useResumoDeVendas } from '../../../../lib/hooks';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { BlocoDoPainel } from './BlocoDoPainel';
+import { SUBTITULO_DO_BLOCO } from './subtitulosDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { modeloVendas } from './modelosDosBlocos';
 import { chaveDoBloco, estadoDaFonte, resumoDoBloco } from './resumosDoPainel';
@@ -22,6 +23,7 @@ export function CorpoVendas({ recolhido, aoAlternar, controles, indiceDeChegada,
       bloco="vendas"
       titulo={def.titulo}
       rotulo={def.rotulo}
+      subtitulo={SUBTITULO_DO_BLOCO.vendas}
       destino={destino}
       recolhido={recolhido}
       aoAlternar={aoAlternar}

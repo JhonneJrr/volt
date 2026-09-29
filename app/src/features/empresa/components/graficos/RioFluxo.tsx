@@ -5,13 +5,14 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { animate } from 'motion/react';
 import { montarSerieDoRio, type PontoMensal } from '../../../../lib/agregacao';
-import { formatBRL, formatBRLCompacto } from '../../../../lib/format';
+import { formatBRL } from '../../../../lib/format';
+import { formatarCompactoComSinal } from '../painel/formatacaoDoPainel';
 import { DURACAO } from '../../../../lib/movimento';
 import { ChartTooltipRow, ChartTooltipShell } from '../../../../components/charts/ChartTooltip';
 import { useApareceu } from '../../../../components/ui/useApareceu';
 import { useMenosMovimento } from '../../../../components/ui/useMenosMovimento';
 import { cn } from '../../../../components/ui';
-import { BASE, H, MARGEM_DIR, MARGEM_ESQ, W, geometriaDoRio, interpolarSerie, suavizar } from './geometriaDoRio';
+import { BASE, H, MARGEM_DIR, MARGEM_ESQ, RODAPE, TOPO, W, geometriaDoRio, interpolarSerie, suavizar } from './geometriaDoRio';
 import { useMiraDeTeclado } from './miraDeTeclado';
 import { ParticulasDoRio } from './ParticulasDoRio';
 
@@ -120,32 +121,39 @@ export function RioFluxo({ serie, projecao, pausado = false, destinoNoToque = nu
   const volumeReais = ultimoPonto === undefined ? 0 : ultimoPonto.entradas + ultimoPonto.saidas;
   const revelado = menos || apareceu;
 
+  const centroDe = (i: number) => X(i);
+  const saldoDe = (i: number) => (serieAlvo[i]?.entradas ?? 0) - (serieAlvo[i]?.saidas ?? 0);
+  const nasBordas = (x: number) => (x < MARGEM_ESQ + 26 ? 'start' : x > W - MARGEM_DIR - 26 ? 'end' : 'middle');
+
   return (
     <div
       ref={caixa}
-      className="relative w-full"
-      style={{ aspectRatio: `${W} / ${H}` }}
+      data-rio
+      className={cn('rio', ativo !== null && 'mirando')}
       onPointerUp={(e) => {
         if (e.pointerType === 'touch' && destinoNoToque) navegar(destinoNoToque);
       }}
     >
       <ParticulasDoRio pe={g.pe} ps={g.ps} volumeReais={volumeReais} pausado={pausado} />
-      <svg role="img" aria-label={ariaLabel} viewBox={`0 0 ${W} ${H}`} width="100%" height="100%" className="relative overflow-visible">
+      <svg role="img" aria-label={ariaLabel} viewBox={`0 0 ${W} ${H}`} width="100%" height="100%">
         <defs>
           <linearGradient id={`gE-${uid}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--color-accent)" stopOpacity=".34" />
-            <stop offset="100%" stopColor="var(--color-accent)" stopOpacity=".03" />
+            <stop offset="0" style={{ stopColor: 'var(--accent)', stopOpacity: 0.3 }} />
+            <stop offset="1" style={{ stopColor: 'var(--accent)', stopOpacity: 0.03 }} />
           </linearGradient>
           <linearGradient id={`gS-${uid}`} x1="0" y1="1" x2="0" y2="0">
-            <stop offset="0%" stopColor="var(--color-negative)" stopOpacity=".3" />
-            <stop offset="100%" stopColor="var(--color-negative)" stopOpacity=".03" />
+            <stop offset="0" style={{ stopColor: 'var(--negative)', stopOpacity: 0.26 }} />
+            <stop offset="1" style={{ stopColor: 'var(--negative)', stopOpacity: 0.03 }} />
           </linearGradient>
           <pattern id={`hatE-${uid}`} patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2="7" stroke="var(--color-accent)" strokeWidth="1" opacity={0.14} />
+            <line x1="0" y1="0" x2="0" y2="7" style={{ stroke: 'var(--accent)', strokeWidth: 1, opacity: 0.16 }} />
           </pattern>
           <pattern id={`hatS-${uid}`} patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-45)">
-            <line x1="0" y1="0" x2="0" y2="7" stroke="var(--color-negative)" strokeWidth="1" opacity={0.14} />
+            <line x1="0" y1="0" x2="0" y2="7" style={{ stroke: 'var(--negative)', strokeWidth: 1, opacity: 0.16 }} />
           </pattern>
+          <clipPath id={`rcl-${uid}`}>
+            <rect x={MARGEM_ESQ - 10} y="0" width={W - MARGEM_ESQ - MARGEM_DIR + 20} height={H} />
+          </clipPath>
           {/* A varredura da primeira aparição: a máscara cresce por scaleX. */}
           <clipPath id={`rev-${uid}`}>
             <rect
@@ -162,89 +170,130 @@ export function RioFluxo({ serie, projecao, pausado = false, destinoNoToque = nu
           </clipPath>
         </defs>
 
-        {g.gridlines.map((linha, i) => (
-          <g key={i}>
-            <line x1={MARGEM_ESQ - 6} y1={linha.y} x2={W - MARGEM_DIR} y2={linha.y} stroke="var(--color-border-glass)" strokeDasharray="3 5" />
-            <text x={MARGEM_ESQ - 10} y={linha.y + 3} fontSize="10" fill="var(--color-text-muted)" textAnchor="end" className="font-dado">
-              {linha.rotulo}
-            </text>
-          </g>
-        ))}
+        <g className="rgrade">
+          {g.gridlines.map((linha, i) => (
+            <g key={i}>
+              <line x1={MARGEM_ESQ - 6} x2={W - MARGEM_DIR} y1={linha.y} y2={linha.y} className="rg" />
+              <text x={MARGEM_ESQ - 12} y={linha.y + 3} textAnchor="end" className="rt">
+                {linha.rotulo}
+              </text>
+            </g>
+          ))}
+          <text x={MARGEM_ESQ - 12} y={BASE + 3} textAnchor="end" className="rt">
+            0
+          </text>
+        </g>
 
-        {ate !== undefined && idxReal >= 0 ? (
-          <g data-mira-ate>
-            <rect x={X(idxReal) - 34} y={14} width={68} height={H - 44} fill="var(--color-accent)" opacity=".07" />
-            <rect x={X(idxReal) - 34} y={2} width={68} height={16} rx={3} fill="var(--color-accent)" />
-            <text x={X(idxReal)} y={13.5} fontSize="10" fontWeight="700" textAnchor="middle" fill="var(--color-accent-contrast)" className="font-dado">
-              {`ATÉ ${ate}`}
+        <g clipPath={`url(#rcl-${uid})`}>
+          <g className="rvg">
+            {g.net.map((p, i) => (
+              <line key={i} x1={p[0]} x2={p[0]} y1={TOPO - 8} y2={H - RODAPE + 2} className="rvl" opacity={i === idxProjecao && emProjecao ? 0.6 : 1} />
+            ))}
+          </g>
+          {idxReal >= 0 ? (
+            <rect
+              className="rbanda"
+              x={centroDe(idxReal) - g.espacamento / 2}
+              y={TOPO - 16}
+              width={g.espacamento}
+              height={H - TOPO - RODAPE + 22}
+              rx="2"
+            />
+          ) : null}
+          <g clipPath={`url(#rev-${uid})`}>
+            <path d={areaE} fill={`url(#gE-${uid})`} />
+            <path d={areaE} fill={`url(#hatE-${uid})`} />
+            <path d={areaS} fill={`url(#gS-${uid})`} />
+            <path d={areaS} fill={`url(#hatS-${uid})`} />
+            <path d={suavizar(peReais)} className="rlE" />
+            {emProjecao && <path d={suavizar(peProj)} className="rlEp" />}
+            <path d={suavizar(psReais)} className="rlS" />
+            {emProjecao && <path d={suavizar(psProj)} className="rlSp" />}
+            <line x1={MARGEM_ESQ - 6} x2={W - MARGEM_DIR} y1={BASE} y2={BASE} className="rbase" />
+            <path d={suavizar(netReais)} className="rlNh" />
+            <path d={suavizar(netReais)} className="rlN" />
+            {emProjecao && (
+              <>
+                <path d={suavizar(netProj)} className="rlNph" />
+                <path d={suavizar(netProj)} className="rlNp" />
+              </>
+            )}
+            <g className="rpts">
+              {g.net.map((p, i) => (
+                <circle
+                  key={i}
+                  cx={p[0]}
+                  cy={p[1]}
+                  r={emProjecao && i === idxProjecao ? 3.8 : 3.5}
+                  className={cn('rpt', emProjecao && i === idxProjecao && 'proj', ativo === i && 'foco')}
+                />
+              ))}
+            </g>
+            <g className="rrot">
+              {g.net.map((p, i) => {
+                const saldo = saldoDe(i);
+                const ehProj = emProjecao && i === idxProjecao;
+                const ancora = nasBordas(p[0]);
+                return (
+                  <text
+                    key={`v-${i}`}
+                    x={ancora === 'start' ? p[0] - 5 : ancora === 'end' ? p[0] + 5 : p[0]}
+                    y={saldo >= 0 && !ehProj ? p[1] - 10 : p[1] + 17}
+                    textAnchor={ancora}
+                    className={cn('rrt', saldo < 0 && 'neg', i === idxReal && 'ativo', ehProj && 'proj', ativo === i && 'foco')}
+                  >
+                    {(ehProj ? '≈ ' : '') + formatarCompactoComSinal(saldo)}
+                  </text>
+                );
+              })}
+            </g>
+          </g>
+          <g className="rmes">
+            {/* Os rótulos ANDAM (transform) quando o número de pontos muda (6 <-> 7). */}
+            {serieAlvo.map((p, i) => (
+              <text
+                key={p.mesRef}
+                x={0}
+                y={H - 12}
+                textAnchor="middle"
+                className={cn(
+                  'rmt transition-transform duration-[var(--duration-base)] ease-glass motion-reduce:transition-none',
+                  i === idxReal && 'ativo',
+                )}
+                style={{ transform: `translateX(${X(i)}px)` }}
+              >
+                {emProjecao && i === idxProjecao ? 'PROJ.' : p.rotulo.toUpperCase()}
+              </text>
+            ))}
+          </g>
+        </g>
+
+        {/* A mira: o anel corre em cima do ponto do saldo em foco. */}
+        {ativo !== null && g.net[ativo] ? <circle className="rmira" r="5.5" cx={g.net[ativo]![0]} cy={g.net[ativo]![1]} /> : null}
+
+        {/* O selo do mês ativo: `ATÉ 26/09` no corrente, `FECHADO` nos fechados. */}
+        {idxReal >= 0 ? (
+          <g data-mira-ate transform={`translate(${Math.min(Math.max(centroDe(idxReal), MARGEM_ESQ + 27), W - 27).toFixed(2)},${TOPO - 26})`}>
+            <rect className="rbtag" x="-27" y="0" width="54" height="14" rx="2" />
+            <text className="rbtt" x="0" y="10" textAnchor="middle">
+              {ate !== undefined ? `ATÉ ${ate}` : 'FECHADO'}
             </text>
           </g>
         ) : null}
 
-        <g clipPath={`url(#rev-${uid})`}>
-          <path d={areaE} fill={`url(#gE-${uid})`} />
-          <path d={areaE} fill={`url(#hatE-${uid})`} />
-          <path d={suavizar(peReais)} fill="none" stroke="var(--color-accent)" strokeWidth="2.5" />
-          {emProjecao && <path d={suavizar(peProj)} fill="none" stroke="var(--color-accent)" strokeWidth="2.5" strokeDasharray="5 4" />}
-          <path d={areaS} fill={`url(#gS-${uid})`} />
-          <path d={areaS} fill={`url(#hatS-${uid})`} />
-          <path d={suavizar(psReais)} fill="none" stroke="var(--color-negative)" strokeWidth="2.5" />
-          {emProjecao && <path d={suavizar(psProj)} fill="none" stroke="var(--color-negative)" strokeWidth="2.5" strokeDasharray="5 4" />}
-          <line x1={MARGEM_ESQ - 6} y1={BASE} x2={W - MARGEM_DIR} y2={BASE} stroke="var(--color-text-muted)" strokeWidth="1.5" opacity=".4" />
-          <path d={suavizar(netReais)} fill="none" stroke="var(--color-surface)" strokeWidth="6" strokeLinecap="round" />
-          <path d={suavizar(netReais)} fill="none" stroke="var(--color-text-primary)" strokeWidth="2" strokeDasharray="1 6" strokeLinecap="round" />
-          {emProjecao && (
-            <>
-              <path d={suavizar(netProj)} fill="none" stroke="var(--color-surface)" strokeWidth="6" strokeLinecap="round" />
-              <path d={suavizar(netProj)} fill="none" stroke="var(--color-text-primary)" strokeWidth="2" strokeDasharray="1 6" strokeLinecap="round" opacity=".7" />
-            </>
-          )}
-          {g.net.map((p, i) => (
-            <circle key={i} cx={p[0]} cy={p[1]} r="3.5" fill="var(--color-text-primary)" stroke="var(--color-surface)" strokeWidth="2" />
-          ))}
-        </g>
-
-        {g.net.map((p, i) => {
-          const saldo = (serieAlvo[i]?.entradas ?? 0) - (serieAlvo[i]?.saidas ?? 0);
-          return (
-            <text key={`v-${i}`} x={p[0]} y={p[1] + (saldo >= 0 ? 16 : -9)} fontSize="10" fontWeight="600" textAnchor="middle" fill="var(--color-text-secondary)" className="font-dado">
-              {`${saldo >= 0 ? '+' : '-'}${formatBRLCompacto(Math.abs(saldo))}`}
-            </text>
-          );
-        })}
-
-        {/* Os rótulos ANDAM (transform) quando o número de pontos muda (6 <-> 7). */}
-        {serieAlvo.map((p, i) => (
-          <text
-            key={p.mesRef}
-            x={0}
-            y={H - 6}
-            fontSize="10.5"
-            fill="var(--color-text-muted)"
-            textAnchor="middle"
-            className={cn(
-              'transition-transform duration-[var(--duration-base)] ease-glass motion-reduce:transition-none',
-              emProjecao && i === idxProjecao ? 'capitalize italic' : 'capitalize',
-            )}
-            style={{ transform: `translateX(${X(i)}px)` }}
-          >
-            {p.rotulo}
-          </text>
-        ))}
-
-        {/* A mira: linha-guia vertical que segue o item ativo, suavizada. */}
-        {(ativo ?? (ate !== undefined ? idxReal : null)) !== null ? (
+        {/* A linha-guia que segue o item ativo, suavizada. */}
+        {ativo !== null ? (
           <line
             aria-hidden
             x1={0}
-            y1={12}
+            y1={TOPO - 8}
             x2={0}
-            y2={H - 24}
-            stroke="var(--color-accent)"
+            y2={H - RODAPE + 2}
+            stroke="var(--accent)"
             strokeWidth="1"
-            opacity="0.5"
+            strokeDasharray="3 3"
             className="transition-transform duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none"
-            style={{ transform: `translateX(${X(ativo ?? idxReal)}px)` }}
+            style={{ transform: `translateX(${X(ativo)}px)` }}
           />
         ) : null}
 

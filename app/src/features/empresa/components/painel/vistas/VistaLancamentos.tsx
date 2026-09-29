@@ -5,16 +5,18 @@ import { Link } from 'react-router-dom';
 import { EsqueletoDeTexto } from '../../../../../components/ui';
 import { paths } from '../../../../../routes/paths';
 import { FitaCaixa } from '../../graficos/FitaCaixa';
-import { LinhaDeRazao } from '../../terminal/LinhaDeRazao';
-import { NumeroLider } from '../../terminal/NumeroLider';
 import { idDaChave } from '../blocoDoPainelTipos';
-import { formatarCentavos, formatarInteiro } from '../formatacaoDoPainel';
 import type { ModeloLancamentos } from '../modelosDosBlocos';
 import { EstadoDoCorpo } from './EstadoDoCorpo';
 import type { PropsDeVista } from './tiposDasVistas';
 
-/** Últimos lançamentos (`13.1`; spec §6.11): a fita do mês ativo, de uma consulta própria de 40 linhas. */
-export function VistaLancamentos({ estado, modelo: m, destino, recolhido, aoTentarDeNovo }: PropsDeVista<ModeloLancamentos>) {
+/**
+ * Últimos lançamentos (`13.1`; spec §6.11): a fita do mês ativo, de uma consulta
+ * própria de 40 linhas. Porte do canvas `Claro-5-Consultor-e-Ultimos.dc.html`
+ * (bloco "Últimos lançamentos"; CSS `proposta-B2.html:581-589`): sem número-líder,
+ * só a fita -- o valor do 1º item é a chave que viaja.
+ */
+export function VistaLancamentos({ estado, modelo: m, recolhido, aoTentarDeNovo }: PropsDeVista<ModeloLancamentos>) {
   if (m !== null && m.ultimo === null) {
     return (
       <EstadoDoCorpo estado={estado} area="os lançamentos" aoTentarDeNovo={aoTentarDeNovo}>
@@ -32,23 +34,11 @@ export function VistaLancamentos({ estado, modelo: m, destino, recolhido, aoTent
   }
   return (
     <EstadoDoCorpo estado={estado} area="os lançamentos" aoTentarDeNovo={aoTentarDeNovo}>
-      <NumeroLider
-        valor={m?.ultimo?.valor.valor ?? 0}
-        formatar={formatarCentavos}
-        dinheiro
-        rotulo={m?.ultimo ? `último lançamento · ${m.ultimo.descricao}` : 'último lançamento'}
-        destino={destino}
-        metrica="ultimo_lancamento"
-        idDaChave={idDaChave('lancamentos')}
-        mostrarChave={!recolhido}
-        segueOMes
-        carregando={m === null}
-        testId="painel-ultimo-lancamento"
-      />
-      {m?.quantidadeNoMes !== null && m !== null ? (
-        <LinhaDeRazao indice="a" rotulo="Lançamentos no mês" valor={<span data-segue-o-mes>{formatarInteiro(m.quantidadeNoMes ?? 0)}</span>} />
-      ) : null}
-      {m === null ? <EsqueletoDeTexto largura="100%" /> : <FitaCaixa itens={m.itens} pausado={recolhido} />}
+      {m === null ? (
+        <EsqueletoDeTexto largura="100%" />
+      ) : (
+        <FitaCaixa itens={m.itens} pausado={recolhido} chave={{ layoutId: idDaChave('lancamentos'), mostrar: !recolhido, testId: 'painel-ultimo-lancamento' }} />
+      )}
     </EstadoDoCorpo>
   );
 }

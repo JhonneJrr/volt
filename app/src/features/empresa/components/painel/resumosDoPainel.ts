@@ -174,7 +174,7 @@ export function textoDoResumo(d: DadosDoBloco): string {
     case 'orcamento': {
       const m = d.modelo;
       if (m.vazio) return `Nenhum orçamento para ${m.nomeDoMes}`;
-      return `${m.chave} centros dentro do teto · realizado ${m.realizado.texto} de ${m.orcado.texto} orçado`;
+      return `${m.chave} acima do orçado · orçado ${m.orcado.texto} · realizado ${m.realizado.texto}`;
     }
     case 'consultor':
       return d.texto;

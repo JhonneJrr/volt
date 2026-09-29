@@ -24,8 +24,8 @@ test('6.2: bloco 1 pronto -- saldo no texto final, recorte da variacao, projetad
   }));
   expect(html).toContain(`<span class="sr-only" data-testid="painel-saldo-mes">${formatarCentavos(2_500_000)}</span>`);
   expect(html).toContain('1–27/09 vs 1–27/08');
-  expect(html).toContain('projetado p/ fim do mês: ');
-  expect(html).toContain('Acumulado em 2026 (jan–set)');
+  expect(html).toContain('Projeção fim do mês');
+  expect(html).toContain('Acumulado 2026 · jan–set');
   expect(html).toContain('Fluxo de caixa mensal');
   expect(html).toContain('data-segue-o-mes');
   // Sem o Painel enxuto, sem atalho.
@@ -72,9 +72,9 @@ test('9.1: bloco 1 carregando -- a mesma grade com esqueleto, e NENHUM "R$" fabr
     expect(html).toContain(marcador); // e reservado igual no carregando.
   }
   // O rio nao tem testid proprio -- o esqueleto do carregando (a caixa
-  // aspect-[760/300]) e o que reserva a MESMA area que o RioFluxo ocupa no
+  // `hero-rio`, o slot do B2) e o que reserva a MESMA area que o RioFluxo ocupa no
   // pronto (nao repete a caixa: no pronto o slot ja tem o grafico real).
-  expect(html).toContain('aspect-[760/300]');
+  expect(html).toContain('hero-rio');
   // Entrada discriminante: o MESMO carregando, mas o vinculo NAO alcanca
   // nenhum dos dois verbos -- as tres partes nao aparecem em NENHUM estado.
   const semVerbo = renderizar(createElement(VistaResultadoCaixa, {
@@ -82,7 +82,7 @@ test('9.1: bloco 1 carregando -- a mesma grade com esqueleto, e NENHUM "R$" fabr
   }));
   expect(semVerbo).not.toContain('data-testid="painel-projetado"');
   expect(semVerbo).not.toContain('data-testid="painel-acumulado-ano"');
-  expect(semVerbo).not.toContain('aspect-[760/300]');
+  expect(semVerbo).not.toContain('hero-rio');
 });
 
 test('9.2: erro -- role=alert com "Tentar de novo"; 42501 diz que o cargo nao da acesso e nao oferece tentar', () => {
@@ -137,7 +137,9 @@ test('6.3/6.0a: caixa -- de hoje (sem data-segue-o-mes, sem variacao), 13 semana
   expect(html).not.toContain('data-segue-o-mes');
   expect(html).not.toContain('data-variacao');
   const comNegativa = { ...resumoDeContasExemplo(), projecao: { ...resumoDeContasExemplo().projecao, primeira_negativa: '2026-10-12' } };
-  expect(renderizar(createElement(VistaCaixa, { ...base, estado: PRONTO, modelo: modeloCaixa(comNegativa) }))).toContain('1ª semana negativa 12/10');
+  expect(renderizar(createElement(VistaCaixa, { ...base, estado: PRONTO, modelo: modeloCaixa(comNegativa) }))).toContain('1ª semana negativa');
+  // ANCORA: a data que o banco deu (`primeira_negativa`) aparece junto do selo.
+  expect(renderizar(createElement(VistaCaixa, { ...base, estado: PRONTO, modelo: modeloCaixa(comNegativa) }))).toContain('S3 · 12/10');
 });
 
 test('6.4: resultado -- margem, variacao em p.p., gasto por setor com nome e o recorte do setor', () => {

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useHojeDoEspaco, useTotaisDoPainel } from '../../../../lib/hooks';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { BlocoDoPainel } from './BlocoDoPainel';
+import { fimDoMesDdMm, subtituloDoHero } from './subtitulosDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { modeloResultadoCaixa } from './modelosDosBlocos';
 import { chaveDoBloco, estadoDaFonte, resumoDoBloco } from './resumosDoPainel';
@@ -35,6 +36,7 @@ export function CorpoResultadoCaixa({
       bloco="resultado_caixa"
       titulo={def.titulo}
       rotulo={def.rotulo}
+      subtitulo={subtituloDoHero(hoje, ano, mes)}
       destino={destino}
       recolhido={recolhido}
       aoAlternar={aoAlternar}
@@ -53,6 +55,7 @@ export function CorpoResultadoCaixa({
         rotuloDoMes={periodo.rotulo}
         mostrarLancar={mostrarLancar}
         verContas={verContas}
+        fimDoMes={fimDoMesDdMm(ano, mes)}
         ateRotulo={hoje && Number(hoje.slice(0, 4)) === ano && Number(hoje.slice(5, 7)) === mes ? `${hoje.slice(8, 10)}/${hoje.slice(5, 7)}` : undefined}
       />
     </BlocoDoPainel>

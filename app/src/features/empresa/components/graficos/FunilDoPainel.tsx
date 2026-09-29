@@ -2,13 +2,17 @@
 import { Link } from 'react-router-dom';
 import { cn } from '../../../../components/ui';
 import { paths } from '../../../../routes/paths';
-import { plural } from '../painel/formatacaoDoPainel';
+import { formatarCompacto, plural } from '../painel/formatacaoDoPainel';
 import type { NumeroChave } from '../painel/modelosDosBlocos';
-import { BarraAnimada } from './BarraAnimada';
-import { fracaoDoMaximo } from './escalas';
+import { BarraB2 } from './BarraB2';
 import { ListaNavegavel } from './ListaNavegavel';
 
-/** O funil por estágio (spec §6.5; `4.2`), de hoje. Os três estágios, inclusive vazios. */
+/**
+ * O funil por estágio (B2, canvas `Claro-3` "(d) Funil por estágio · qtd. e
+ * valor"; CSS `proposta-B2.html:511-524`; spec §6.5; `4.2`), de hoje: estágio,
+ * barra centrada (a maior é a 1ª, +2%), quantidade e valor. Os estágios do
+ * contrato, inclusive vazios.
+ */
 export function FunilDoPainel({
   funil,
   vazio,
@@ -31,39 +35,30 @@ export function FunilDoPainel({
       </p>
     );
   }
-  const maximo = Math.max(0, ...funil.map((f) => f.quantidade));
+  const maximo = Math.max(0, ...funil.map((f) => f.valor.valor)) * 1.02;
   const nomes = funil.map((f) => `${f.rotulo}: ${plural(f.quantidade, 'oportunidade', 'oportunidades')}, ${f.valor.texto}`);
   return (
     <ListaNavegavel rotulo="Funil por estágio" nomes={nomes} destinoNoToque={destinoNoToque}>
       {({ ativo, aoApontar }) => (
-        <ul data-grafico="funil" className="flex flex-col gap-2">
+        <div data-grafico="funil" className={cn('funil', ativo !== null && 'mirando')}>
           {funil.map((f, i) => (
-            <li
+            <div
               key={f.estagio}
-              className={cn(
-                'grid grid-cols-[6.5rem_1fr_auto] items-center gap-3 text-xs transition-opacity duration-[var(--duration-fast)]',
-                ativo !== null && ativo !== i ? 'opacity-60' : '',
-              )}
+              className={cn('funil-l alvo', ativo === i && 'foco')}
               onPointerEnter={(e) => {
                 if (e.pointerType !== 'touch') aoApontar(i);
               }}
               onPointerLeave={() => aoApontar(null)}
             >
-              <span className="num font-dado tracking-[0.12em] text-text-secondary uppercase">{f.rotulo}</span>
-              <span
-                className={cn(
-                  'h-3 origin-center transition-transform duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none',
-                  ativo === i ? 'scale-y-125' : ativo !== null ? 'scale-y-90' : '',
-                )}
-              >
-                <BarraAnimada eixo="x" fracao={fracaoDoMaximo(f.quantidade, maximo)} indice={i} tom="acento" destacada={ativo === i} />
+              <span className="nome">{f.rotulo}</span>
+              <span className="barra">
+                <BarraB2 fracao={maximo > 0 ? f.valor.valor / maximo : 0} indice={i} origem="centro" />
               </span>
-              <span className="num font-dado text-text-primary">
-                {f.quantidade} · {f.valor.texto}
-              </span>
-            </li>
+              <span className="q">{f.quantidade}</span>
+              <span className="val">{formatarCompacto(f.valor.valor / 100)}</span>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
     </ListaNavegavel>
   );

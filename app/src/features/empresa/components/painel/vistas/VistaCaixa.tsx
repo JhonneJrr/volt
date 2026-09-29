@@ -3,92 +3,154 @@
 // anotação, o `.tsx` renderiza com o JSX-runtime FALSO do próprio Playwright.
 import { Link } from 'react-router-dom';
 import { EsqueletoDeTexto, cn } from '../../../../../components/ui';
-import { LinhaDeRazao } from '../../terminal/LinhaDeRazao';
-import { NumeroLider } from '../../terminal/NumeroLider';
+import { ChaveDoBloco } from '../../terminal/NumeroLider';
+import { SecRot } from '../../terminal/SecRot';
 import { Projecao13Semanas } from '../../graficos/Projecao13Semanas';
 import { idDaChave } from '../blocoDoPainelTipos';
-import { formatarCentavos } from '../formatacaoDoPainel';
+import { diaMes, formatarCentavos } from '../formatacaoDoPainel';
 import type { ModeloCaixa } from '../modelosDosBlocos';
 import { EstadoDoCorpo } from './EstadoDoCorpo';
 import type { PropsDeVista } from './tiposDasVistas';
-import { ValorVivo } from './ValorVivo';
+
+const TIPO_DA_CONTA: Readonly<Record<string, string>> = { banco: 'banco', cartao: 'cartão', dinheiro: 'dinheiro', investimento: 'investimento' };
 
 /**
- * Caixa (`12.1`–`12.5`; spec §6.3) — o bloco inteiro é DE HOJE (§6.0a): nada
- * aqui segue o mês, nada tem variação (D27). A marca `HOJE` mora no cabeçalho
- * (o contêiner a passa à casca).
+ * Caixa (`12.1`–`12.5`; spec §6.3) -- o bloco inteiro é DE HOJE (§6.0a): nada
+ * aqui segue o mês, nada tem variação (D27). Porte do canvas
+ * `Claro-2-Resultado-e-caixa.dc.html` (`<div class="cx">`, CSS
+ * `proposta-B2.html:466-500`): (a) a tabela de saldo por conta com o total (a
+ * chave que viaja), (b) a projeção de 13 semanas com o alerta da 1ª semana
+ * negativa e (c) os próximos vencimentos.
  */
-export function VistaCaixa({ estado, modelo: m, destino, recolhido, aoTentarDeNovo }: PropsDeVista<ModeloCaixa>) {
+export function VistaCaixa({
+  estado,
+  modelo: m,
+  destino,
+  recolhido,
+  aoTentarDeNovo,
+  hoje,
+  fimDoMes,
+}: PropsDeVista<ModeloCaixa> & { hoje?: string | null; fimDoMes?: string }) {
+  //  A 1ª semana negativa é a que o BANCO diz (`primeira_negativa`); a semana é achada pelo início.
+  const negativa = m === null || m.primeiraNegativa === null ? -1 : m.semanas.findIndex((s) => diaMes(s.inicio) === m.primeiraNegativa);
+  const semanaNegativa = m !== null && negativa >= 0 ? m.semanas[negativa]! : null;
+  const fimDaSemana = (inicio: string) => {
+    const [a, mm, d] = inicio.split('-').map(Number);
+    const fim = new Date(Date.UTC(a ?? 1970, (mm ?? 1) - 1, (d ?? 1) + 6));
+    return `${String(fim.getUTCDate()).padStart(2, '0')}/${String(fim.getUTCMonth() + 1).padStart(2, '0')}`;
+  };
   return (
     <EstadoDoCorpo estado={estado} area="Caixa" aoTentarDeNovo={aoTentarDeNovo}>
-      <NumeroLider
-        valor={m?.emContas.valor ?? 0}
-        formatar={formatarCentavos}
-        dinheiro
-        rotulo="Em contas, efetivado"
-        destino={destino}
-        metrica="em_contas"
-        idDaChave={idDaChave('caixa')}
-        mostrarChave={!recolhido}
-        segueOMes={false}
-        carregando={m === null}
-        testId="painel-caixa-em-contas"
-      />
-      <div className="flex flex-col gap-1.5">
-        <LinhaDeRazao
-          indice="a"
-          rotulo="Projetado"
-          valor={
-            <ValorVivo
-              numero={m === null ? null : { valor: m.projetado_cent, texto: formatarCentavos(m.projetado_cent) }}
-              metrica="projetado_em_contas"
-              segueOMes={false}
-            />
-          }
-        />
-        {(m?.contas ?? []).map((c, i) => (
-          <LinhaDeRazao
-            key={c.conta_id}
-            indice={String.fromCharCode(98 + i)}
-            rotulo={c.nome}
-            valor={<span className={cn(!c.entra_no_total && 'text-text-muted')}>{c.efetivado.texto}</span>}
-          />
-        ))}
-      </div>
-      {m === null ? (
-        <div aria-hidden="true" className="h-28 rounded-glass-sm bg-surface-sunken" />
-      ) : (
-        <div className="flex flex-col gap-2">
-          <Projecao13Semanas semanas={m.semanas} destinoNoToque={destino} />
-          <p className={cn('font-dado text-xs', m.primeiraNegativa === null ? 'text-text-secondary' : 'text-negative')}>
-            {m.primeiraNegativa === null ? 'positivo nas 13 semanas' : `1ª semana negativa ${m.primeiraNegativa}`}
-          </p>
+      <div className="cx">
+        <div>
+          <SecRot indice="a">
+            Saldo por conta <span>{hoje ? `· hoje, ${diaMes(hoje)}` : ''}</span>
+          </SecRot>
+          <table className="tab">
+            <thead>
+              <tr>
+                <th>Conta</th>
+                <th>Efetivado</th>
+                <th>{fimDoMes ? `Proj. ${fimDoMes}` : 'Projetado'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {m === null ? (
+                <tr>
+                  <td colSpan={3}>
+                    <EsqueletoDeTexto largura="100%" />
+                  </td>
+                </tr>
+              ) : (
+                m.contas.map((c) => (
+                  <tr key={c.conta_id}>
+                    <td>
+                      {c.nome}
+                      <small>{TIPO_DA_CONTA[c.tipo] ?? c.tipo}</small>
+                    </td>
+                    <td className={cn(!c.entra_no_total && 'text-text-muted')}>{c.efetivado.texto}</td>
+                    <td className="proj">{c.projetado.texto}</td>
+                  </tr>
+                ))
+              )}
+              <tr className="total">
+                <td>Total</td>
+                <td>
+                  <ChaveDoBloco
+                    valor={m?.emContas.valor ?? 0}
+                    formatar={formatarCentavos}
+                    dinheiro
+                    destino={destino}
+                    metrica="em_contas"
+                    idDaChave={idDaChave('caixa')}
+                    mostrarChave={!recolhido}
+                    segueOMes={false}
+                    carregando={m === null}
+                    testId="painel-caixa-em-contas"
+                    classe=""
+                  />
+                </td>
+                <td className="proj" data-testid="painel-caixa-projetado">
+                  {m === null ? '—' : formatarCentavos(m.projetado_cent)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-      )}
-      <div className="flex flex-col gap-1">
-        <h3 className="num font-dado text-[10px] font-semibold tracking-[0.14em] text-text-muted uppercase">Próximos vencimentos</h3>
-        {m === null ? (
-          <EsqueletoDeTexto largura="100%" />
-        ) : m.proximos.length === 0 ? (
-          <p className="text-xs text-text-secondary">Nenhum título a vencer.</p>
-        ) : (
-          <ul className="flex flex-col">
-            {m.proximos.map((p) => (
-              <li key={p.id}>
-                <Link
-                  to={p.destino}
-                  className="flex min-h-11 items-center justify-between gap-3 rounded-control px-1 text-xs hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                >
-                  <span className="num font-dado text-text-muted">{p.data}</span>
-                  <span className="min-w-0 flex-1 truncate text-text-primary">{p.descricao}</span>
-                  <span className={cn('num font-dado font-semibold', p.tipo === 'saida' ? 'text-negative' : 'text-positive')}>
-                    {p.valor.texto}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div>
+          <SecRot indice="b">Projeção de 13 semanas</SecRot>
+          <div className="s13-alerta">
+            {m === null ? null : m.primeiraNegativa !== null && semanaNegativa === null ? (
+              <>
+                <span className="selo neg">1ª semana negativa</span>
+                <span>{m.primeiraNegativa}</span>
+              </>
+            ) : semanaNegativa !== null ? (
+              <>
+                <span className="selo neg">1ª semana negativa</span>
+                <span>
+                  S{negativa + 1} · {diaMes(semanaNegativa.inicio)}–{fimDaSemana(semanaNegativa.inicio)} ·{' '}
+                  <b className="v-neg">{formatarCentavos(semanaNegativa.saldo_cent)}</b>
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="selo pos">sem semana negativa</span>
+                <span>positivo nas 13 semanas</span>
+              </>
+            )}
+          </div>
+          {m === null ? (
+            <div aria-hidden="true" className="s13" style={{ background: 'var(--sunken)', borderRadius: 4 }} />
+          ) : (
+            <Projecao13Semanas semanas={m.semanas} destinoNoToque={destino} />
+          )}
+        </div>
+        <div className="cx-venc">
+          <SecRot indice="c">Próximos vencimentos</SecRot>
+          {m === null ? (
+            <EsqueletoDeTexto largura="100%" />
+          ) : m.proximos.length === 0 ? (
+            <p className="text-xs text-text-secondary">Nenhum título a vencer.</p>
+          ) : (
+            <ul className="venc">
+              {m.proximos.map((p) => (
+                <li key={p.id}>
+                  <Link to={p.destino} className="contents">
+                    <span className="venc-data">
+                      {p.data} · {p.tipo === 'saida' ? 'pagar' : 'receber'}
+                    </span>
+                    <span className="venc-desc">{p.descricao}</span>
+                    <span className={cn('venc-val', p.tipo === 'entrada' && 'v-pos')}>
+                      {p.tipo === 'saida' ? '−' : '+'}
+                      {p.valor.texto}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </EstadoDoCorpo>
   );

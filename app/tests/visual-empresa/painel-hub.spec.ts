@@ -35,9 +35,9 @@ test('2.3: Resultado mostra receita, despesa, resultado e margem do mes e o titu
   await page.goto('/__preview/empresa');
   const bloco = page.locator('[data-bloco-painel="resultado"]');
   await expect(bloco.getByTestId('painel-resultado')).toHaveText(formatarCentavos(3_000_000));
-  const linhaReceita = bloco.locator('div.num', { hasText: 'Receita' });
+  const linhaReceita = bloco.locator('div.rz', { hasText: 'Receita' });
   await expect(linhaReceita).toContainText(formatarCentavos(4_000_000));
-  const linhaDespesa = bloco.locator('div.num', { hasText: 'Despesa' });
+  const linhaDespesa = bloco.locator('div.rz', { hasText: 'Despesa' });
   await expect(linhaDespesa).toContainText(formatarCentavos(1_000_000));
   await expect(bloco.getByTestId('painel-margem')).toContainText('75,0%');
   await expect(bloco.locator('#t-painel-resultado a')).toHaveAttribute('href', '/empresa/dre');
@@ -58,7 +58,7 @@ test('9.3: Orcamento sem centro -- o vazio explica e convida a planejar', async 
   await expect(bloco.getByRole('link', { name: 'Planejar' })).toHaveAttribute('href', '/empresa/orcamento');
 });
 
-test('2.6: Orcamento -- os 4 maiores por orcado, o estouro destacado, "3 de 4" e o titulo leva ao Orcamento', async ({ page }) => {
+test('2.6: Orcamento -- os 4 maiores por orcado, o estouro destacado, "1 de 4" acima do orcado e o titulo leva ao Orcamento', async ({ page }) => {
   // Codex (fix round 1): o corte "os 4 maiores" é feito no CLIENTE
   // (`modeloOrcamento`, `modelosDosBlocos.ts:484`: `.sort((a,b) =>
   // b.orcado_cent - a.orcado_cent).slice(0,4)`), não na RPC -- a fixture
@@ -71,9 +71,11 @@ test('2.6: Orcamento -- os 4 maiores por orcado, o estouro destacado, "3 de 4" e
   await mockarPainel(page, { respostas: { orcado_versus_realizado: { ...o, centros: embaralhados } } });
   await page.goto('/__preview/empresa');
   const bloco = page.locator('[data-bloco-painel="orcamento"]');
-  await expect(bloco.getByTestId('painel-orcamento-lider')).toHaveText('3 de 4');
-  await expect(bloco).toContainText('+7%');
-  await expect(bloco).toContainText('Mostrando os 4 maiores de 5 centros');
+  //  B2: a nota do bloco diz quantos dos 4 maiores estao ACIMA do orcado; o selo do centro diz o percentual.
+  await expect(bloco.getByTestId('painel-orcamento-lider')).toHaveText('1 de 4');
+  await expect(bloco).toContainText('acima do orçado');
+  await expect(bloco).toContainText('107%');
+  await expect(bloco).toContainText('4 maiores de 5 centros');
   await expect(bloco.locator('#t-painel-orcamento a')).toHaveAttribute('href', '/empresa/orcamento');
 
   // ANCORA: os 4 exibidos são exatamente os de MAIOR orçado (1,5M > 900k >
@@ -81,13 +83,14 @@ test('2.6: Orcamento -- os 4 maiores por orcado, o estouro destacado, "3 de 4" e
   const linhas = bloco.locator('ul[data-grafico="orcado-por-centro"] li');
   await expect(linhas).toHaveCount(4);
   await expect(linhas.nth(0)).toContainText('Operações');
-  await expect(linhas.nth(0)).toContainText(formatarCentavos(1_600_000));
+  //  B2: "realizado de orcado" em valor compacto (`brlc`), nao mais o centavo por extenso.
+  await expect(linhas.nth(0)).toContainText('R$ 16,0 mil de R$ 15,0 mil');
   await expect(linhas.nth(1)).toContainText('Comercial');
-  await expect(linhas.nth(1)).toContainText(formatarCentavos(400_000));
+  await expect(linhas.nth(1)).toContainText('R$ 4,0 mil de R$ 9,0 mil');
   await expect(linhas.nth(2)).toContainText('TI');
-  await expect(linhas.nth(2)).toContainText(formatarCentavos(100_000));
+  await expect(linhas.nth(2)).toContainText('R$ 1,0 mil de R$ 4,0 mil');
   await expect(linhas.nth(3)).toContainText('RH');
-  await expect(linhas.nth(3)).toContainText(formatarCentavos(0));
+  await expect(linhas.nth(3)).toContainText('R$ 0 de R$ 1,5 mil');
   // ANCORA negativa: "Sem setor" (o 5º, menor orçado) ficou de fora dos 4.
   await expect(bloco.locator('ul[data-grafico="orcado-por-centro"]')).not.toContainText('Sem setor');
 });
@@ -97,7 +100,7 @@ test('12.5: o bloco 1 mostra "projetado p/ fim do mes" e o rio ganha o 7o ponto 
   await page.goto('/__preview/empresa');
   const bloco = page.locator('[data-bloco-painel="resultado_caixa"]');
   await expect(bloco.getByTestId('painel-projetado')).toContainText(formatarCentavos(3_000_000));
-  await expect(bloco.locator('svg path[stroke-dasharray="5 4"]')).toHaveCount(2);
+  await expect(bloco.locator('svg path.rlEp, svg path.rlSp')).toHaveCount(2);
   await expect(bloco.locator('table[aria-label^="Fluxo de caixa mensal"] tbody tr')).toHaveCount(7);
 });
 
@@ -135,7 +138,7 @@ test('5.2: o bloco Resultado declara 2.3 -- nunca mais 2.4 nem 1.2', async ({ pa
   await page.goto('/__preview/empresa');
   const rotulo = page.locator('[data-bloco-painel="resultado"] [data-testid="rotulo-microprocesso"]');
   // ANCORA positiva primeiro: o codigo certo esta la.
-  await expect(rotulo).toContainText('(2.3)');
+  await expect(rotulo).toContainText('2.3');
   await expect(rotulo).not.toContainText('2.4');
   await expect(rotulo).not.toContainText('1.2');
 });

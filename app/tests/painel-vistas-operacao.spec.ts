@@ -25,7 +25,9 @@ test('6.8/5.4: faturamento no mes corrente -- faturado, a faturar em {mes}, atra
   expect(html).toContain('A faturar em setembro');
   expect(html).toContain('Atrasadas de meses anteriores');
   expect(html).toContain(`1 · ${formatarCentavos(1_145_000)}`);
-  expect(html).toContain(`11,5 h · ${formatarCentavos(1_380_000)}`);
+  //  B2: as horas viram o valor da linha (`11,5 h`) e o dinheiro/hora vai na nota embaixo.
+  expect(html).toMatch(/data-testid="painel-faturamento-horas"[^>]*>11,5 h</);
+  expect(html).toContain(formatarCentavos(1_380_000));
   expect(html).toContain('HOJE · 27/09');
 });
 
@@ -69,13 +71,15 @@ test('6.9/8.3: suporte -- % no SLA do mes em p.p., a pilha de hoje e a linha Em 
   expect(calmo).not.toContain('data-pulso');
 });
 
-test('R2/6.0a: suporte com mes ativo != hoje -- Abertos, Em risco e Sem responsavel levam a marca; o lider do mes, nao', () => {
+test('R2/6.0a: suporte com mes ativo != hoje -- No prazo, Em risco, Estourado e Sem responsavel levam a marca; o lider do mes, nao', () => {
   const marcaAgosto = createElement(MarcaDeHoje, { hoje: '2026-09-27', mesAtivo: { ano: 2026, mes: 8 } });
   const html = renderizar(createElement(VistaSuporte, { ...base, estado: PRONTO, modelo: modeloSuporte(resumoDeSuporteExemplo()), marcaDeHoje: marcaAgosto }));
-  // ANCORA: a marca existe, e aparece nas TRES linhas de hoje (Abertos, Em risco, Sem responsavel).
-  expect(html.match(/HOJE · 27\/09/g)).toHaveLength(3);
+  // ANCORA: a marca existe, e aparece nas QUATRO linhas de hoje (No prazo, Em risco, Estourado e, com chamado sem dono, Sem responsavel).
+  expect(html.match(/HOJE · 27\/09/g)).toHaveLength(4);
   // O lider (% no SLA no mes, ANTES da primeira linha de razao) nao leva a marca.
-  const antesDasLinhas = html.split('painel-suporte-sla')[1]?.split('(a)')[0] ?? '';
+  const antesDasLinhas = html.split('painel-suporte-sla')[1]?.split('(b)')[0] ?? '';
+  // ANCORA: o pedaco medido nao e vazio (tem o % e a variacao do lider).
+  expect(antesDasLinhas).toContain('p.p.');
   expect(antesDasLinhas).not.toContain('HOJE');
 });
 
@@ -91,12 +95,12 @@ test('8.4/D11: consultor -- linha de console com os numeros realcados e os DOIS 
     texto: 'Aluguel subiu 12,5% neste mês.', hoje: '2026-09-27', destino: '/empresa/consultor', destinoDaLeitura: '/empresa/analises',
   }));
   expect(html).toContain('[27/09]');
-  expect(html).toContain('<strong data-numero="true"');
-  expect(html).toMatch(/<a[^>]*href="\/empresa\/consultor"[^>]*>Perguntar sobre isso<\/a>/);
-  expect(html).toMatch(/<a[^>]*href="\/empresa\/analises"[^>]*>Ver a leitura do mês<\/a>/);
+  expect(html).toContain('<b data-numero="true"');
+  expect(html).toMatch(/<a[^>]*href="\/empresa\/consultor"[^>]*>Perguntar sobre isso/);
+  expect(html).toMatch(/<a[^>]*href="\/empresa\/analises"[^>]*>Ver a leitura do mês/);
   const semInsight = renderizar(createElement(VistaConsultor, { texto: null, hoje: '2026-09-27', destino: '/empresa/consultor', destinoDaLeitura: null }));
   expect(semInsight).toContain('Pergunte ao Consultor');
-  expect(semInsight).toMatch(/>Abrir o Consultor<\/a>/);
+  expect(semInsight).toMatch(/>Abrir o Consultor/);
   expect(semInsight).not.toContain('Ver a leitura do mês');
 });
 
@@ -110,7 +114,9 @@ test('6.11/9.3: ultimos lancamentos -- vazio convida a lancar; com fita, o ultim
     boleto_url: null, efetivada: true, criado_por: null, setor_id: null, transferencia_id: null, fornecedor_id: null,
   };
   const cheio = renderizar(createElement(VistaLancamentos, { ...base, estado: PRONTO, modelo: modeloLancamentos([t], 42, 'setembro') }));
-  expect(cheio).toContain(`<span class="sr-only" data-testid="painel-ultimo-lancamento">${formatarCentavos(2_550)}</span>`);
+  //  B2: sem numero-lider -- o valor do 1o item da fita e a chave (com o sinal da saida).
+  expect(cheio).toContain(`data-testid="painel-ultimo-lancamento">−${formatarCentavos(2_550)}<`);
   expect(cheio).toContain('Papelaria');
-  expect(cheio).toMatch(/Lançamentos no mês.*42/s);
+  // ANCORA: a quantidade do mes (42) vive na barra de status da topbar (painel-casca.spec), nao repete aqui.
+  expect(cheio).not.toContain('Lançamentos no mês');
 });

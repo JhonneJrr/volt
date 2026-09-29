@@ -3,6 +3,7 @@ import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
 import { useOrcadoVersusRealizado, useSetores } from '../../../../lib/hooks';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { BlocoDoPainel } from './BlocoDoPainel';
+import { SUBTITULO_DO_BLOCO } from './subtitulosDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { modeloOrcamento } from './modelosDosBlocos';
 import { chaveDoBloco, combinarEstados, estadoDaFonte, resumoDoBloco, rotuloDoSetor } from './resumosDoPainel';
@@ -41,6 +42,7 @@ export function CorpoOrcamento({ recolhido, aoAlternar, controles, indiceDeChega
       bloco="orcamento"
       titulo={def.titulo}
       rotulo={def.rotulo}
+      subtitulo={SUBTITULO_DO_BLOCO.orcamento}
       destino={destino}
       recolhido={recolhido}
       aoAlternar={aoAlternar}

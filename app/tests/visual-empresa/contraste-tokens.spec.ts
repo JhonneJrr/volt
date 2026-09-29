@@ -232,16 +232,18 @@ for (const tema of ['claro', 'escuro'] as const) {
     await expect(page.locator('[data-faixa-hoje]')).toBeVisible();
 
     const medidos: string[] = [];
-    await medir(page, tema, medidos, 'rótulo do bloco Caixa (text-muted sobre glass-bg)',
-      '[data-bloco-painel="caixa"] [data-testid="rotulo-microprocesso"] span:nth-child(2)');
+    await medir(page, tema, medidos, 'chip do microprocesso do bloco Caixa (accent-strong sobre accent-soft)',
+      '[data-bloco-painel="caixa"] [data-testid="rotulo-microprocesso"]');
     await medir(page, tema, medidos, 'selo "Atrasado" (accent-contrast sobre negative)', '[data-trilha="atrasado"] h3 > span:first-child');
     await medir(page, tema, medidos, 'selo "Em risco" (alerta sobre glass-bg)', '[data-trilha="em_risco"] h3 > span:first-child');
     await medir(page, tema, medidos, 'área do item do Hoje (text-muted sobre glass-bg)',
       '[data-item-do-hoje="contas.pagar_vencidos"] a > span:first-child > span:first-child');
     await medir(page, tema, medidos, 'variação do saldo (positive sobre glass-bg)', '[data-bloco-painel="resultado_caixa"] [data-variacao]');
-    await medir(page, tema, medidos, 'marca HOJE do Caixa (text-muted sobre glass-bg)', '[data-bloco-painel="caixa"] [data-marca-hoje]');
     await medir(page, tema, medidos, 'entradas do bloco 1 (positive sobre glass-bg)',
-      '[data-bloco-painel="resultado_caixa"] span.text-positive[data-segue-o-mes] [data-odometro]');
+      '[data-bloco-painel="resultado_caixa"] .rz-v.v-pos [data-odometro]');
+    //  B2: a marca HOJE so aparece quando o mes ativo NAO e o de hoje -- volta um mes para medi-la.
+    await page.getByRole('button', { name: 'Mês anterior' }).click();
+    await medir(page, tema, medidos, 'marca HOJE do Caixa (destacada: accent-strong sobre accent-soft)', '[data-bloco-painel="caixa"] [data-marca-hoje]');
 
     test.info().annotations.push({ type: `contraste-painel-${tema}`, description: medidos.join(' | ') });
   });

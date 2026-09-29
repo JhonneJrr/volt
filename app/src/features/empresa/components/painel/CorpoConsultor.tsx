@@ -3,6 +3,7 @@ import { useInsightProativo } from '../../../consultor/useInsightProativo';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { MarcaDeHoje } from '../terminal/MarcaDeHoje';
 import { BlocoDoPainel } from './BlocoDoPainel';
+import { SUBTITULO_DO_BLOCO } from './subtitulosDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { FRASE_PADRAO_DO_CONSULTOR, resumoDoBloco } from './resumosDoPainel';
 import { useBaseDoBloco } from './usoDoBloco';
@@ -22,12 +23,13 @@ export function CorpoConsultor({ recolhido, aoAlternar, controles, indiceDeChega
       bloco="consultor"
       titulo={def.titulo}
       rotulo={def.rotulo}
+      subtitulo={SUBTITULO_DO_BLOCO.consultor}
       destino={destino}
       recolhido={recolhido}
       aoAlternar={aoAlternar}
       resumo={resumoDoBloco({ estado: 'pronto' }, { bloco: 'consultor', texto: texto ?? FRASE_PADRAO_DO_CONSULTOR })}
       chave={null}
-      marcaDeHoje={hoje ? <MarcaDeHoje hoje={hoje} mesAtivo={{ ano, mes }} /> : undefined}
+      marcaDeHoje={hoje ? <MarcaDeHoje hoje={hoje} mesAtivo={{ ano, mes }} soSeDestacada /> : undefined}
       controles={controles}
       indiceDeChegada={indiceDeChegada}
       totalNaChegada={totalNaChegada}

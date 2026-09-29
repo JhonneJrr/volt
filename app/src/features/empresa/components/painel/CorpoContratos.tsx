@@ -3,6 +3,7 @@ import { useHojeDoEspaco, useResumoDeContratos } from '../../../../lib/hooks';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { MarcaDeHoje } from '../terminal/MarcaDeHoje';
 import { BlocoDoPainel } from './BlocoDoPainel';
+import { SUBTITULO_DO_BLOCO } from './subtitulosDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { modeloContratos } from './modelosDosBlocos';
 import { chaveDoBloco, estadoDaFonte, resumoDoBloco } from './resumosDoPainel';
@@ -25,12 +26,13 @@ export function CorpoContratos({ recolhido, aoAlternar, controles, indiceDeChega
       bloco="contratos"
       titulo={def.titulo}
       rotulo={def.rotulo}
+      subtitulo={SUBTITULO_DO_BLOCO.contratos}
       destino={destino}
       recolhido={recolhido}
       aoAlternar={aoAlternar}
       resumo={resumoDoBloco(estado, dados)}
       chave={dados === null ? null : chaveDoBloco(dados)}
-      marcaDeHoje={diaDeHoje ? <MarcaDeHoje hoje={diaDeHoje} mesAtivo={{ ano, mes }} /> : undefined}
+      marcaDeHoje={diaDeHoje ? <MarcaDeHoje hoje={diaDeHoje} mesAtivo={{ ano, mes }} soSeDestacada /> : undefined}
       controles={controles}
       indiceDeChegada={indiceDeChegada}
       totalNaChegada={totalNaChegada}

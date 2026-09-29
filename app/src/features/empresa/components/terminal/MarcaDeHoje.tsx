@@ -9,8 +9,18 @@ import { marcaDeHoje } from '../painel/hojeOuMes';
  * mês. Com o mês ativo diferente do corrente, destaque de acento e o texto
  * completo para o leitor de tela.
  */
-export function MarcaDeHoje({ hoje, mesAtivo }: { hoje: string; mesAtivo: { ano: number; mes: number } }) {
+export function MarcaDeHoje({
+  hoje,
+  mesAtivo,
+  soSeDestacada = false,
+}: {
+  hoje: string;
+  mesAtivo: { ano: number; mes: number };
+  /** O B2 não põe a marca no mês corrente (ela seria ruído); só quando o mês ativo NÃO é o de hoje. */
+  soSeDestacada?: boolean;
+}) {
   const marca = marcaDeHoje(hoje, mesAtivo);
+  if (soSeDestacada && !marca.destacada) return null;
   return (
     <span
       data-marca-hoje={marca.destacada ? 'destacada' : 'normal'}

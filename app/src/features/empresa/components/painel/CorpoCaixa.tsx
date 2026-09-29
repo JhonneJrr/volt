@@ -3,6 +3,7 @@ import { useHojeDoEspaco, useResumoDeContas } from '../../../../lib/hooks';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { MarcaDeHoje } from '../terminal/MarcaDeHoje';
 import { BlocoDoPainel } from './BlocoDoPainel';
+import { SUBTITULO_DO_BLOCO, fimDoMesDdMm } from './subtitulosDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { modeloCaixa } from './modelosDosBlocos';
 import { chaveDoBloco, estadoDaFonte, resumoDoBloco } from './resumosDoPainel';
@@ -25,17 +26,26 @@ export function CorpoCaixa({ recolhido, aoAlternar, controles, indiceDeChegada, 
       bloco="caixa"
       titulo={def.titulo}
       rotulo={def.rotulo}
+      subtitulo={SUBTITULO_DO_BLOCO.caixa}
       destino={destino}
       recolhido={recolhido}
       aoAlternar={aoAlternar}
       resumo={resumoDoBloco(estado, dados)}
       chave={dados === null ? null : chaveDoBloco(dados)}
-      marcaDeHoje={diaDeHoje ? <MarcaDeHoje hoje={diaDeHoje} mesAtivo={{ ano, mes }} /> : undefined}
+      marcaDeHoje={diaDeHoje ? <MarcaDeHoje hoje={diaDeHoje} mesAtivo={{ ano, mes }} soSeDestacada /> : undefined}
       controles={controles}
       indiceDeChegada={indiceDeChegada}
       totalNaChegada={totalNaChegada}
     >
-      <VistaCaixa estado={estado} modelo={modelo} destino={destino} recolhido={recolhido} aoTentarDeNovo={() => void consulta.refetch()} />
+      <VistaCaixa
+        estado={estado}
+        modelo={modelo}
+        destino={destino}
+        recolhido={recolhido}
+        aoTentarDeNovo={() => void consulta.refetch()}
+        hoje={diaDeHoje}
+        fimDoMes={diaDeHoje ? fimDoMesDdMm(Number(diaDeHoje.slice(0, 4)), Number(diaDeHoje.slice(5, 7))) : undefined}
+      />
     </BlocoDoPainel>
   );
 }

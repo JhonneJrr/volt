@@ -3,6 +3,7 @@ import { useEspacoAtivo } from '../../../../lib/espacoAtivoContexto';
 import { useMeuVinculo, useSetores, useTotaisDoPainel } from '../../../../lib/hooks';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { BlocoDoPainel } from './BlocoDoPainel';
+import { SUBTITULO_DO_BLOCO } from './subtitulosDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
 import { modeloResultado } from './modelosDosBlocos';
 import { chaveDoBloco, estadoDaFonte, resumoDoBloco, rotuloDoSetor } from './resumosDoPainel';
@@ -36,6 +37,7 @@ export function CorpoResultado({ recolhido, aoAlternar, controles, indiceDeChega
       bloco="resultado"
       titulo={def.titulo}
       rotulo={def.rotulo}
+      subtitulo={SUBTITULO_DO_BLOCO.resultado}
       destino={destino}
       recolhido={recolhido}
       aoAlternar={aoAlternar}
