@@ -88,7 +88,7 @@ test(`7.1: cargo só com Consultor — a barra tem ${ROTULOS_SO_CONSULTOR.length
   await prepararRede(page, SO_CONSULTOR);
 
   await page.goto('/empresa');
-  await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Painel' })).toBeVisible();
 
   const nav = page.locator('[data-nav-empresa]');
   await expect(nav.locator('a')).toHaveCount(ROTULOS_SO_CONSULTOR.length);
@@ -143,7 +143,7 @@ test('7.1: cargo sem nenhum verbo de módulo — as DOZE rotas de módulo caem n
 
   // ÂNCORA POSITIVA, no fim: o Painel realmente monta (D2 — ele é visível para
   // todo membro). Sem ela, doze redirects para uma tela quebrada passariam.
-  await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Painel' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Contratos' })).toHaveCount(0);
 });
 

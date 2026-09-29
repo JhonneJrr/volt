@@ -57,5 +57,5 @@ test('concluir o onboarding "criar-empresa" leva ao painel de empresa, não a /g
   await page.getByRole('button', { name: 'Criar empresa' }).click();
 
   await expect(page).toHaveURL(/\/empresa$/);
-  await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Painel' })).toBeVisible();
 });
