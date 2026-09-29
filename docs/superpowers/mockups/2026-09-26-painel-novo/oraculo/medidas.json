@@ -1,0 +1,608 @@
+{
+ "claro-1280": {
+  "scrollH": 2691,
+  "fimBlocos": 2541,
+  "appW": 1280,
+  "gradeW": 1232,
+  "gradeLeft": 24,
+  "rioW": 866,
+  "rioH": 299,
+  "hojeH": 381,
+  "blocos": [
+   {
+    "id": "resultado-caixa",
+    "top": 554,
+    "left": 24,
+    "w": 1232,
+    "h": 403,
+    "right": 1256
+   },
+   {
+    "id": "caixa",
+    "top": 969,
+    "left": 24,
+    "w": 728,
+    "h": 424,
+    "right": 752
+   },
+   {
+    "id": "resultado",
+    "top": 969,
+    "left": 764,
+    "w": 492,
+    "h": 412,
+    "right": 1256
+   },
+   {
+    "id": "comercial",
+    "top": 1405,
+    "left": 24,
+    "w": 509,
+    "h": 390,
+    "right": 533
+   },
+   {
+    "id": "vendas",
+    "top": 1405,
+    "left": 545,
+    "w": 319,
+    "h": 306,
+    "right": 865
+   },
+   {
+    "id": "contratos",
+    "top": 1405,
+    "left": 877,
+    "w": 379,
+    "h": 363,
+    "right": 1256
+   },
+   {
+    "id": "faturamento",
+    "top": 1806,
+    "left": 24,
+    "w": 365,
+    "h": 348,
+    "right": 389
+   },
+   {
+    "id": "suporte",
+    "top": 1806,
+    "left": 401,
+    "w": 345,
+    "h": 366,
+    "right": 746
+   },
+   {
+    "id": "orcamento",
+    "top": 1806,
+    "left": 758,
+    "w": 498,
+    "h": 292,
+    "right": 1256
+   },
+   {
+    "id": "consultor",
+    "top": 2184,
+    "left": 24,
+    "w": 1232,
+    "h": 159,
+    "right": 1256
+   },
+   {
+    "id": "fita",
+    "top": 2355,
+    "left": 24,
+    "w": 1232,
+    "h": 186,
+    "right": 1256
+   }
+  ],
+  "fontes": "Inter400,Inter500,Inter600,Inter700,JetBrains Mono400,JetBrains Mono500,JetBrains Mono600,JetBrains Mono700,Sora600"
+ },
+ "claro-1440": {
+  "scrollH": 2709,
+  "fimBlocos": 2559,
+  "appW": 1440,
+  "gradeW": 1392,
+  "gradeLeft": 24,
+  "rioW": 1026,
+  "rioH": 354,
+  "hojeH": 370,
+  "blocos": [
+   {
+    "id": "resultado-caixa",
+    "top": 543,
+    "left": 24,
+    "w": 1392,
+    "h": 458,
+    "right": 1416
+   },
+   {
+    "id": "caixa",
+    "top": 1013,
+    "left": 24,
+    "w": 824,
+    "h": 424,
+    "right": 848
+   },
+   {
+    "id": "resultado",
+    "top": 1013,
+    "left": 860,
+    "w": 556,
+    "h": 321,
+    "right": 1416
+   },
+   {
+    "id": "comercial",
+    "top": 1449,
+    "left": 24,
+    "w": 578,
+    "h": 323,
+    "right": 602
+   },
+   {
+    "id": "vendas",
+    "top": 1449,
+    "left": 614,
+    "w": 365,
+    "h": 306,
+    "right": 979
+   },
+   {
+    "id": "contratos",
+    "top": 1449,
+    "left": 991,
+    "w": 425,
+    "h": 363,
+    "right": 1416
+   },
+   {
+    "id": "faturamento",
+    "top": 1824,
+    "left": 24,
+    "w": 411,
+    "h": 348,
+    "right": 435
+   },
+   {
+    "id": "suporte",
+    "top": 1824,
+    "left": 447,
+    "w": 391,
+    "h": 366,
+    "right": 838
+   },
+   {
+    "id": "orcamento",
+    "top": 1824,
+    "left": 850,
+    "w": 566,
+    "h": 292,
+    "right": 1416
+   },
+   {
+    "id": "consultor",
+    "top": 2202,
+    "left": 24,
+    "w": 1392,
+    "h": 159,
+    "right": 1416
+   },
+   {
+    "id": "fita",
+    "top": 2373,
+    "left": 24,
+    "w": 1392,
+    "h": 186,
+    "right": 1416
+   }
+  ],
+  "fontes": "Inter400,Inter500,Inter600,Inter700,JetBrains Mono400,JetBrains Mono500,JetBrains Mono600,JetBrains Mono700,Sora600"
+ },
+ "claro-1920": {
+  "scrollH": 2722,
+  "fimBlocos": 2572,
+  "appW": 1480,
+  "gradeW": 1432,
+  "gradeLeft": 244,
+  "rioW": 1066,
+  "rioH": 367,
+  "hojeH": 370,
+  "blocos": [
+   {
+    "id": "resultado-caixa",
+    "top": 543,
+    "left": 244,
+    "w": 1432,
+    "h": 472,
+    "right": 1676
+   },
+   {
+    "id": "caixa",
+    "top": 1027,
+    "left": 244,
+    "w": 848,
+    "h": 424,
+    "right": 1092
+   },
+   {
+    "id": "resultado",
+    "top": 1027,
+    "left": 1104,
+    "w": 572,
+    "h": 321,
+    "right": 1676
+   },
+   {
+    "id": "comercial",
+    "top": 1463,
+    "left": 244,
+    "w": 595,
+    "h": 323,
+    "right": 839
+   },
+   {
+    "id": "vendas",
+    "top": 1463,
+    "left": 851,
+    "w": 377,
+    "h": 306,
+    "right": 1227
+   },
+   {
+    "id": "contratos",
+    "top": 1463,
+    "left": 1239,
+    "w": 437,
+    "h": 363,
+    "right": 1676
+   },
+   {
+    "id": "faturamento",
+    "top": 1838,
+    "left": 244,
+    "w": 422,
+    "h": 348,
+    "right": 666
+   },
+   {
+    "id": "suporte",
+    "top": 1838,
+    "left": 678,
+    "w": 402,
+    "h": 366,
+    "right": 1081
+   },
+   {
+    "id": "orcamento",
+    "top": 1838,
+    "left": 1093,
+    "w": 583,
+    "h": 292,
+    "right": 1676
+   },
+   {
+    "id": "consultor",
+    "top": 2216,
+    "left": 244,
+    "w": 1432,
+    "h": 159,
+    "right": 1676
+   },
+   {
+    "id": "fita",
+    "top": 2386,
+    "left": 244,
+    "w": 1432,
+    "h": 186,
+    "right": 1676
+   }
+  ],
+  "fontes": "Inter400,Inter500,Inter600,Inter700,JetBrains Mono400,JetBrains Mono500,JetBrains Mono600,JetBrains Mono700,Sora600"
+ },
+ "escuro-1280": {
+  "scrollH": 2691,
+  "fimBlocos": 2541,
+  "appW": 1280,
+  "gradeW": 1232,
+  "gradeLeft": 24,
+  "rioW": 866,
+  "rioH": 299,
+  "hojeH": 381,
+  "blocos": [
+   {
+    "id": "resultado-caixa",
+    "top": 554,
+    "left": 24,
+    "w": 1232,
+    "h": 403,
+    "right": 1256
+   },
+   {
+    "id": "caixa",
+    "top": 969,
+    "left": 24,
+    "w": 728,
+    "h": 424,
+    "right": 752
+   },
+   {
+    "id": "resultado",
+    "top": 969,
+    "left": 764,
+    "w": 492,
+    "h": 412,
+    "right": 1256
+   },
+   {
+    "id": "comercial",
+    "top": 1405,
+    "left": 24,
+    "w": 509,
+    "h": 390,
+    "right": 533
+   },
+   {
+    "id": "vendas",
+    "top": 1405,
+    "left": 545,
+    "w": 319,
+    "h": 306,
+    "right": 865
+   },
+   {
+    "id": "contratos",
+    "top": 1405,
+    "left": 877,
+    "w": 379,
+    "h": 363,
+    "right": 1256
+   },
+   {
+    "id": "faturamento",
+    "top": 1806,
+    "left": 24,
+    "w": 365,
+    "h": 348,
+    "right": 389
+   },
+   {
+    "id": "suporte",
+    "top": 1806,
+    "left": 401,
+    "w": 345,
+    "h": 366,
+    "right": 746
+   },
+   {
+    "id": "orcamento",
+    "top": 1806,
+    "left": 758,
+    "w": 498,
+    "h": 292,
+    "right": 1256
+   },
+   {
+    "id": "consultor",
+    "top": 2184,
+    "left": 24,
+    "w": 1232,
+    "h": 159,
+    "right": 1256
+   },
+   {
+    "id": "fita",
+    "top": 2355,
+    "left": 24,
+    "w": 1232,
+    "h": 186,
+    "right": 1256
+   }
+  ],
+  "fontes": "Inter400,Inter500,Inter600,Inter700,JetBrains Mono400,JetBrains Mono500,JetBrains Mono600,JetBrains Mono700,Sora600"
+ },
+ "escuro-1440": {
+  "scrollH": 2709,
+  "fimBlocos": 2559,
+  "appW": 1440,
+  "gradeW": 1392,
+  "gradeLeft": 24,
+  "rioW": 1026,
+  "rioH": 354,
+  "hojeH": 370,
+  "blocos": [
+   {
+    "id": "resultado-caixa",
+    "top": 543,
+    "left": 24,
+    "w": 1392,
+    "h": 458,
+    "right": 1416
+   },
+   {
+    "id": "caixa",
+    "top": 1013,
+    "left": 24,
+    "w": 824,
+    "h": 424,
+    "right": 848
+   },
+   {
+    "id": "resultado",
+    "top": 1013,
+    "left": 860,
+    "w": 556,
+    "h": 321,
+    "right": 1416
+   },
+   {
+    "id": "comercial",
+    "top": 1449,
+    "left": 24,
+    "w": 578,
+    "h": 323,
+    "right": 602
+   },
+   {
+    "id": "vendas",
+    "top": 1449,
+    "left": 614,
+    "w": 365,
+    "h": 306,
+    "right": 979
+   },
+   {
+    "id": "contratos",
+    "top": 1449,
+    "left": 991,
+    "w": 425,
+    "h": 363,
+    "right": 1416
+   },
+   {
+    "id": "faturamento",
+    "top": 1824,
+    "left": 24,
+    "w": 411,
+    "h": 348,
+    "right": 435
+   },
+   {
+    "id": "suporte",
+    "top": 1824,
+    "left": 447,
+    "w": 391,
+    "h": 366,
+    "right": 838
+   },
+   {
+    "id": "orcamento",
+    "top": 1824,
+    "left": 850,
+    "w": 566,
+    "h": 292,
+    "right": 1416
+   },
+   {
+    "id": "consultor",
+    "top": 2202,
+    "left": 24,
+    "w": 1392,
+    "h": 159,
+    "right": 1416
+   },
+   {
+    "id": "fita",
+    "top": 2373,
+    "left": 24,
+    "w": 1392,
+    "h": 186,
+    "right": 1416
+   }
+  ],
+  "fontes": "Inter400,Inter500,Inter600,Inter700,JetBrains Mono400,JetBrains Mono500,JetBrains Mono600,JetBrains Mono700,Sora600"
+ },
+ "escuro-1920": {
+  "scrollH": 2722,
+  "fimBlocos": 2572,
+  "appW": 1480,
+  "gradeW": 1432,
+  "gradeLeft": 244,
+  "rioW": 1066,
+  "rioH": 367,
+  "hojeH": 370,
+  "blocos": [
+   {
+    "id": "resultado-caixa",
+    "top": 543,
+    "left": 244,
+    "w": 1432,
+    "h": 472,
+    "right": 1676
+   },
+   {
+    "id": "caixa",
+    "top": 1027,
+    "left": 244,
+    "w": 848,
+    "h": 424,
+    "right": 1092
+   },
+   {
+    "id": "resultado",
+    "top": 1027,
+    "left": 1104,
+    "w": 572,
+    "h": 321,
+    "right": 1676
+   },
+   {
+    "id": "comercial",
+    "top": 1463,
+    "left": 244,
+    "w": 595,
+    "h": 323,
+    "right": 839
+   },
+   {
+    "id": "vendas",
+    "top": 1463,
+    "left": 851,
+    "w": 377,
+    "h": 306,
+    "right": 1227
+   },
+   {
+    "id": "contratos",
+    "top": 1463,
+    "left": 1239,
+    "w": 437,
+    "h": 363,
+    "right": 1676
+   },
+   {
+    "id": "faturamento",
+    "top": 1838,
+    "left": 244,
+    "w": 422,
+    "h": 348,
+    "right": 666
+   },
+   {
+    "id": "suporte",
+    "top": 1838,
+    "left": 678,
+    "w": 402,
+    "h": 366,
+    "right": 1081
+   },
+   {
+    "id": "orcamento",
+    "top": 1838,
+    "left": 1093,
+    "w": 583,
+    "h": 292,
+    "right": 1676
+   },
+   {
+    "id": "consultor",
+    "top": 2216,
+    "left": 244,
+    "w": 1432,
+    "h": 159,
+    "right": 1676
+   },
+   {
+    "id": "fita",
+    "top": 2386,
+    "left": 244,
+    "w": 1432,
+    "h": 186,
+    "right": 1676
+   }
+  ],
+  "fontes": "Inter400,Inter500,Inter600,Inter700,JetBrains Mono400,JetBrains Mono500,JetBrains Mono600,JetBrains Mono700,Sora600"
+ }
+}
