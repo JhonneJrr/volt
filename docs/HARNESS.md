@@ -659,6 +659,20 @@ sem totais/fios, mini-visuais ausentes. O dono viu na produção.
 Causas: mockup aprovado não era contrato; spec sem estrutura; nenhum passo
 comparou captura com captura; revisor nunca viu a imagem; portão só verde/vermelho.
 
+**2º incidente (29/09, mesmo Painel novo, DEPOIS da §14 existir):** a etapa 1
+de correção foi despachada com brief que dizia "aproximar" o mockup B2 e "usar
+tokens equivalentes do Volt". O executor reescreveu cada peça no olho e nunca
+abriu o HTML/CSS do B2 como fonte. Dono, ao ver no ar: "não reutilizou o design
+escolhido do B2", "algumas coisas ficaram apertadas", "espaço solto pelo app".
+Causas: (1) brief com verbo de aproximação em vez de porte; (2) mockup desenhado
+para ~1400 px e app com shell útil de ~1120 px: o executor encolheu larguras em
+~20% sem regra, gerando aperto; (3) nada exigia que as linhas do mosaico se
+completassem, sobrou vazio ao lado de bloco sozinho; (4) comparação por captura
+em um só viewport e com dado mock diferente do mockup, e a "meta" só media altura
+da página, não aperto nem vazio; (5) o orquestrador aceitou "as metas foram
+atingidas" sem ver a imagem: a etapa 1 foi publicada só com o resumo do executor
++ captura do topo. Regras H–M abaixo.
+
 **Regras (valem para toda fase de UI com mockup aprovado):**
 
 - **A. Mockup aprovado = CONTRATO VISUAL.** A spec tem seção obrigatória
@@ -669,7 +683,8 @@ comparou captura com captura; revisor nunca viu a imagem; portão só verde/verm
   sem listar o que muda e o que NÃO muda. Desvio deliberado = `AskUserQuestion`.
 - **B. Captura-oráculo** antes da 1ª tarefa de UI: capturas do mockup (topo +
   full-page, 1440x900 e um viewport móvel) em
-  `docs/superpowers/mockups/<fase>/oraculo/`, **commitadas**.
+  `docs/superpowers/mockups/<fase>/oraculo/`, **commitadas** (viewports
+  ampliados pela regra K).
 - **C. Plano:** (i) tarefa de ESTRUTURA logo cedo (grade/layout) com meta
   mensurável, verificada por captura ao lado do oráculo; (ii) tarefa final de
   "conferência visual": recaptura o app (rede mockada) e entrega relatório de
@@ -683,26 +698,66 @@ comparou captura com captura; revisor nunca viu a imagem; portão só verde/verm
   página, colunas, alturas de gráfico) dentro da tolerância do Contrato visual.
   Teste verde não substitui.
 - **F. Antes do push:** o orquestrador ABRE as capturas lado a lado e mostra ao
-  dono, OU declara "não conferi visualmente". Nunca "conferência é visual" sem ter feito.
+  dono, OU declara "não conferi visualmente". Nunca "conferência é visual" sem ter
+  feito. **Em fase de UI a segunda alternativa não libera o push (regra L).**
 - **G.** Direção visual nova NÃO é executada por modelo que não viu o mockup: o
   brief de implementação leva o HTML/captura e o Contrato visual, não só a spec em prosa.
+- **H. PORTE, NÃO APROXIMAÇÃO.** Brief de implementação de UI com mockup aprovado
+  usa o verbo **PORTAR**: "copie o markup e o CSS da peça X de `<arquivo>:linhas` e
+  converta em componente". Proibido "aproximar / inspirado / equivalente /
+  traduzir" sem lista do que muda. O HTML/CSS do mockup é a FONTE: valores (px,
+  gaps, font-size, letter-spacing, cores) são copiados tal qual; token do sistema
+  só onde o valor é idêntico.
+- **I. LARGURA DISPONÍVEL.** O Contrato visual declara a **largura de projeto** do
+  mockup e a **largura útil real** do app (com shell). Quando divergem, PROIBIDO
+  encolher tipografia/padding do mockup: ajusta-se a largura-base/breakpoint de
+  cada bloco ao mínimo que o conteúdo do mockup exige, e o bloco que não couber
+  ocupa a linha inteira. Meta de "sem aperto": texto que no mockup fica em 1 linha
+  continua em 1 linha; número-líder nunca cortado.
+- **J. SEM ESPAÇO SOLTO.** Layout em grade/mosaico tem regra explícita de
+  preenchimento: toda linha se completa (itens crescem), item sozinho não deixa
+  vazio ao lado, bloco escondido/recolhido re-flui sem buraco. Meta mensurável:
+  vazio à direita **≤ 24 px por linha** em 1280, 1440 e 1920.
+- **K. CAPTURA JUSTA.** A conferência visual usa (i) os MESMOS dados do mockup no
+  mock do app, (ii) **≥ 3 viewports** (1280, 1440, 1920) e um móvel se o mockup
+  tiver, (iii) metas de estrutura + **aperto + vazio**, não só altura da página.
+- **L. VER ANTES DE PUBLICAR (endurece F).** O orquestrador LÊ (Read) as capturas
+  do app e do mockup lado a lado e escreve, no relatório ao dono, **3 diferenças
+  visíveis que ele mesmo enxergou**. O resumo do executor ("metas atingidas") NÃO
+  substitui olhar. Sem isso, não há push de fase de UI.
+- **M. Divergência apontada pelo dono depois de publicado:** o conserto NÃO repete
+  o método que falhou. Primeiro DIAGNOSTICAR com captura lado a lado (executor
+  read-only, molde 14.1), depois re-despachar com PORTE literal (regra H).
 
 ### 14.1 Molde de despacho — Conferência visual
 
 ```
 Tarefa: CONFERÊNCIA VISUAL da fase <fase>. Não altere código; só meça e reporte.
 Oráculo (mockup aprovado): <caminho das capturas em .../oraculo/>  e HTML <caminho>
+Largura de projeto do mockup: <N px>   Largura útil real do app (com shell): <N px>
+  (se divergem: tipografia/padding do mockup NÃO encolhem; reporte onde houve encolhimento)
 App (rede mockada): recapture com <comando/spec>; salve em <pasta de saída>
-Viewports: 1440x900 (topo + full-page) e <móvel, ex. 390x844>
+Dados: o mock do app usa os MESMOS dados do mockup (<arquivo/fixture>); se não usar, reporte.
+Viewports: 1280, 1440 e 1920 (topo + full-page) e <móvel, ex. 390x844, se o mockup tiver>
 Contrato visual: <caminho da spec, seção "Contrato visual">
-Metas mensuráveis (valor-alvo ± tolerância):
+Metas mensuráveis (valor-alvo ± tolerância), por viewport:
   - altura total da página: <N px> ± <T>
   - colunas por linha (por bloco): <...>
   - altura mínima dos gráficos: <...>
   - <blocos/mini-visuais que DEVEM existir>
+  - APERTO: todo texto que no mockup fica em 1 linha continua em 1 linha; número-líder
+    sem corte (liste cada violação com seletor e medida)
+  - VAZIO: espaço vazio à direita de cada linha do mosaico <= 24 px (liste cada linha
+    acima disso com a medida); bloco sozinho na linha sem vazio ao lado
+  - FIDELIDADE: font-size, gaps, padding, letter-spacing e cores das peças iguais ao
+    CSS do mockup (<arquivo>:linhas); liste cada valor diferente
 Abra as DUAS imagens e compare; citação/medida que não bata literalmente invalida o achado.
-Formato do relatório: tabela | bloco | mockup (medida) | app (medida) | delta | ok/diverge |
+Formato do relatório: tabela | bloco | viewport | mockup (medida) | app (medida) | delta | ok/diverge |
   seguida das top-<N> divergências visuais por gravidade, cada uma com caminho da
   captura. Termine com: "dentro da tolerância: sim/não". Sem sugestão de conserto.
 Sem commit, sem trailer.
+
+--- Preenchido pelo ORQUESTRADOR ao receber o relatório (regra L; sem isto, sem push) ---
+Capturas lidas (Read): <caminhos app + mockup>
+3 diferenças visíveis que EU enxerguei: 1) <...>  2) <...>  3) <...>
 ```

@@ -237,8 +237,8 @@ projeto já validou nas Fases 21 e 22. Invoque **antes** de agir, não depois.
 
 **O companheiro visual do brainstorming** (mockups num navegador) vale quando a
 pergunta é visual (o dono decide sentindo); ofereça só na primeira genuinamente visual.
-🔴 **Mockup aprovado = contrato visual** (`docs/HARNESS.md` §14): spec com "Contrato
-visual" mensurável; captura do app ao lado do oráculo ANTES de publicar, ou diga "não conferi".
+🔴 **Mockup aprovado = contrato visual** (`docs/HARNESS.md` §14): PORTAR o HTML/CSS do
+mockup, sem "aproximar"; sem espaço solto; VER as capturas lado a lado antes de publicar.
 
 ## graphify
 
