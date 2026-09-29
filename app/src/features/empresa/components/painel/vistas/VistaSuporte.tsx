@@ -34,7 +34,8 @@ export function VistaSuporte({
 }: PropsDeVista<ModeloSuporte> & { marcaDeHoje: ReactNode }) {
   const menos = useMenosMovimento();
   const pct = m?.pctNoSla ?? null;
-  const pulsa = m !== null && m.emRisco > 0 && !menos;
+  const temRisco = m !== null && m.emRisco > 0;
+  const pulsa = temRisco && !menos;
   const noPrazo = m?.segmentos.find((s) => s.id === 'no_prazo')?.quantidade ?? 0;
   const aguardando = m?.segmentos.find((s) => s.id === 'pausado')?.quantidade ?? 0;
   const num = (v: number | undefined) => (m === null || v === undefined ? <EsqueletoDeTexto largura="3ch" /> : formatarInteiro(v));
@@ -68,7 +69,7 @@ export function VistaSuporte({
               rotulo="Em risco"
               classe="v-ale"
               deHoje={marcaDeHoje}
-              led={pulsa ? <i className="led" style={{ '--fase': `${atrasoDoPulso(Date.now(), 2400)}ms` } as CSSProperties} aria-hidden="true" /> : undefined}
+              led={temRisco ? <i className="led" style={{ '--fase': `${atrasoDoPulso(Date.now(), 2400)}ms` } as CSSProperties} aria-hidden="true" /> : undefined}
               valor={num(m?.emRisco)}
             />
           </div>

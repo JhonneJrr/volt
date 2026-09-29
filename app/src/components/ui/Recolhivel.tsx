@@ -259,6 +259,18 @@ function LinhaDeResumo({
   const texto =
     resumo.estado === 'pronto' ? resumo.texto : resumo.estado === 'erro' ? 'não consegui apurar agora' : 'apurando…';
   const partes = resumo.estado === 'pronto' ? partesDoResumo(texto, chave?.texto ?? null) : null;
+  const conteudo =
+    partes !== null && chave !== null ? (
+      <>
+        {partes.antes}
+        <m.strong layoutId={chave.layoutId} transition={MOLA_FIRME} className="font-semibold text-text-primary">
+          {partes.chave}
+        </m.strong>
+        {partes.depois}
+      </>
+    ) : (
+      texto
+    );
   return (
     <p
       data-resumo={bloco}
@@ -271,17 +283,7 @@ function LinhaDeResumo({
         )
       }
     >
-      {partes !== null && chave !== null ? (
-        <>
-          {partes.antes}
-          <m.strong layoutId={chave.layoutId} transition={MOLA_FIRME} className="font-semibold text-text-primary">
-            {partes.chave}
-          </m.strong>
-          {partes.depois}
-        </>
-      ) : (
-        texto
-      )}
+      {classe !== undefined ? <span className="desl">{conteudo}</span> : conteudo}
     </p>
   );
 }

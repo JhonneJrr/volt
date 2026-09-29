@@ -43,14 +43,14 @@ const CORPOS: Readonly<Record<Exclude<IdDoBloco, 'resultado_caixa'>, ComponentTy
 const LARGURA_DE_PROJETO = 1392;
 const MOSAICO: Readonly<Record<IdDoBloco, { base: number | null; minimo: number; cresce: number }>> = {
   resultado_caixa: { base: null, minimo: 0, cresce: 1 },
-  caixa: { base: 620, minimo: 520, cresce: 3 },
+  caixa: { base: 620, minimo: 620, cresce: 3 },
   resultado: { base: 420, minimo: 340, cresce: 2 },
-  comercial: { base: 480, minimo: 340, cresce: 3 },
-  vendas: { base: 300, minimo: 280, cresce: 2 },
-  contratos: { base: 360, minimo: 300, cresce: 2 },
-  faturamento: { base: 340, minimo: 300, cresce: 2 },
-  suporte: { base: 320, minimo: 280, cresce: 2 },
-  orcamento: { base: 460, minimo: 340, cresce: 3 },
+  comercial: { base: 480, minimo: 410, cresce: 3 },
+  vendas: { base: 300, minimo: 320, cresce: 2 },
+  contratos: { base: 360, minimo: 330, cresce: 2 },
+  faturamento: { base: 340, minimo: 330, cresce: 2 },
+  suporte: { base: 320, minimo: 310, cresce: 2 },
+  orcamento: { base: 460, minimo: 420, cresce: 3 },
   consultor: { base: null, minimo: 0, cresce: 1 },
   lancamentos: { base: null, minimo: 0, cresce: 1 },
 };

@@ -36,7 +36,7 @@ export function EstadoDoCorpo({
     );
   }
   return (
-    <Esqueleto carregando={estado.estado === 'carregando'} className="flex flex-col gap-4">
+    <Esqueleto carregando={estado.estado === 'carregando'} className="flex flex-col">
       {children}
     </Esqueleto>
   );

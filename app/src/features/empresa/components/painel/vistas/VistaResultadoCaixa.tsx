@@ -30,13 +30,13 @@ export function VistaResultadoCaixa({
   destino,
   recolhido,
   aoTentarDeNovo,
-  rotuloDoMes,
   mostrarLancar,
   verContas,
   ateRotulo,
   fimDoMes,
 }: PropsDeVista<ModeloResultadoCaixa> & {
-  rotuloDoMes: string;
+  /** Ficou por compatibilidade: o rotulo do B2 e "Saldo do mes" (o mes mora no cabecalho da pagina). */
+  rotuloDoMes?: string;
   mostrarLancar: boolean;
   verContas: boolean;
   ateRotulo?: string;
@@ -62,7 +62,7 @@ export function VistaResultadoCaixa({
             variante="hero"
             indice="a"
             tom={m !== null && m.saldo.valor < 0 ? 'neg' : 'pos'}
-            rotulo={`Saldo de ${rotuloDoMes}`}
+            rotulo="Saldo do mês"
             destino={destino}
             metrica="saldo_do_mes"
             idDaChave={idDaChave('resultado_caixa')}

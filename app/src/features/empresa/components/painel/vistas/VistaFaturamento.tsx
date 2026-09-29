@@ -68,9 +68,6 @@ export function VistaFaturamento({
               <LinhaDeVariacao {...m.variacao} />
             </span>
           ) : null}
-          {m === null ? null : <span className="kpi-nota">
-              <span className="desl">{plural(m.faturas, 'fatura', 'faturas')}</span>
-            </span>}
         </NumeroLider>
         <div className="razao">
           {m?.aFaturarNoMes ? (

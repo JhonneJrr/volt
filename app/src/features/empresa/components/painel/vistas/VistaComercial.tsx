@@ -5,7 +5,6 @@ import type { ReactNode } from 'react';
 import { EsqueletoDeTexto } from '../../../../../components/ui';
 import { FunilDoPainel } from '../../graficos/FunilDoPainel';
 import { LinhaDeRazao } from '../../terminal/LinhaDeRazao';
-import { LinhaDeVariacao } from '../../terminal/LinhaDeVariacao';
 import { NumeroLider } from '../../terminal/NumeroLider';
 import { SecRot } from '../../terminal/SecRot';
 import { idDaChave } from '../blocoDoPainelTipos';
@@ -62,14 +61,12 @@ export function VistaComercial({
             classe="v-pos"
             antes={m === null ? undefined : plural(m.ganhos.quantidade, 'negócio', 'negócios')}
             valor={<ValorVivo numero={m?.ganhos.valor ?? null} metrica="ganhos_no_mes" segueOMes testId="painel-comercial-ganhos" />}
-            variacao={m?.variacoes.ganhos ? <LinhaDeVariacao {...m.variacoes.ganhos} curta /> : undefined}
           />
           <LinhaDeRazao
             indice="c"
             rotulo="Taxa de ganho"
             antes={m === null || m.taxa === null ? undefined : `${m.ganhos.quantidade} de ${m.ganhos.quantidade + m.perdidos}`}
             valor={m === null ? <EsqueletoDeTexto largura="5ch" /> : <span data-segue-o-mes>{formatarPercentual(m.taxa)}</span>}
-            variacao={m?.variacoes.taxa ? <LinhaDeVariacao {...m.variacoes.taxa} curta /> : undefined}
           />
         </div>
       </div>

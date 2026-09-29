@@ -56,7 +56,7 @@ test('9.1: bloco 1 carregando -- a mesma grade com esqueleto, e NENHUM "R$" fabr
   }));
   // ANCORA: o esqueleto esta la (aria-busy) e o rotulo do lider tambem.
   expect(html).toContain('aria-busy="true"');
-  expect(html).toContain('Saldo de Setembro de 2026');
+  expect(html).toContain('Saldo do mês');
   expect(html).not.toContain('R$');
   // Fix round 1 (achado do revisor): as linhas de texto gateadas por verbo
   // que o vinculo ALCANCA (aqui, ver_contas + ver_dre_analises, os dois em

@@ -44,7 +44,8 @@ export function ItemDoHoje({
   atravessou: number | null;
 }) {
   const menos = useMenosMovimento();
-  const pulsa = item.id === 'suporte.sla_em_risco' && !resolvido && !menos;
+  //  O LED existe sempre (B2: parado e apagado em "menos movimento", o CSS corta a animacao).
+  const pulsa = item.id === 'suporte.sla_em_risco' && !resolvido;
   //  Onda final (achado do Codex, mesmo defeito do BlocoDoPainel): com menos
   //  movimento, a faixa Hoje também aparece pronta -- ver `entradaDaCascata`.
   const entrada = entradaDaCascata(menos, indice * PASSO_DA_CASCATA_MS);

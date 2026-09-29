@@ -51,7 +51,7 @@ test('9.3: orcamento sem centro -- "Nenhum orcamento para setembro. Planejar", s
   expect(html).not.toContain('painel-orcamento-lider');
 });
 
-test('6.5/6.0a: comercial -- em aberto e funil DE HOJE (marca, sem variacao), ganhos e taxa do mes com variacao', () => {
+test('6.5/6.0a: comercial -- em aberto e funil DE HOJE (marca, sem variacao), ganhos e taxa do mes SEM linha de variacao (B2)', () => {
   const html = renderizar(createElement(VistaComercial, {
     ...base, estado: PRONTO, modelo: modeloComercial(resumoComercialExemplo()),
     marcaDeHoje: createElement(MarcaDeHoje, { hoje: '2026-09-27', mesAtivo: { ano: 2026, mes: 9 } }),
@@ -60,7 +60,10 @@ test('6.5/6.0a: comercial -- em aberto e funil DE HOJE (marca, sem variacao), ga
   expect(html).toContain('HOJE · 27/09');
   // Taxa de ganho: 3 ganhos e 1 perdida.
   expect(html).toContain('75,0%');
-  expect(html).toContain('p.p.');
+  //  B2 (canvas Claro-3): as linhas (b) e (c) do Comercial nao levam variacao -- o "3 de 4" da taxa e o "3 negocios" ficam no lugar dela.
+  expect(html).not.toContain('data-variacao');
+  expect(html).toContain('3 de 4');
+  expect(html).toContain('3 negócios');
   // 🔴 O `data-segue-o-mes` mora no WRAPPER do numero: ancora ONDE ele aparece,
   // nao so que aparece em algum lugar da pagina -- trocar `segueOMes` entre o
   // lider "em aberto" (de hoje) e os ganhos/taxa (do mes) ficaria verde sem
