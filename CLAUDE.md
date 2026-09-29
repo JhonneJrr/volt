@@ -43,8 +43,7 @@ DO PROJETO PRECISA seguir o modelo de mercado atual"**.
 
 ## Teto deste arquivo: 280 linhas
 
-Este arquivo é lido **em toda sessão, antes de qualquer coisa** — cada linha aqui
-é imposto permanente de contexto. Por isso ele tem teto.
+Lido **em toda sessão, antes de tudo**: cada linha é imposto permanente de contexto.
 
 **Sempre que for escrever aqui, confira o tamanho antes** (`wc -l CLAUDE.md`).
 Passando de 280 linhas, arquive antes de acrescentar:
@@ -225,7 +224,7 @@ projeto já validou nas Fases 21 e 22. Invoque **antes** de agir, não depois.
 |---|---|
 | "vamos construir/mudar X", ideia ainda aberta | `superpowers:brainstorming` → termina num spec em `docs/superpowers/specs/` |
 | spec pronto, falta o passo a passo | `superpowers:writing-plans` → plano em `docs/superpowers/plans/` |
-| plano pronto, hora de executar | `superpowers:subagent-driven-development` (um subagente por tarefa + revisão entre elas) |
+| plano pronto, hora de executar | `superpowers:subagent-driven-development` (um subagente por tarefa + revisão entre elas; **fase de UI: dono de tela, `HARNESS.md` §15**) |
 | "está com bug", "não funciona" | `superpowers:systematic-debugging` — causa raiz **antes** de qualquer fix |
 | revisar código próprio ou de terceiros | `superpowers:requesting-code-review` |
 
@@ -239,6 +238,7 @@ projeto já validou nas Fases 21 e 22. Invoque **antes** de agir, não depois.
 pergunta é visual (o dono decide sentindo); ofereça só na primeira genuinamente visual.
 🔴 **Mockup aprovado = contrato visual** (`docs/HARNESS.md` §14): PORTAR o HTML/CSS do
 mockup, sem "aproximar"; sem espaço solto; VER as capturas lado a lado antes de publicar.
+**Fase de UI: UM dono por tela, sem SDD em tarefa pequena; portão visual antes do de testes** (§15).
 
 ## graphify
 

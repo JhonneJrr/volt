@@ -761,3 +761,60 @@ Sem commit, sem trailer.
 Capturas lidas (Read): <caminhos app + mockup>
 3 diferenças visíveis que EU enxerguei: 1) <...>  2) <...>  3) <...>
 ```
+
+---
+
+## 15. Fase de UI não usa SDD por tarefa pequena (29/09)
+
+**Evidência (Painel novo):** 24 tarefas SDD, cada uma com revisão, passaram teste e
+código; o publicado divergiu do mockup aprovado (coluna única em tiras, hero
+espremido, faixa Hoje sem totais/fios). Causas do SDD no front: (1) ninguém é dono
+da página inteira (grade, densidade, ritmo e hierarquia atravessam todas as
+tarefas); (2) a revisão confere código, não aparência; (3) prosa de spec perde
+layout; (4) teste de browser preso ao DOM gera rodada de conserto a cada mudança
+legítima de UI.
+
+**Regra:** fase de UI com mockup aprovado NÃO é fatiada em tarefas SDD pequenas.
+Sobrepõe a regra C da §14 (tarefa de estrutura + tarefa final de conferência).
+
+- **a. Design ANTES.** Claude Design/sync quando houver design system; senão o
+  mockup HTML aprovado. Sem design aprovado, não há fase de UI.
+- **b. UM implementador (Sonnet) é dono de uma TELA ou REGIÃO GRANDE inteira** e
+  PORTA o mockup (regra H da §14).
+- **c. Portão visual por região, ANTES do portão de testes:** captura do app ao
+  lado do oráculo em >= 3 viewports (regras I-K). O orquestrador LÊ as capturas
+  (regra L).
+- **d. Revisão de UI = divergências visuais concretas vs oráculo** (lista com
+  captura e medida), não conformidade de código.
+- **e. SDD por tarefa continua** para o que tem teste objetivo: migration, RPC,
+  regra de negócio, `lib/`.
+- **f. Teste de browser:** um de fumaça por tela + os que guardam comportamento.
+  Teste que só confere layout/texto de UI vira captura de oráculo ou é cortado
+  (lista ao dono ANTES de apagar).
+- **g. Fase mista (dados + UI):** o plano separa duas trilhas: dados em SDD, UI em
+  "dono de tela". A UI só começa contra o contrato de dados já fechado.
+
+### 15.1 Molde de brief — Dono de tela
+
+```
+Tarefa: você é DONO da tela/região <nome> inteira. PORTE o mockup; não aproxime.
+Tela/região: <rota + região, ex. /empresa/painel, mosaico + hero + faixa Hoje>
+Mockup (fonte, HTML/CSS): <caminho>   Oráculo (capturas): <pasta oraculo/>
+Design system/canvas: <link do canvas ou "nenhum">
+Contrato visual (spec <caminho>, seção "Contrato visual"):
+  - largura de projeto do mockup <N px>; largura útil do app <N px>
+  - colunas por linha / larguras por bloco: <...>
+  - alturas (página, gráficos, hero): <N px> ± <T>
+  - tolerâncias: vazio à direita <= 24 px/linha; texto de 1 linha continua em 1 linha
+O que copiar de onde (PORTE literal, valores tal qual):
+  - <peça> <- <arquivo do mockup>:<linhas>
+  - <peça> <- <arquivo>:<linhas>
+Componentes reais a REUTILIZAR: <lista com caminho>
+NÃO tocar: <arquivos/pastas/serviços/testes fora da tela>
+Preservar: dados, hooks, contratos e testids reais: <lista>
+Viewports e metas mensuráveis: 1280, 1440, 1920 (+ <móvel>) — <metas por viewport>
+Dados do mock do app = os MESMOS do mockup (<fixture>).
+Relatório final: top-<N> diferenças vs oráculo (bloco | viewport | mockup | app |
+  delta), com caminho da captura; termine com "dentro da tolerância: sim/não".
+Commits locais (pt-br, 1 linha), SEM push, sem trailer.
+```
