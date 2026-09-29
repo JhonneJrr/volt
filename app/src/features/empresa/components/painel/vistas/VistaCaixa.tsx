@@ -136,7 +136,7 @@ export function VistaCaixa({
             <ul className="venc">
               {m.proximos.map((p) => (
                 <li key={p.id}>
-                  <Link to={p.destino} className="contents">
+                  <Link to={p.destino} className="flex min-h-11 flex-col gap-1">
                     <span className="venc-data">
                       {p.data} · {p.tipo === 'saida' ? 'pagar' : 'receber'}
                     </span>

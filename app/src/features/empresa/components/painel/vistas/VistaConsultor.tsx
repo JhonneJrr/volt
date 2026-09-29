@@ -40,7 +40,7 @@ export function VistaConsultor({
           ),
         )}
       </p>
-      <span className="flex flex-col items-end gap-2">
+      <span className="flex flex-col items-end">
         {destino !== null ? (
           <Link to={destino} className="cons-acao">
             {texto !== null ? 'Perguntar sobre isso' : 'Abrir o Consultor'} <IcUr />

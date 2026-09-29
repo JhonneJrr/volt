@@ -525,3 +525,33 @@
 [data-painel] .desl{display:block}
 [data-painel] .b-sub .desl,[data-painel] .b-res .desl,[data-painel] .rz-nota .desl,[data-painel] .kpi-nota .desl,[data-painel] .nota .desl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-painel] .b-res .desl,[data-painel] .rz-nota .desl,[data-painel] .kpi-nota .desl,[data-painel] .nota .desl{text-overflow:clip;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 34px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 34px),transparent)}
+
+/* ---------- alvo de toque de 44 px (HARNESS/spec §8.6) SEM mexer no desenho do B2 ----------
+   O mockup desenha botões de 34 px, células da régua de 26 px e a seta de 32 px. O piso do
+   projeto pede 44 px de caixa em todo controle do Painel. A saída: o ELEMENTO (que recebe o
+   toque) tem 44 px; a caixa que se VÊ é um ::before com as medidas do B2, e a margem negativa
+   devolve ao layout exatamente o espaço que o B2 ocupava. */
+[data-painel] .btn{position:relative;isolation:isolate;height:44px;margin:-5px 0;border:0;background:transparent}
+[data-painel] .btn::before{content:"";position:absolute;inset:5px 0;z-index:-1;border-radius:8px;border:1px solid var(--borda-forte);background:var(--surface);transition:background var(--duration-fast) linear}
+[data-painel] .btn:hover{background:transparent}
+[data-painel] .btn:hover::before{background:var(--surface-hover)}
+[data-painel] .seta{width:44px;margin:-5px -5px}
+[data-painel] .seta::before{inset:5px}
+[data-painel] .ib{position:relative;isolation:isolate;width:44px;height:44px;margin:-6px}
+[data-painel] .ib::before{content:"";position:absolute;inset:6px;z-index:-1;border-radius:8px}
+[data-painel] .ib:hover{background:transparent}
+[data-painel] .ib:hover::before{background:var(--sunken)}
+[data-painel] .regua button{height:44px;margin:-9px 0}
+[data-painel] .regua button::before{content:"";position:absolute;inset:9px 0;z-index:-1;border-radius:2px}
+[data-painel] .regua button:hover:not(:disabled):not([aria-current="date"]){background:transparent}
+[data-painel] .regua button:hover:not(:disabled):not([aria-current="date"])::before{background:var(--sunken)}
+[data-painel] .regua button:disabled{background:transparent}
+[data-painel] .regua button:disabled::before{background:repeating-linear-gradient(135deg,var(--grade) 0 1px,transparent 1px 5px)}
+/* o link do título e o do número: caixa de 44 px sem crescer a linha */
+[data-painel] .b-tit h2:has(a){overflow:visible}
+[data-painel] .b-tit h2:not(:has(a)){overflow:hidden;text-overflow:ellipsis}
+[data-painel] .b-tit h2 a{display:block;min-height:44px;margin:-13px 0;line-height:44px;overflow:hidden;text-overflow:ellipsis}
+[data-painel] .kpi-val a{display:inline-block;padding:6px 0;margin:-6px 0}
+[data-painel] .tab td a{display:inline-block;padding:15px 0;margin:-15px 0}
+[data-painel] .cons-acao{display:inline-flex;align-items:center;min-height:44px}
+[data-painel] .nota a{display:inline-block;padding:15px 0;margin:-15px 0}
