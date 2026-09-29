@@ -49,7 +49,7 @@ test('login bem-sucedido leva ao painel de empresa quando a conta é de trabalho
   await page.getByRole('button', { name: 'Entrar' }).click();
 
   await expect(page).toHaveURL(/\/empresa$/);
-  await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Painel' })).toBeVisible();
 });
 
 test('quem já está logado e visita /login é mandado para o painel de empresa, não para /gastos', async ({
@@ -71,7 +71,7 @@ test('rota-índice (/) leva ao painel de empresa para uma conta de trabalho', as
   await page.goto('/');
 
   await expect(page).toHaveURL(/\/empresa$/);
-  await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Painel' })).toBeVisible();
 });
 
 test('catch-all (rota desconhecida) leva ao painel de empresa para uma conta de trabalho', async ({ page }) => {
