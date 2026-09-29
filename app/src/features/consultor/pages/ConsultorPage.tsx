@@ -6,9 +6,11 @@ import { hojeLocalISO } from '../../../lib/format';
 import { ConfirmDialog } from '../../gastos/components/ConfirmDialog';
 import { useConsultor } from '../useConsultor';
 import { useInsightProativo } from '../useInsightProativo';
+import { chaveDoDia, rotuloDoDia } from '../datasDoChat';
 import { conversaParaMarkdown, baixarArquivo } from '../exportar';
 import { Composer } from '../components/Composer';
 import { Digitando } from '../components/Digitando';
+import { DivisorDeDia } from '../components/DivisorDeDia';
 import { InsightProativo } from '../components/InsightProativo';
 import { MemoriasDialog } from '../components/MemoriasDialog';
 import { MensagemBolha } from '../components/MensagemBolha';
@@ -242,15 +244,22 @@ export function ConsultorPage({ naCascaDeEmpresa = false }: ConsultorPageProps) 
           <TelaInicial onSugestao={enviar} desabilitado={enviando} ehEmpresa={!ehPessoal} />
         ) : (
           <div className="flex flex-col gap-3 pb-2">
-            {messages.map((mensagem) => (
-              <MensagemBolha
-                key={mensagem.id}
-                mensagem={mensagem}
-                ocupado={enviando}
-                onConfirmarProposta={confirmarProposta}
-                onDescartarProposta={descartarProposta}
-              />
-            ))}
+            {messages.map((mensagem, indice) => {
+              const diaAnterior = indice > 0 ? chaveDoDia(messages[indice - 1].criadoEm) : null;
+              const diaAtual = chaveDoDia(mensagem.criadoEm);
+              const mostrarDivisor = diaAtual !== diaAnterior;
+              return (
+                <div key={mensagem.id} className="flex flex-col gap-3">
+                  {mostrarDivisor ? <DivisorDeDia rotulo={rotuloDoDia(mensagem.criadoEm)} /> : null}
+                  <MensagemBolha
+                    mensagem={mensagem}
+                    ocupado={enviando}
+                    onConfirmarProposta={confirmarProposta}
+                    onDescartarProposta={descartarProposta}
+                  />
+                </div>
+              );
+            })}
             {enviando ? <Digitando /> : null}
           </div>
         )}

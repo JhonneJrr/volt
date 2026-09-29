@@ -60,6 +60,11 @@ function novoId(): string {
   return crypto.randomUUID();
 }
 
+/** Timestamp de criação de uma bolha montada localmente (ver `ChatMessage.criadoEm`). */
+function agoraISO(): string {
+  return new Date().toISOString();
+}
+
 /** Extrai o histórico user/assistant (ignora avisos locais) para o backend. */
 function historicoParaBackend(messages: ChatMessage[]): MensagemBackend[] {
   return messages
@@ -225,13 +230,13 @@ export function useConsultor(): UseConsultor {
       const conteudo = texto.trim();
       if (!conteudo || enviando) return;
       if (!espacoId) {
-        aplicar((a) => [...a, { id: novoId(), role: 'aviso', content: SEM_ESPACO }]);
+        aplicar((a) => [...a, { id: novoId(), role: 'aviso', content: SEM_ESPACO, criadoEm: agoraISO() }]);
         return;
       }
 
       await garantirConversa();
 
-      const msgUsuario: ChatMessage = { id: novoId(), role: 'user', content: conteudo };
+      const msgUsuario: ChatMessage = { id: novoId(), role: 'user', content: conteudo, criadoEm: agoraISO() };
       aplicar((anteriores) => [...anteriores, msgUsuario]);
       persistir(msgUsuario);
       setEnviando(true);
@@ -246,11 +251,11 @@ export function useConsultor(): UseConsultor {
 
         const erroAmigavel = data?.erro;
         if (erroAmigavel) {
-          aplicar((a) => [...a, { id: novoId(), role: 'aviso', content: erroAmigavel }]);
+          aplicar((a) => [...a, { id: novoId(), role: 'aviso', content: erroAmigavel, criadoEm: agoraISO() }]);
           return;
         }
         if (error || !data) {
-          aplicar((a) => [...a, { id: novoId(), role: 'aviso', content: ERRO_GENERICO }]);
+          aplicar((a) => [...a, { id: novoId(), role: 'aviso', content: ERRO_GENERICO, criadoEm: agoraISO() }]);
           return;
         }
 
@@ -263,12 +268,13 @@ export function useConsultor(): UseConsultor {
           id: novoId(),
           role: 'assistant',
           content: data.reply?.trim() || 'Certo!',
+          criadoEm: agoraISO(),
           propostas: propostas.length > 0 ? propostas : undefined,
         };
         aplicar((a) => [...a, msgAssistente]);
         persistir(msgAssistente);
       } catch {
-        aplicar((a) => [...a, { id: novoId(), role: 'aviso', content: ERRO_GENERICO }]);
+        aplicar((a) => [...a, { id: novoId(), role: 'aviso', content: ERRO_GENERICO, criadoEm: agoraISO() }]);
       } finally {
         setEnviando(false);
       }
@@ -446,13 +452,19 @@ export function useConsultor(): UseConsultor {
           id: novoId(),
           role: 'assistant',
           content: textoConfirmacao(alvo.proposta),
+          criadoEm: agoraISO(),
         };
         aplicar((a) => [...a, confirmacao]);
         persistir(confirmacao);
       } catch {
         aplicar((a) => [
           ...a,
-          { id: novoId(), role: 'aviso', content: 'Não consegui gravar a ação. Tente novamente.' },
+          {
+            id: novoId(),
+            role: 'aviso',
+            content: 'Não consegui gravar a ação. Tente novamente.',
+            criadoEm: agoraISO(),
+          },
         ]);
       }
     },
