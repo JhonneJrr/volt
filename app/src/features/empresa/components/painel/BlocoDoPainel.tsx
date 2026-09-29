@@ -59,12 +59,12 @@ export function BlocoDoPainel({
   //  a cascata (ver o comentário de `entradaDaCascata`, lib/movimento.ts).
   const entrada = entradaDaCascata(menos, atraso);
   const cabecalho = (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2
           id={idDoCabecalho}
           tabIndex={-1}
-          className="font-numero text-[13px] font-bold tracking-[0.1em] text-text-primary uppercase focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+          className="font-numero text-[12.5px] font-bold tracking-[0.075em] text-text-primary uppercase focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
         >
           {destino !== null ? (
             <Link
@@ -82,7 +82,7 @@ export function BlocoDoPainel({
           {controles}
         </div>
       </div>
-      <RotuloDeMicroprocesso codigo={rotulo.codigo} texto={rotulo.texto} />
+      <RotuloDeMicroprocesso codigo={rotulo.codigo} texto={rotulo.texto} variante="chip" />
     </div>
   );
   return (
@@ -92,8 +92,8 @@ export function BlocoDoPainel({
       viewport={{ once: true, amount: 0.1 }}
       transition={{ duration: DURACAO_DO_ITEM_DA_CHEGADA_MS / 1000, delay: entrada.atrasoMs / 1000 }}
     >
-      <GlassCard className="cartao-terminal flex flex-col gap-4" data-bloco-painel={bloco}>
-        <section aria-labelledby={idDoCabecalho} className="flex flex-col gap-3">
+      <GlassCard className="cartao-terminal cartao-painel flex flex-col gap-3" data-bloco-painel={bloco}>
+        <section aria-labelledby={idDoCabecalho} className="flex flex-col gap-2.5">
           <Recolhivel
             tela={TELA_PAINEL}
             bloco={bloco}

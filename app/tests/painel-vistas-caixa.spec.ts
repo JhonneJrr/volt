@@ -72,9 +72,9 @@ test('9.1: bloco 1 carregando -- a mesma grade com esqueleto, e NENHUM "R$" fabr
     expect(html).toContain(marcador); // e reservado igual no carregando.
   }
   // O rio nao tem testid proprio -- o esqueleto do carregando (a caixa
-  // aspect-[760/230]) e o que reserva a MESMA area que o RioFluxo ocupa no
+  // aspect-[760/300]) e o que reserva a MESMA area que o RioFluxo ocupa no
   // pronto (nao repete a caixa: no pronto o slot ja tem o grafico real).
-  expect(html).toContain('aspect-[760/230]');
+  expect(html).toContain('aspect-[760/300]');
   // Entrada discriminante: o MESMO carregando, mas o vinculo NAO alcanca
   // nenhum dos dois verbos -- as tres partes nao aparecem em NENHUM estado.
   const semVerbo = renderizar(createElement(VistaResultadoCaixa, {
@@ -82,7 +82,7 @@ test('9.1: bloco 1 carregando -- a mesma grade com esqueleto, e NENHUM "R$" fabr
   }));
   expect(semVerbo).not.toContain('data-testid="painel-projetado"');
   expect(semVerbo).not.toContain('data-testid="painel-acumulado-ano"');
-  expect(semVerbo).not.toContain('aspect-[760/230]');
+  expect(semVerbo).not.toContain('aspect-[760/300]');
 });
 
 test('9.2: erro -- role=alert com "Tentar de novo"; 42501 diz que o cargo nao da acesso e nao oferece tentar', () => {

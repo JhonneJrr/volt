@@ -7,12 +7,12 @@ import { formatBRLCompacto } from '../../../../lib/format';
  * mesma fonte (spec 2026-09-26-painel-novo §8.3). Puras.
  */
 export const W = 760;
-export const H = 230;
-export const BASE = 128; // linha de base (saldo zero) -- entrada sobe, saída desce
+export const H = 300;
+export const BASE = 150; // linha de base (saldo zero) -- entrada sobe, saída desce
 export const MARGEM_ESQ = 52;
 export const MARGEM_DIR = 8;
-const TOPO_MIN = 18;
-const RODAPE_MIN = 28;
+const TOPO_MIN = 26;
+const RODAPE_MIN = 30;
 
 export type Ponto = [number, number];
 
@@ -62,7 +62,7 @@ export function geometriaDoRio(serie: readonly PontoMensal[]): GeometriaDoRio {
   const gridlines = [passo, passo * 2].flatMap((tick) => [
     { y: BASE - tick * escala, rotulo: `+${formatBRLCompacto(tick)}` },
     { y: BASE + tick * escala, rotulo: `-${formatBRLCompacto(tick)}` },
-  ]);
+  ]).filter((l) => l.y >= TOPO_MIN - 4 && l.y <= H - RODAPE_MIN + 4);
   return { n, espacamento, xs, pe, ps, net, gridlines };
 }
 

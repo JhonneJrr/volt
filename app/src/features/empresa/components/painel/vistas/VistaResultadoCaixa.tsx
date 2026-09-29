@@ -31,7 +31,8 @@ export function VistaResultadoCaixa({
   rotuloDoMes,
   mostrarLancar,
   verContas,
-}: PropsDeVista<ModeloResultadoCaixa> & { rotuloDoMes: string; mostrarLancar: boolean; verContas: boolean }) {
+  ateRotulo,
+}: PropsDeVista<ModeloResultadoCaixa> & { rotuloDoMes: string; mostrarLancar: boolean; verContas: boolean; ateRotulo?: string }) {
   // `destino` é o link do número-líder, que só existe com `ver_dre_analises`
   // (o `moduloDoDestino` deste bloco, §5.3) -- o MESMO verbo que o rio e o
   // acumulado do ano exigem (spec §6.2, TotaisDoPainel §6.2: `ano`/`serie`
@@ -42,7 +43,7 @@ export function VistaResultadoCaixa({
   const verDreAnalises = destino !== null;
   return (
     <EstadoDoCorpo estado={estado} area="o resultado e o caixa do mês" aoTentarDeNovo={aoTentarDeNovo}>
-      <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
+      <div className="grid gap-3 @min-[500px]/bloco:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] @min-[500px]/bloco:gap-x-6">
         <div className="flex flex-col gap-4">
           <NumeroLider
             valor={m?.saldo.valor ?? 0}
@@ -100,7 +101,7 @@ export function VistaResultadoCaixa({
         </div>
 
         {!verDreAnalises ? null : m === null ? (
-          <div aria-hidden="true" data-segue-o-mes className="aspect-[760/230] rounded-glass-sm bg-surface-sunken" />
+          <div aria-hidden="true" data-segue-o-mes className="aspect-[760/300] rounded-glass-sm bg-surface-sunken" />
         ) : m.serie === null ? null : m.semMovimento ? (
           <p className="flex items-center gap-2 self-center text-sm text-text-secondary">
             Nenhum lançamento nestes seis meses.
@@ -112,7 +113,7 @@ export function VistaResultadoCaixa({
           </p>
         ) : (
           <div data-segue-o-mes className="min-w-0">
-            <RioFluxo serie={m.serie} projecao={m.projecaoDoRio} pausado={recolhido} destinoNoToque={destino} />
+            <RioFluxo serie={m.serie} projecao={m.projecaoDoRio} pausado={recolhido} destinoNoToque={destino} ate={ateRotulo} />
           </div>
         )}
       </div>

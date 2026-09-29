@@ -32,6 +32,24 @@ const CORPOS: Readonly<Record<Exclude<IdDoBloco, 'resultado_caixa'>, ComponentTy
 };
 
 /**
+ * A largura de cada bloco no mosaico (B2, `DEF[id].b/g`): base em px e fator
+ * de crescimento do `flex`. Abaixo da base, o bloco ocupa a linha inteira.
+ */
+const MOSAICO: Readonly<Record<IdDoBloco, { base: string; cresce: number }>> = {
+  resultado_caixa: { base: '100%', cresce: 1 },
+  caixa: { base: '500px', cresce: 3 },
+  resultado: { base: '270px', cresce: 2 },
+  comercial: { base: '380px', cresce: 3 },
+  vendas: { base: '300px', cresce: 2 },
+  contratos: { base: '290px', cresce: 2 },
+  faturamento: { base: '340px', cresce: 2 },
+  suporte: { base: '250px', cresce: 2 },
+  orcamento: { base: '360px', cresce: 3 },
+  consultor: { base: '100%', cresce: 1 },
+  lancamentos: { base: '100%', cresce: 1 },
+};
+
+/**
  * A lista de blocos (spec §5.1, §5.5): a ordem efetiva, com a reordenação
  * em FLIP (`layout`, `MOLA`) e a chegada em cascata. Bloco fora de `visiveis`
  * NÃO MONTA — sem verbo (D3) ou escondido por preferência.
@@ -61,7 +79,7 @@ export function ListaDeBlocos({
 }) {
   const menos = useMenosMovimento();
   return (
-    <div data-lista-de-blocos className="flex flex-col gap-6">
+    <div data-lista-de-blocos className="flex flex-wrap items-start gap-3">
       <AnimatePresence initial={false}>
         {visiveis.map((id, i) => {
           const comum: PropsDeBloco = {
@@ -81,6 +99,8 @@ export function ListaDeBlocos({
               exit={menos ? undefined : { opacity: 0, scale: 0.85 }}
               transition={MOLA}
               data-item-da-lista={id}
+              className="@container/bloco min-w-0"
+              style={{ flex: `${MOSAICO[id].cresce} 1 min(${MOSAICO[id].base}, 100%)` }}
             >
               {(() => {
                 const conteudo =

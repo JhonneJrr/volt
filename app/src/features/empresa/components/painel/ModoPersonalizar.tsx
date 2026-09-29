@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import type { Announcements, DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, sortableKeyboardCoordinates, rectSortingStrategy } from '@dnd-kit/sortable';
 import { useSalvarOrdemDoPainel } from '../../../../lib/hooks';
 import { BarraDoPersonalizar } from './BarraDoPersonalizar';
 import { GavetaDeEscondidos } from './GavetaDeEscondidos';
@@ -140,7 +140,7 @@ export function ModoPersonalizar({
         onDragCancel={() => setArrastando(false)}
         onDragEnd={aoSoltar}
       >
-        <SortableContext items={visiveis} strategy={verticalListSortingStrategy}>
+        <SortableContext items={visiveis} strategy={rectSortingStrategy}>
           <ListaDeBlocos
             visiveis={visiveis}
             recolhidos={recolhidos}

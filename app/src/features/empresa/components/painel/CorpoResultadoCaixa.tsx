@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useTotaisDoPainel } from '../../../../lib/hooks';
+import { useHojeDoEspaco, useTotaisDoPainel } from '../../../../lib/hooks';
 import { useMesAtivo } from '../../mesAtivoContexto';
 import { BlocoDoPainel } from './BlocoDoPainel';
 import type { PropsDeBloco } from './blocoDoPainelTipos';
@@ -18,7 +18,8 @@ export function CorpoResultadoCaixa({
   totalNaChegada,
   mostrarLancar,
 }: PropsDeBloco & { mostrarLancar: boolean }) {
-  const { competencia, periodo } = useMesAtivo();
+  const { ano, mes, competencia, periodo } = useMesAtivo();
+  const { hoje } = useHojeDoEspaco();
   const { def, destino } = useBaseDoBloco('resultado_caixa');
   // Fix round 1 (achado do revisor): "projetado p/ fim do mês" exige
   // `ver_contas`, um verbo DIFERENTE do destino do bloco (`ver_dre_analises`)
@@ -52,6 +53,7 @@ export function CorpoResultadoCaixa({
         rotuloDoMes={periodo.rotulo}
         mostrarLancar={mostrarLancar}
         verContas={verContas}
+        ateRotulo={hoje && Number(hoje.slice(0, 4)) === ano && Number(hoje.slice(5, 7)) === mes ? `${hoje.slice(8, 10)}/${hoje.slice(5, 7)}` : undefined}
       />
     </BlocoDoPainel>
   );

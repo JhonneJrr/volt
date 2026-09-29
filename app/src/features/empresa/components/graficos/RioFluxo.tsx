@@ -5,7 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { animate } from 'motion/react';
 import { montarSerieDoRio, type PontoMensal } from '../../../../lib/agregacao';
-import { formatBRL } from '../../../../lib/format';
+import { formatBRL, formatBRLCompacto } from '../../../../lib/format';
 import { DURACAO } from '../../../../lib/movimento';
 import { ChartTooltipRow, ChartTooltipShell } from '../../../../components/charts/ChartTooltip';
 import { useApareceu } from '../../../../components/ui/useApareceu';
@@ -27,6 +27,8 @@ export interface RioFluxoProps {
   pausado?: boolean;
   /** D29: no toque não há mira -- tocar abre este destino. */
   destinoNoToque?: string | null;
+  /** A mira fixa `ATÉ dd/mm` no último ponto real (só no mês corrente). */
+  ate?: string;
 }
 
 function chaveDaSerie(s: readonly PontoMensal[]): string {
@@ -47,7 +49,7 @@ function chaveDaSerie(s: readonly PontoMensal[]): string {
  * Acessibilidade: `role="img"` com `aria-label` descritivo e a tabela
  * `sr-only` com os valores exatos (a alternativa textual, §8.6).
  */
-export function RioFluxo({ serie, projecao, pausado = false, destinoNoToque = null }: RioFluxoProps) {
+export function RioFluxo({ serie, projecao, pausado = false, destinoNoToque = null, ate }: RioFluxoProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const menos = useMenosMovimento();
   const navegar = useNavigate();
@@ -83,6 +85,7 @@ export function RioFluxo({ serie, projecao, pausado = false, destinoNoToque = nu
   const g = useMemo(() => geometriaDoRio(exibida), [exibida]);
   const { ativo, setAtivo, aoTeclar } = useMiraDeTeclado(g.n);
   const idxProjecao = g.n - 1;
+  const idxReal = emProjecao ? g.n - 2 : g.n - 1;
 
   if (serie.length === 0) {
     return (
@@ -162,11 +165,21 @@ export function RioFluxo({ serie, projecao, pausado = false, destinoNoToque = nu
         {g.gridlines.map((linha, i) => (
           <g key={i}>
             <line x1={MARGEM_ESQ - 6} y1={linha.y} x2={W - MARGEM_DIR} y2={linha.y} stroke="var(--color-border-glass)" strokeDasharray="3 5" />
-            <text x={MARGEM_ESQ - 10} y={linha.y + 3} fontSize="9.5" fill="var(--color-text-muted)" textAnchor="end">
+            <text x={MARGEM_ESQ - 10} y={linha.y + 3} fontSize="10" fill="var(--color-text-muted)" textAnchor="end" className="font-dado">
               {linha.rotulo}
             </text>
           </g>
         ))}
+
+        {ate !== undefined && idxReal >= 0 ? (
+          <g data-mira-ate>
+            <rect x={X(idxReal) - 34} y={14} width={68} height={H - 44} fill="var(--color-accent)" opacity=".07" />
+            <rect x={X(idxReal) - 34} y={2} width={68} height={16} rx={3} fill="var(--color-accent)" />
+            <text x={X(idxReal)} y={13.5} fontSize="10" fontWeight="700" textAnchor="middle" fill="var(--color-accent-contrast)" className="font-dado">
+              {`ATÉ ${ate}`}
+            </text>
+          </g>
+        ) : null}
 
         <g clipPath={`url(#rev-${uid})`}>
           <path d={areaE} fill={`url(#gE-${uid})`} />
@@ -191,6 +204,15 @@ export function RioFluxo({ serie, projecao, pausado = false, destinoNoToque = nu
           ))}
         </g>
 
+        {g.net.map((p, i) => {
+          const saldo = (serieAlvo[i]?.entradas ?? 0) - (serieAlvo[i]?.saidas ?? 0);
+          return (
+            <text key={`v-${i}`} x={p[0]} y={p[1] + (saldo >= 0 ? 16 : -9)} fontSize="10" fontWeight="600" textAnchor="middle" fill="var(--color-text-secondary)" className="font-dado">
+              {`${saldo >= 0 ? '+' : '-'}${formatBRLCompacto(Math.abs(saldo))}`}
+            </text>
+          );
+        })}
+
         {/* Os rótulos ANDAM (transform) quando o número de pontos muda (6 <-> 7). */}
         {serieAlvo.map((p, i) => (
           <text
@@ -211,7 +233,7 @@ export function RioFluxo({ serie, projecao, pausado = false, destinoNoToque = nu
         ))}
 
         {/* A mira: linha-guia vertical que segue o item ativo, suavizada. */}
-        {ativo !== null ? (
+        {(ativo ?? (ate !== undefined ? idxReal : null)) !== null ? (
           <line
             aria-hidden
             x1={0}
@@ -222,7 +244,7 @@ export function RioFluxo({ serie, projecao, pausado = false, destinoNoToque = nu
             strokeWidth="1"
             opacity="0.5"
             className="transition-transform duration-[var(--duration-fast)] ease-glass motion-reduce:transition-none"
-            style={{ transform: `translateX(${X(ativo)}px)` }}
+            style={{ transform: `translateX(${X(ativo ?? idxReal)}px)` }}
           />
         ) : null}
 

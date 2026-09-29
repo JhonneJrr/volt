@@ -365,6 +365,13 @@
    mesmas marcas `+`, cantos mais justos. Sem `border-radius` aqui — o raio
    é do componente. */
 .tema-empresa .cartao-terminal-sm { position: relative; }
+/* Cartão de bloco do Painel (B2): borda nítida plana, sem sombra, padding
+   apertado. Sem camada, vence o utilitário `p-6`/`shadow-boia` do GlassCard. */
+.tema-empresa .cartao-painel {
+  padding: 16px 18px 18px;
+  box-shadow: none;
+  border-color: var(--color-border-glass-strong);
+}
 .tema-empresa .cartao-terminal::before,
 .tema-empresa .cartao-terminal::after,
 .tema-empresa .cartao-terminal-sm::before,
