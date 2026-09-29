@@ -86,7 +86,7 @@ export function PainelPage() {
     <ProvedorDeMovimento>
       <LayoutGroup>
         <FrenteDoTempo mes={{ ano, mes }}>
-          <div data-painel className="flex flex-col gap-6 p-6 lg:p-8">
+          <div data-painel>
             <BarraDoPainel
               nomeDaEmpresa={nomeDoEspaco ?? 'Empresa'}
               rotuloDoMes={periodo.rotulo}

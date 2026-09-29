@@ -5,6 +5,7 @@
    ========================================================================== */
 
 @import "tailwindcss";
+@import "./features/empresa/components/painel/painel-b2.css";
 
 /* Dark mode acionado por classe `.dark` na <html>, controlado via JS
    (localStorage) pelo componente ThemeToggle — não depende só de
