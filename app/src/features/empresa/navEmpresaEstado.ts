@@ -49,6 +49,51 @@ export function gravarNavRecolhida(recolhida: boolean): void {
   }
 }
 
+/**
+ * ── O Painel nasce recolhido (decisão do dono, 29/09) ───────────────────────
+ * Só na rota `/empresa` a barra abre em Trilha (só ícones): o Painel B2 foi
+ * desenhado para ~1232 px de grade e, com a barra aberta, sobram 977 px em
+ * 1280 (oráculo, `medidas.json`). As demais telas seguem Abertas.
+ *
+ * A escolha manual do Painel é uma chave PRÓPRIA (mesmo mecanismo, escopo de
+ * rota): não some quando a pessoa recolhe/expande em outra tela, e nem o "0"
+ * que uma outra tela gravou vira "escolha do Painel". Sem valor = `null` = vale
+ * o padrão recolhido.
+ */
+export const CHAVE_NAV_RECOLHIDA_PAINEL = 'volt.nav.empresa.painel.recolhida';
+
+export function lerNavRecolhidaDoPainel(): boolean | null {
+  try {
+    const guardado = armazenamento()?.getItem(CHAVE_NAV_RECOLHIDA_PAINEL);
+    if (guardado === '1') return true;
+    if (guardado === '0') return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function gravarNavRecolhidaDoPainel(recolhida: boolean): void {
+  try {
+    armazenamento()?.setItem(CHAVE_NAV_RECOLHIDA_PAINEL, recolhida ? '1' : '0');
+  } catch {
+    // Preferência cosmética não vale uma exceção que sobe até o render.
+  }
+}
+
+/**
+ * A Trilha vale só a partir de `lg:` (abaixo é a Gaveta, comportamento
+ * inalterado): por isso o padrão do Painel só se aplica ali.
+ */
+export function navRecolhidaEfetiva(entrada: {
+  noPainelDesktop: boolean;
+  geral: boolean;
+  doPainel: boolean | null;
+}): boolean {
+  if (!entrada.noPainelDesktop) return entrada.geral;
+  return entrada.doPainel ?? true;
+}
+
 interface AlvoDeEvento {
   tagName?: string;
   isContentEditable?: boolean;

@@ -12,8 +12,12 @@ import {
   CHAVE_NAV_RECOLHIDA,
   ehAtalhoDeRecolher,
   ehCampoDeTexto,
+  CHAVE_NAV_RECOLHIDA_PAINEL,
   gravarNavRecolhida,
+  gravarNavRecolhidaDoPainel,
   lerNavRecolhida,
+  lerNavRecolhidaDoPainel,
+  navRecolhidaEfetiva,
 } from '../src/features/empresa/navEmpresaEstado';
 
 /** Substitui `globalThis.localStorage` e devolve como restaurar. */
@@ -125,4 +129,50 @@ test('ehAtalhoDeRecolher: Ctrl+B e ⌘B sim; B sozinho não; dentro de campo de 
   // A guarda que o spec §4.4 manda ESCREVER — o listener do Ctrl+K não a tem
   // para o próprio atalho dele, e presumir que existe seria o erro.
   expect(ehAtalhoDeRecolher({ ctrlKey: true, metaKey: false, key: 'b', target: dentroDeCampo as unknown as EventTarget })).toBe(false);
+});
+
+test('Painel: sem escolha guardada é null; "1"/"0" viram true/false; lixo e acessor que lança viram null', () => {
+  for (const [guardado, esperado] of [[undefined, null], ['1', true], ['0', false], ['sim', null]] as const) {
+    const inicial = guardado === undefined ? {} : { [CHAVE_NAV_RECOLHIDA_PAINEL]: guardado };
+    const restaurar = comArmazenamento(armazenamentoDeMemoria(inicial));
+    try {
+      expect(lerNavRecolhidaDoPainel(), `guardado=${String(guardado)}`).toBe(esperado);
+    } finally {
+      restaurar();
+    }
+  }
+  const restaurar = comArmazenamento(QUE_LANCA);
+  try {
+    expect(lerNavRecolhidaDoPainel()).toBeNull();
+    expect(() => gravarNavRecolhidaDoPainel(true)).not.toThrow();
+  } finally {
+    restaurar();
+  }
+});
+
+test('Painel: a escolha do Painel é uma chave própria — não mexe na preferência geral', () => {
+  const memoria = armazenamentoDeMemoria();
+  const restaurar = comArmazenamento(memoria);
+  try {
+    gravarNavRecolhidaDoPainel(false);
+    expect(lerNavRecolhidaDoPainel()).toBe(false);
+    // Âncora positiva: a chave geral segue intocada e a barra geral nasce aberta.
+    expect(memoria.getItem(CHAVE_NAV_RECOLHIDA)).toBeNull();
+    expect(lerNavRecolhida()).toBe(false);
+    gravarNavRecolhida(true);
+    expect(lerNavRecolhidaDoPainel()).toBe(false);
+  } finally {
+    restaurar();
+  }
+});
+
+test('navRecolhidaEfetiva: fora do Painel vale a geral; no Painel, a escolha dele ou recolhida', () => {
+  // Fora do Painel (ou abaixo de lg): preferência geral, a escolha do Painel é ignorada.
+  expect(navRecolhidaEfetiva({ noPainelDesktop: false, geral: false, doPainel: true })).toBe(false);
+  expect(navRecolhidaEfetiva({ noPainelDesktop: false, geral: true, doPainel: false })).toBe(true);
+  // No Painel: sem escolha, recolhida — mesmo com a geral aberta (âncora positiva do padrão).
+  expect(navRecolhidaEfetiva({ noPainelDesktop: true, geral: false, doPainel: null })).toBe(true);
+  // Com escolha explícita dele, ela prevalece nos dois sentidos.
+  expect(navRecolhidaEfetiva({ noPainelDesktop: true, geral: true, doPainel: false })).toBe(false);
+  expect(navRecolhidaEfetiva({ noPainelDesktop: true, geral: false, doPainel: true })).toBe(true);
 });

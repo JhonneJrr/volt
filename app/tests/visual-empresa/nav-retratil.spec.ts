@@ -384,3 +384,93 @@ test.describe('com prefers-reduced-motion: reduce', () => {
     expect(propDica).toBe('none');
   });
 });
+
+// ── O Painel nasce recolhido (decisão do dono, 29/09) ────────────────────────
+// Só `/empresa`. A escolha manual dele prevalece na sessão e no reload; as
+// outras telas seguem abertas; abaixo de lg a Gaveta não muda.
+const CHAVE_PAINEL = 'volt.nav.empresa.painel.recolhida';
+
+test('Painel: sem escolha guardada a barra nasce na TRILHA de 48px; outra tela segue ABERTA', async ({ page }) => {
+  await page.goto('/empresa');
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav).toHaveAttribute('data-modo', 'trilha');
+  await expect.poll(async () => (await nav.boundingBox())?.width ?? 999).toBeLessThanOrEqual(52);
+  // Âncora positiva: o botão existe e oferece expandir, e os links seguem nomeados.
+  await expect(page.getByRole('button', { name: 'Expandir navegação' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(nav.getByRole('link', { name: 'Faturamento' })).toBeVisible();
+
+  // Outra rota da seção: a mesma casca, aberta como sempre.
+  await nav.getByRole('link', { name: ITEM_DO_FOCO }).click();
+  await expect(page).toHaveURL(/\/empresa\/contas/);
+  await expect(nav).toHaveAttribute('data-modo', 'aberta');
+  await expect.poll(async () => (await nav.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(250);
+});
+
+test('Painel: expandir com o botão prevalece ao sair e voltar, e sobrevive ao reload', async ({ page }) => {
+  await page.goto('/empresa');
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav).toHaveAttribute('data-modo', 'trilha');
+
+  await page.getByRole('button', { name: 'Expandir navegação' }).click();
+  await expect(nav).toHaveAttribute('data-modo', 'aberta');
+  await expect.poll(async () => (await nav.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(250);
+
+  // Sai para outra tela e volta pela própria barra: continua aberta.
+  await nav.getByRole('link', { name: ITEM_DO_FOCO }).click();
+  await expect(page).toHaveURL(/\/empresa\/contas/);
+  await nav.getByRole('link', { name: 'Painel' }).click();
+  await expect(page).toHaveURL(/\/empresa\/?$/);
+  await expect(nav).toHaveAttribute('data-modo', 'aberta');
+
+  expect(await page.evaluate((c) => window.localStorage.getItem(c), CHAVE_PAINEL)).toBe('0');
+  // A preferência geral NÃO foi tocada pela escolha do Painel.
+  expect(await page.evaluate((c) => window.localStorage.getItem(c), CHAVE)).toBeNull();
+
+  await page.reload();
+  await expect(nav).toHaveAttribute('data-modo', 'aberta');
+});
+
+test('Painel: a geral "aberta" guardada por outra tela não vira escolha do Painel; Ctrl+B alterna as duas', async ({ page }) => {
+  await page.addInitScript(([c]) => window.localStorage.setItem(c, '0'), [CHAVE]);
+  await page.goto('/empresa');
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav).toHaveAttribute('data-modo', 'trilha');
+  // Mesma âncora do teste do Ctrl+B acima: o listener só existe com o app
+  // funcionando, e a nav pode renderizar um instante antes disso.
+  await expect(page.getByRole('heading', { name: 'Painel' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Expandir navegação' })).toBeVisible();
+
+  await page.keyboard.press('Control+b');
+  await expect(nav).toHaveAttribute('data-modo', 'aberta');
+  await page.keyboard.press('Control+b');
+  await expect(nav).toHaveAttribute('data-modo', 'trilha');
+});
+
+test('Painel: o tooltip da Trilha aparece no foco e nenhum ícone escapa da barra', async ({ page }) => {
+  await page.goto('/empresa');
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav).toHaveAttribute('data-modo', 'trilha');
+  const link = nav.getByRole('link', { name: 'Faturamento' });
+  await link.focus();
+  const dica = link.locator('[data-dica]');
+  await expect(dica).toBeVisible();
+  await expect(dica).toHaveText('Faturamento');
+  const larguraNav = (await nav.boundingBox())?.width ?? 0;
+  const icones = await nav.locator('a > svg').all();
+  expect(icones.length).toBeGreaterThan(0);
+  for (const svg of icones) {
+    const caixa = await svg.boundingBox();
+    expect(caixa!.x).toBeGreaterThanOrEqual(0);
+    expect(caixa!.x + caixa!.width).toBeLessThanOrEqual(larguraNav);
+  }
+});
+
+test('Painel abaixo de lg: comportamento atual — Gaveta, sem Trilha', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/empresa');
+  const nav = page.locator('[data-nav-empresa]');
+  await expect(nav).toHaveAttribute('data-modo', 'gaveta');
+  await page.getByRole('button', { name: 'Abrir navegação' }).click();
+  await expect.poll(async () => (await nav.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(280);
+  await expect(nav.getByText('Faturamento', { exact: true })).toBeVisible();
+});

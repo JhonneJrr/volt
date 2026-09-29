@@ -18,7 +18,14 @@ import { ProvedorSlotDaTopbar } from './SlotDaTopbarEmpresa';
 import { TopbarEmpresa } from './components/TopbarEmpresa';
 import { PaletaComandos } from './components/PaletaComandos';
 import { ID_NAV_EMPRESA, NavEmpresa, useAbaixoDoBreakpointLg } from './components/NavEmpresa';
-import { ehAtalhoDeRecolher, gravarNavRecolhida, lerNavRecolhida } from './navEmpresaEstado';
+import {
+  ehAtalhoDeRecolher,
+  gravarNavRecolhida,
+  gravarNavRecolhidaDoPainel,
+  lerNavRecolhida,
+  lerNavRecolhidaDoPainel,
+  navRecolhidaEfetiva,
+} from './navEmpresaEstado';
 import { VINCULO_QUE_VE_TUDO } from './itensDeNavegacao';
 import type { ButtonSize, ButtonVariant } from '../../components/ui';
 
@@ -458,8 +465,22 @@ export function AppShellEmpresa() {
   // que faria a barra nascer Aberta e "pular" para a Trilha depois do primeiro
   // paint. `lerNavRecolhida` já é à prova de acessor que lança.
   const [navRecolhida, setNavRecolhida] = useState(lerNavRecolhida);
+  // Só a rota do Painel abre em Trilha (ver `navEmpresaEstado`): a escolha
+  // manual dela vive à parte (`null` = sem escolha = padrão recolhido) e, como
+  // esta casca não desmonta entre rotas, prevalece na sessão inteira.
+  const [navDoPainel, setNavDoPainel] = useState(lerNavRecolhidaDoPainel);
   const [gavetaAberta, setGavetaAberta] = useState(false); // nunca persiste (spec §4.6)
   const abaixoDoBreakpointLg = useAbaixoDoBreakpointLg();
+  const noPainelDesktop = ehRotaDoPainel && !abaixoDoBreakpointLg;
+  const navRecolhidaAgora = navRecolhidaEfetiva({
+    noPainelDesktop,
+    geral: navRecolhida,
+    doPainel: navDoPainel,
+  });
+  // O listener de teclado (Ctrl+B) é registrado uma vez e enxerga a rota de
+  // então: a decisão de "qual preferência alterna" lê esta ref, sempre atual.
+  const noPainelDesktopRef = useRef(noPainelDesktop);
+  noPainelDesktopRef.current = noPainelDesktop;
 
   // ── Foco preso da Gaveta, `Esc` e devolução do foco (Tarefa 6) ────────────
   // O mecanismo É o de `PaletaComandos.tsx:73-114`: captura quem tinha o foco
@@ -536,6 +557,14 @@ export function AppShellEmpresa() {
   }, [abaixoDoBreakpointLg]);
 
   function alternarNavRecolhida() {
+    if (noPainelDesktopRef.current) {
+      setNavDoPainel((atual) => {
+        const proxima = !(atual ?? true);
+        gravarNavRecolhidaDoPainel(proxima);
+        return proxima;
+      });
+      return;
+    }
     setNavRecolhida((atual) => {
       const proxima = !atual;
       gravarNavRecolhida(proxima);
@@ -688,7 +717,7 @@ export function AppShellEmpresa() {
         <NavEmpresa
           podeGerirPessoas={podeGerirPessoas}
           vinculo={vinculoParaNav}
-          recolhida={navRecolhida}
+          recolhida={navRecolhidaAgora}
           aoAlternarRecolhida={alternarNavRecolhida}
           gavetaAberta={gavetaAberta}
           aoFecharGaveta={() => setGavetaAberta(false)}
