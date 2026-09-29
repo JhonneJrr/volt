@@ -14,7 +14,6 @@ import {
 import { useNomeDoEspacoAtivo } from '../../espacos/useNomeDoEspacoAtivo';
 import { useSlotDaTopbar } from '../slotDaTopbar';
 import { LIMITE_MESES_FUTURO, useMesAtivo } from '../mesAtivoContexto';
-import { MESES_CURTOS } from '../components/painel/formulasDoPainel';
 import { anoMesDeISO, janelaDoRio, marcaDeHojeNaRegua, nomeDoMes, reguaDoAno, saudacaoDaHora } from '../components/painel/barraDoPainel';
 import { BarraDeStatusDoPainel } from '../components/painel/BarraDeStatusDoPainel';
 import { BarraDoPainel } from '../components/painel/BarraDoPainel.tsx';
@@ -104,7 +103,7 @@ export function PainelPage() {
               ? createPortal(
                   <BarraDeStatusDoPainel
                     nomeDaEmpresa={nomeDoEspaco ?? 'Empresa'}
-                    periodo={`${(MESES_CURTOS[mes - 1] ?? '').toUpperCase()}/${ano}`}
+                    comMarca={topbar.comMarca}
                     visao={`${vinculo?.papel === 'dono' ? 'dono' : (vinculo?.cargoNome ?? 'membro')} · ${efetiva.visiveis.length} de ${aoAlcance.length} blocos`}
                     pendenciasHoje={layout.mostrarFaixa ? (faixa.carregando ? null : faixa.total) : undefined}
                     sincronizadoEm={sincronizadoEm}

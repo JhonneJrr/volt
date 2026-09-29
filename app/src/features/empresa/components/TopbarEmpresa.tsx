@@ -5,6 +5,7 @@ import { useMesAtivo } from '../mesAtivoContexto';
 import { ehRotaDoPainelPath, useSlotDaTopbar } from '../slotDaTopbar';
 import { itensParaNav } from '../itensDeNavegacao';
 import { MenuAvatar } from './MenuAvatar';
+import { IcBusca } from './painel/iconesB2';
 import { ID_NAV_EMPRESA } from './NavEmpresa';
 import { cn } from '../../../components/ui';
 import type { VinculoParaModulo } from '../../../lib/permissoes';
@@ -84,13 +85,15 @@ export function TopbarEmpresa({
 
   const slotDaTopbar = useSlotDaTopbar();
   if (ehRotaDoPainelPath(pathname)) {
-    //  Rota do Painel (B2): UMA barra no topo, no lugar do título + seletor de mês da
-    //  topbar do Volt (o Painel tem o próprio título, subtítulo e a régua de meses =
-    //  o único seletor de mês). Sobra à esquerda o vão da barra de status técnica
-    //  (a página joga o conteúdo nele por portal) e à direita a busca e o avatar.
+    //  Rota do Painel (canvas `Cabecalho-B-Sidebar-recolhida.dc.html`): UMA barra fina de
+    //  36 px no topo, no lugar do título + seletor de mês da topbar do Volt (o Painel tem
+    //  o próprio título, subtítulo e a régua de meses = o único seletor de mês). O vão
+    //  recebe por portal o texto da barra de status e o carimbo `Sinc.`; logo depois, na
+    //  ponta direita da MESMA faixa, o divisor, a busca e o avatar (`.pn-barra`, em
+    //  `painel-b2.css`).
     return (
       <div className="mx-auto w-full max-w-[1480px] px-6">
-        <div className="flex min-h-12 items-center gap-3 border-b border-border-glass-strong py-1">
+        <div className="pn-barra">
           {aoAbrirNavegacao && (
             <button
               type="button"
@@ -108,26 +111,15 @@ export function TopbarEmpresa({
             </button>
           )}
           <div ref={slotDaTopbar?.definir} data-slot-da-topbar className="min-w-0 flex-1" />
+          {aoBuscar && <span aria-hidden="true" className="pn-barra-sep" />}
           {aoBuscar && (
-            <button
-              type="button"
-              onClick={aoBuscar}
-              aria-label="Buscar ou comandar…"
-              className={cn(
-                'hidden h-8 shrink-0 items-center gap-2 rounded-[8px] border border-border-glass-strong bg-surface',
-                'px-2.5 text-[12px] text-text-muted sm:flex',
-                'hover:shadow-[0_0_0_3px_var(--accent-soft)]',
-                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-              )}
-            >
-              <Search size={14} aria-hidden />
+            <button type="button" onClick={aoBuscar} aria-label="Buscar ou comandar…" className="pn-busca">
+              <IcBusca />
               Buscar
-              <kbd className="ml-1 rounded-[4px] border border-border-glass bg-surface-hover px-1.5 py-0.5 font-dado text-[10px] text-text-muted">
-                Ctrl K
-              </kbd>
+              <kbd>Ctrl K</kbd>
             </button>
           )}
-          <MenuAvatar />
+          <MenuAvatar variante="barra" />
         </div>
       </div>
     );

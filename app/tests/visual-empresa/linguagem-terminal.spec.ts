@@ -104,7 +104,7 @@ test('os selos de variacao sao retangulares, nao pilulas', async ({ page }) => {
 test('a barra de status tecnica nomeia o periodo ativo nas tres telas', async ({ page }) => {
   for (const rota of ['/empresa', '/empresa/dre', '/empresa/analises']) {
     await page.goto(rota);
-    //  B2: a barra do Painel (na topbar) escreve o periodo curto, `AGO/2026`.
-    await expect(page.getByTestId('barra-de-status')).toContainText(rota === '/empresa' ? /AGO\/2026/ : /agosto de 2026/i);
+    //  Canvas B: a barra do Painel (na topbar) nao repete o periodo -- a regua e o unico seletor de mes.
+    await expect(page.getByTestId('barra-de-status')).toContainText(rota === '/empresa' ? /Espaço/i : /agosto de 2026/i);
   }
 });

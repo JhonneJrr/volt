@@ -10,12 +10,12 @@ import { IcDir, IcEsq, IcExpandir, IcRecolher } from './iconesB2';
 const LARGURA_DO_MES = 40;
 
 /**
- * O cabeçalho do Painel (B2, canvas `Main.dc.html` 1 "Topo e Hoje"; CSS em
- * `proposta-B2.html:120-153`): título 32/700 + subtítulo por hora do dia, o
- * período (setas, `Setembro 2026`, a linha do rio e a régua JAN–DEZ com o traço
- * `hoje`) e as ações. A régua é o ÚNICO seletor de mês desta rota (a topbar do
- * Volt não repete o seletor aqui). Recolher tudo / Personalizar não movem o
- * foco (§8.6).
+ * O cabeçalho do Painel numa linha só (canvas `Cabecalho-B-Sidebar-recolhida.dc.html`,
+ * o `<header>`; valores do B2 em `proposta-B2.html:120-153`): título 32/700 +
+ * subtítulo por hora do dia à esquerda, o período no meio (setas, `Setembro 2026`,
+ * a linha do rio e a régua JAN–DEZ com o traço `hoje`) e as ações à direita, na
+ * mesma linha do título. A régua é o ÚNICO seletor de mês desta rota (a topbar do
+ * Volt não repete o seletor aqui). Recolher tudo / Personalizar não movem o foco (§8.6).
  */
 export function BarraDoPainel({
   saudacao,

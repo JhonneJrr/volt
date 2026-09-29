@@ -44,22 +44,42 @@
 [data-painel] a{color:inherit}
 [data-painel] .sr{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
-/* barra de status: mora na topbar do Volt nesta rota (fora de [data-painel]) */
-.pn-status{display:flex;align-items:center;gap:22px;height:36px;min-width:0;font:500 10px/1 var(--font-dado);letter-spacing:.14em;text-transform:uppercase;color:var(--text-muted);white-space:nowrap;overflow-x:auto;scrollbar-width:none}
-.pn-status::-webkit-scrollbar{display:none}
+/* A barra fina de status (36 px) na topbar do Volt, nesta rota (fora de [data-painel]):
+   canvas `Cabecalho-B-Sidebar-recolhida.dc.html` (claro) e `Cabecalho-B-escuro.dc.html` (escuro),
+   a faixa de `role="note"`. Cores: os tokens do tema-empresa batem com os valores dos dois artboards
+   (borda = --glass-border-strong, texto = --text-muted/--text-primary, ponto = --positive). */
+.pn-barra{--pn-busca-tx:#3d3a52;--pn-kbd-fundo:rgb(20 18 31 / .06);display:flex;align-items:center;gap:14px;height:36px;border-bottom:1px solid var(--glass-border-strong)}
+.dark .pn-barra{--pn-busca-tx:#d8d5e8;--pn-kbd-fundo:rgb(255 255 255 / .08)}
+.pn-barra>[data-slot-da-topbar]{align-self:stretch}
+.pn-barra-sep{flex:none;width:1px;height:16px;background:var(--glass-border-strong)}
+.pn-busca{position:relative;display:flex;flex:none;align-items:center;gap:8px;height:28px;padding:0 6px 0 10px;border:1px solid var(--glass-border-strong);border-radius:6px;background:var(--glass-bg);color:var(--pn-busca-tx);font:500 12px/12px var(--font-sans);letter-spacing:0;text-transform:none;white-space:nowrap;cursor:pointer}
+.pn-busca:hover{box-shadow:0 0 0 3px var(--accent-soft)}
+.pn-busca:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pn-busca svg{flex:none}
+.pn-busca kbd{display:block;padding:3px 5px;border-radius:4px;background:var(--pn-kbd-fundo);color:var(--text-muted);font:600 9.5px/9.5px var(--font-dado);letter-spacing:.4px;text-transform:none}
+.pn-avatar{position:relative;display:block;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:14px;background:transparent}
+.pn-avatar-disco{background:var(--accent);color:var(--accent-contrast);font:600 9.5px/10px var(--font-numero);letter-spacing:0}
+/* alvo de toque de 44 px SEM mexer no desenho: o botão que se vê tem 28 px; o ::after leva o toque a 44 */
+.pn-busca::after{content:"";position:absolute;inset:-8px 0}
+.pn-avatar::after{content:"";position:absolute;inset:-8px}
+@media (max-width:639px){.pn-busca,.pn-barra-sep{display:none}}
+.pn-status{display:flex;align-items:center;gap:22px;height:100%;min-width:0;font:500 10px/10px var(--font-dado);letter-spacing:.14em;text-transform:uppercase;color:var(--text-muted);white-space:nowrap;overflow:hidden}
 .pn-status .marca{color:var(--text-primary);font-weight:700;letter-spacing:.12em}
 .pn-status .marca i{font-style:normal;color:var(--accent);margin:0 6px}
 .pn-status b{font-weight:600;color:var(--text-primary)}
 .pn-status .fim{margin-left:auto;display:flex;align-items:center;gap:8px}
 .pn-status .ponto{width:6px;height:6px;border-radius:2px;background:var(--positive)}
 
-[data-painel] .cab{display:flex;flex-wrap:wrap;align-items:flex-end;gap:18px 28px;padding:26px 0 20px}
-[data-painel] .cab-tit{flex:1 1 300px;min-width:0}
-[data-painel] .cab h1{margin:0;font:700 32px/1 var(--font-sans);letter-spacing:-.03em}
-[data-painel] .cab-sub{position:relative;margin:9px 0 0;color:var(--text-secondary);font-size:13px}
+/* cabeçalho numa linha (`Cabecalho-B-Sidebar-recolhida.dc.html`, <header>): título | régua | ações, colunas laterais simétricas.
+   O wrap só entra quando nem 240 px de título + régua 564 + ações cabem (abaixo de ~1124 px de conteúdo). */
+[data-painel] .cab{display:flex;flex-wrap:wrap;align-items:flex-end;gap:18px 24px;padding:26px 0 20px}
+[data-painel] .cab-tit{flex:1 1 0;min-width:240px}
+[data-painel] .cab h1{margin:0;font:700 32px/32px var(--font-numero);letter-spacing:-.96px}
+[data-painel] .cab-sub{position:relative;margin:9px 0 0;color:var(--text-secondary);font-size:13px;text-wrap:balance}
 [data-painel] .cab-sub .desl{display:block}
-[data-painel] .cab-acoes{display:flex;gap:8px;align-items:center;margin-left:auto}
-[data-painel] .periodo{display:flex;align-items:flex-end;gap:8px}
+[data-painel] .cab-acoes{flex:1 1 0;display:flex;gap:8px;align-items:center;justify-content:flex-end}
+[data-painel] .cab-acoes .btn{padding:0 14px}
+[data-painel] .periodo{flex:none;display:flex;align-items:flex-end;gap:8px}
 [data-painel] .periodo-c{display:flex;flex-direction:column;gap:9px;min-width:180px}
 [data-painel] .periodo-l1{display:flex;align-items:baseline;justify-content:space-between;gap:16px}
 [data-painel] .periodo-rot{position:relative;font:600 19px/24px var(--font-numero);letter-spacing:-.01em;white-space:nowrap}
@@ -75,8 +95,8 @@
 [data-painel] .regua button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 [data-painel] .regua-cursor{position:absolute;left:0;top:0;width:40px;height:26px;border-radius:2px;background:var(--accent);z-index:0}
 [data-painel] .regua-janela{position:absolute;left:0;top:-7px;width:236px;height:3px;border-radius:2px;background:color-mix(in srgb,var(--accent) 45%,transparent);z-index:0}
-[data-painel] .regua-hoje{position:absolute;left:354px;top:-9px;bottom:-11px;width:1px;background:var(--text-primary);opacity:.75;z-index:2;pointer-events:none}
-[data-painel] .regua-hoje span{position:absolute;top:calc(100% + 3px);left:50%;transform:translateX(-50%);font:700 8px/1 var(--font-dado);letter-spacing:.14em;text-transform:uppercase;color:var(--text-primary);white-space:nowrap}
+[data-painel] .regua-hoje{position:absolute;left:354px;top:-7px;bottom:-11px;width:1px;background:var(--text-primary);opacity:.75;z-index:2;pointer-events:none}
+[data-painel] .regua-hoje span{position:absolute;top:calc(100% + 3px);left:-12px;font:700 8px/1 var(--font-dado);letter-spacing:.14em;text-transform:uppercase;color:var(--text-primary);white-space:nowrap}
 [data-painel] .btn{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 13px;border-radius:8px;border:1px solid var(--borda-forte);background:var(--surface);color:var(--text-primary);font:600 12.5px/1 var(--font-sans);cursor:pointer;white-space:nowrap}
 [data-painel] .btn:hover{background:var(--surface-hover)}
 [data-painel] .btn svg{flex:none}
@@ -457,11 +477,15 @@
   [data-painel] .periodo-jan{min-width:0;overflow:hidden;text-overflow:ellipsis}
 }
 
-/* a barra de status vive no vão da topbar (largura do app < a do mockup): o que sobra de menos importante cede primeiro */
+/* a barra de status vive no vão da topbar (largura do app < a do canvas): o que sobra de menos importante cede primeiro.
+   Larguras do vão medidas por cálculo (JetBrains Mono 10 px, 7,4 px por caractere com o espaçamento): com o prefixo,
+   tudo cabe em ~1030 px; sem o prefixo (menu aberto) em ~850 px. O `N lançamentos` (dado real, extra ao canvas) sai primeiro. */
 [data-slot-da-topbar]{container:pnslot/inline-size}
-@container pnslot (max-width:1100px){.pn-status .fim{display:none}}
-@container pnslot (max-width:900px){.pn-status .visao{display:none}}
-@container pnslot (max-width:700px){.pn-status .espaco{display:none}}
+@container pnslot (max-width:1040px){.pn-status:not(.sem-marca) .qtd{display:none}}
+@container pnslot (max-width:900px){.pn-status .marca{display:none}}
+@container pnslot (max-width:860px){.pn-status .qtd{display:none}}
+@container pnslot (max-width:730px){.pn-status .visao{display:none}}
+@container pnslot (max-width:500px){.pn-status .espaco{display:none}}
 
 /* ---------- o rio (proposta-B2.html:429-464) ---------- */
 [data-painel] .rio{position:relative;z-index:2;width:100%;aspect-ratio:760/262}

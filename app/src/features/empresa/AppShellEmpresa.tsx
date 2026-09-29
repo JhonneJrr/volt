@@ -709,7 +709,7 @@ export function AppShellEmpresa() {
     // `ProvedorMesAtivo` (Task 2) envolve a casca inteira — é o `TopbarEmpresa`
     // dentro do `<main>`, mais abaixo, quem lê `useMesAtivo()`.
     <ProvedorMesAtivo>
-    <ProvedorSlotDaTopbar>
+    <ProvedorSlotDaTopbar comMarca={navRecolhidaAgora || abaixoDoBreakpointLg}>
     {/* `tema-empresa`: identidade visual nova em teste (24/08), escopada aqui
         de propósito — ver `index.css` — para não mudar 1px do app Pessoal. */}
     <div className="tema-empresa flex min-h-svh flex-row">

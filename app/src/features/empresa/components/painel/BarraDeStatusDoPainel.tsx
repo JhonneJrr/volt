@@ -3,23 +3,26 @@
 // anotação, o `.tsx` renderiza com o JSX-runtime FALSO do próprio Playwright.
 
 /**
- * A barra de status técnica do B2 (`proposta-B2.html:686`): `VOLT EMPRESA //
- * PAINEL · ESPAÇO … · PERÍODO … · VISÃO … · PENDÊNCIAS HOJE N`, e à direita o
- * carimbo de sincronia. Vive na topbar do Volt nesta rota (portal, ver
- * `slotDaTopbar.ts`). O `N lançamentos` (do banco) segue no carimbo da direita:
- * é o dado que a barra antiga já dava e o B2 não tem lugar para ele.
+ * O trecho da barra de status do Painel (canvas `Cabecalho-B-Sidebar-recolhida.dc.html`,
+ * a faixa de 36 px no topo): `VOLT EMPRESA // PAINEL · ESPAÇO … · VISÃO … ·
+ * PENDÊNCIAS HOJE N` à esquerda e, na ponta direita, o carimbo `● SINC. hh:mm`.
+ * Busca e avatar são da própria topbar (`TopbarEmpresa`), logo depois do carimbo,
+ * na mesma faixa. Vive no vão da topbar (portal, ver `slotDaTopbar.ts`).
+ *
+ * O prefixo `VOLT EMPRESA // PAINEL` só aparece quando o menu lateral não mostra o
+ * wordmark (`comMarca`); com o menu aberto ele sai (`Cabecalho-A-Shell-aberto`).
+ * O `N lançamentos` (do banco) segue no carimbo, depois da hora: é o dado real que
+ * o canvas cobria com "dados fictícios".
  */
 export function BarraDeStatusDoPainel({
   nomeDaEmpresa,
-  periodo,
   visao,
   pendenciasHoje,
   sincronizadoEm,
   lancamentos,
+  comMarca = true,
 }: {
   nomeDaEmpresa: string;
-  /** `SET/2026` */
-  periodo: string;
   /** `dono · 11 de 11 blocos` */
   visao: string;
   /** `undefined` = o cargo não vê a faixa Hoje (o par some); `null` = ainda contando. */
@@ -27,17 +30,23 @@ export function BarraDeStatusDoPainel({
   /** `HH:mm` da última resposta, ou `null` enquanto nada chegou. */
   sincronizadoEm: string | null;
   lancamentos: number | null;
+  /** O prefixo `VOLT EMPRESA // PAINEL` (menu lateral sem wordmark). */
+  comMarca?: boolean;
 }) {
   return (
-    <div data-testid="barra-de-status" role="note" aria-label="Barra de status" className="pn-status">
-      <span className="marca">
-        VOLT EMPRESA<i>//</i>PAINEL
-      </span>
+    <div
+      data-testid="barra-de-status"
+      role="note"
+      aria-label="Barra de status"
+      className={comMarca ? 'pn-status' : 'pn-status sem-marca'}
+    >
+      {comMarca ? (
+        <span className="marca">
+          VOLT EMPRESA<i>//</i>PAINEL
+        </span>
+      ) : null}
       <span className="espaco">
         Espaço <b>{nomeDaEmpresa}</b>
-      </span>
-      <span>
-        Período <b>{periodo}</b>
       </span>
       <span className="visao">
         Visão <b>{visao}</b>
@@ -56,10 +65,10 @@ export function BarraDeStatusDoPainel({
             </>
           ) : null}
           {lancamentos !== null ? (
-            <>
+            <span className="qtd">
               {sincronizadoEm !== null ? ' · ' : ''}
               <b>{lancamentos}</b> {lancamentos === 1 ? 'lançamento' : 'lançamentos'}
-            </>
+            </span>
           ) : null}
         </span>
       ) : null}

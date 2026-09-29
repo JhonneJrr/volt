@@ -51,3 +51,11 @@ export const IcExpandir = () => (
     <path d="M4.5 6L8 2.5 11.5 6M4.5 10L8 13.5l3.5-3.5" />
   </Sv>
 );
+
+/** A lupa do botão Buscar da barra de status (`Cabecalho-B-Sidebar-recolhida.dc.html`, 14 px). */
+export const IcBusca = () => (
+  <Sv w={14}>
+    <circle cx="7" cy="7" r="4.5" />
+    <path d="M10.5 10.5L13.5 13.5" />
+  </Sv>
+);

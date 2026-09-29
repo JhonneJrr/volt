@@ -16,6 +16,12 @@ export function ehRotaDoPainelPath(pathname: string): boolean {
 export interface SlotDaTopbar {
   slot: HTMLElement | null;
   definir: (el: HTMLElement | null) => void;
+  /**
+   * `true` quando o menu lateral NÃO mostra o wordmark (Trilha ou Gaveta fechada):
+   * aí a barra de status carrega o prefixo `VOLT EMPRESA // PAINEL`. Com o menu
+   * aberto o wordmark já está na tela e o prefixo sai (`Cabecalho-A-Shell-aberto`).
+   */
+  comMarca: boolean;
 }
 
 export const ContextoSlotDaTopbar = createContext<SlotDaTopbar | null>(null);

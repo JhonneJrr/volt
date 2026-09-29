@@ -58,7 +58,12 @@ interface ItemMenu {
   aoClicar: () => void;
 }
 
-export function MenuAvatar() {
+/**
+ * `variante="barra"`: o disco de 28 px da barra de status do Painel (canvas
+ * `Cabecalho-B-Sidebar-recolhida.dc.html`), com o alvo de toque de 44 px por um
+ * `::after` (`.pn-avatar` em `painel-b2.css`). O menu e o foco são os mesmos.
+ */
+export function MenuAvatar({ variante = 'padrao' }: { variante?: 'padrao' | 'barra' }) {
   const [aberto, setAberto] = useState(false);
   const navigate = useNavigate();
   /**
@@ -178,11 +183,15 @@ export function MenuAvatar() {
           setFocoPendente(true);
         }}
         className={cn(
-          'size-11 shrink-0 rounded-pill',
+          variante === 'barra' ? 'pn-avatar' : 'size-11 shrink-0 rounded-pill',
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
         )}
       >
-        <Avatar nome={meuNome} tamanho="md" />
+        {variante === 'barra' ? (
+          <Avatar nome={meuNome} tamanho="sm" plano className="pn-avatar-disco" />
+        ) : (
+          <Avatar nome={meuNome} tamanho="md" />
+        )}
       </button>
       {aberto && (
         <div

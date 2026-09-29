@@ -20,10 +20,13 @@ export function Avatar({
   nome,
   tamanho = 'md',
   className,
+  plano = false,
 }: {
   nome: string | null;
   tamanho?: keyof typeof TAMANHOS;
   className?: string;
+  /** Sem o gradiente: a cor vem do CSS de quem chama (disco sólido da barra de status do Painel). */
+  plano?: boolean;
 }) {
   return (
     <span
@@ -34,7 +37,7 @@ export function Avatar({
         TAMANHOS[tamanho],
         className,
       )}
-      style={{ background: 'linear-gradient(135deg, var(--accent), #e14f9a)' }}
+      style={plano ? undefined : { background: 'linear-gradient(135deg, var(--accent), #e14f9a)' }}
     >
       {nome ? iniciais(nome) : ''}
     </span>

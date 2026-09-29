@@ -43,19 +43,21 @@ test('onda final (D28, virada de mes): a regua termina 2 meses A PARTIR DO HOJE 
   expect(regua.at(-1)).toMatchObject({ ano: 2019, mes: 3 });
 });
 
-test('8.5 (B2): a barra de status -- empresa, periodo, visao, pendencias e N lancamentos (do banco), na topbar', () => {
+test('8.5 (B2): a barra de status -- empresa, visao, pendencias e N lancamentos (do banco), na topbar', () => {
   const html = renderizar(createElement(BarraDeStatusDoPainel, {
-    nomeDaEmpresa: 'Acme', periodo: 'SET/2026', visao: 'dono · 11 de 11 blocos', pendenciasHoje: 12, sincronizadoEm: '08:14', lancamentos: 42,
+    nomeDaEmpresa: 'Acme', visao: 'dono · 11 de 11 blocos', pendenciasHoje: 12, sincronizadoEm: '08:14', lancamentos: 42,
   }));
   expect(html).toContain('data-testid="barra-de-status"');
   expect(html).toContain('Acme');
-  expect(html).toContain('SET/2026');
+  // Canvas B: o campo Periodo saiu da barra (a regua e o unico seletor de mes).
+  expect(html).not.toContain('SET/2026');
+  expect(html).toContain('VOLT EMPRESA');
   expect(html).toContain('dono · 11 de 11 blocos');
   expect(html).toMatch(/Pendências hoje <b[^>]*>12<\/b>/);
   expect(html.replace(/<[^>]+>/g, '')).toContain('42 lançamentos');
   // Sem numero ainda: nao inventa "0 lancamentos" nem "0 pendencias".
   const semNumero = renderizar(createElement(BarraDeStatusDoPainel, {
-    nomeDaEmpresa: 'Acme', periodo: 'SET/2026', visao: 'dono · 11 de 11 blocos', pendenciasHoje: null, sincronizadoEm: null, lancamentos: null,
+    nomeDaEmpresa: 'Acme', visao: 'dono · 11 de 11 blocos', pendenciasHoje: null, sincronizadoEm: null, lancamentos: null,
   }));
   // ANCORA: a barra continua no ar -- so os numeros somem.
   expect(semNumero).toContain('data-testid="barra-de-status"');
@@ -64,7 +66,7 @@ test('8.5 (B2): a barra de status -- empresa, periodo, visao, pendencias e N lan
   expect(semNumero).toMatch(/Pendências hoje <b[^>]*>…<\/b>/);
   // O cargo que nao ve a faixa Hoje: o par "Pendencias hoje" some.
   const semFaixa = renderizar(createElement(BarraDeStatusDoPainel, {
-    nomeDaEmpresa: 'Acme', periodo: 'SET/2026', visao: 'dono · 1 de 1 blocos', sincronizadoEm: null, lancamentos: null,
+    nomeDaEmpresa: 'Acme', visao: 'dono · 1 de 1 blocos', sincronizadoEm: null, lancamentos: null,
   }));
   expect(semFaixa).toContain('Acme');
   expect(semFaixa).not.toContain('Pendências hoje');
