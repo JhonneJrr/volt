@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Building2, CloudOff, Menu } from 'lucide-react';
 import { paths } from '../../routes/paths';
 import { RouteFallback } from '../../routes/RouteFallback';
@@ -13,6 +13,8 @@ import {
 import { Avisos, Button, cn } from '../../components/ui';
 import { PrimeiraPessoa } from './components/PrimeiraPessoa';
 import { ProvedorMesAtivo } from './MesAtivoEmpresa';
+import { ehRotaDoPainelPath } from './slotDaTopbar';
+import { ProvedorSlotDaTopbar } from './SlotDaTopbarEmpresa';
 import { TopbarEmpresa } from './components/TopbarEmpresa';
 import { PaletaComandos } from './components/PaletaComandos';
 import { ID_NAV_EMPRESA, NavEmpresa, useAbaixoDoBreakpointLg } from './components/NavEmpresa';
@@ -248,6 +250,9 @@ function EstadoErroEspaco({ aoTentarDeNovo }: { aoTentarDeNovo: () => void }) {
 export function AppShellEmpresa() {
   const { espacoId, setEspacoId } = useEspacoAtivo();
   const navigate = useNavigate();
+  //  Na rota do Painel a topbar é a barra de status técnica do B2 (ver `TopbarEmpresa`).
+  const { pathname } = useLocation();
+  const ehRotaDoPainel = ehRotaDoPainelPath(pathname);
   const { data: espacos, isLoading: carregandoEspacos, isError: erroEspacos, refetch: refazerEspacos } = useEspacos();
   // Só serve para escolher ENTRE os dois estados de "sem empresa" (ver
   // `EstadoEmpresaPorCriar`). Não custa consulta nova: o `ProtectedRoute` já
@@ -634,7 +639,7 @@ export function AppShellEmpresa() {
           como tela própria, sem casca ao redor (ver `EstadoDaSecao` acima).
           Padding próprio (não da topbar): as páginas (`PainelPage` etc.) já
           têm `p-6 lg:p-8` no wrapper delas — aqui só o horizontal + topo. */}
-      <div className="px-6 pt-6 lg:px-8 lg:pt-8">
+      <div className={ehRotaDoPainel ? undefined : 'px-6 pt-6 lg:px-8 lg:pt-8'}>
         <TopbarEmpresa
           nomeEmpresa={empresaDoUsuario.nome}
           podeGerirPessoas={podeGerirPessoas}
@@ -675,6 +680,7 @@ export function AppShellEmpresa() {
     // `ProvedorMesAtivo` (Task 2) envolve a casca inteira — é o `TopbarEmpresa`
     // dentro do `<main>`, mais abaixo, quem lê `useMesAtivo()`.
     <ProvedorMesAtivo>
+    <ProvedorSlotDaTopbar>
     {/* `tema-empresa`: identidade visual nova em teste (24/08), escopada aqui
         de propósito — ver `index.css` — para não mudar 1px do app Pessoal. */}
     <div className="tema-empresa flex min-h-svh flex-row">
@@ -778,6 +784,7 @@ export function AppShellEmpresa() {
           nem no Suspense do conteúdo. */}
       <Avisos />
     </div>
+    </ProvedorSlotDaTopbar>
     </ProvedorMesAtivo>
   );
 }

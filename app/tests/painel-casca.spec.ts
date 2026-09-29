@@ -3,7 +3,10 @@
  */
 import { createElement } from 'react';
 import { expect, test } from 'playwright/test';
-import { anoMesDeISO, mesesDaRegua } from '../src/features/empresa/components/painel/barraDoPainel';
+import {
+  anoMesDeISO, janelaDoRio, marcaDeHojeNaRegua, mesesDaRegua, reguaDoAno, saudacaoDaHora,
+} from '../src/features/empresa/components/painel/barraDoPainel';
+import { BarraDeStatusDoPainel } from '../src/features/empresa/components/painel/BarraDeStatusDoPainel';
 import { BarraDoPainel } from '../src/features/empresa/components/painel/BarraDoPainel.tsx';
 import { renderizar } from './helpers/renderizar';
 
@@ -40,28 +43,69 @@ test('onda final (D28, virada de mes): a regua termina 2 meses A PARTIR DO HOJE 
   expect(regua.at(-1)).toMatchObject({ ano: 2019, mes: 3 });
 });
 
-test('8.5: a barra -- empresa, mes, N lancamentos (do banco), a regua com aria-current e o Recolher tudo', () => {
-  const meses = mesesDaRegua({ ano: 2026, mes: 9 }, { ano: 2026, mes: 9 });
-  const html = renderizar(createElement(BarraDoPainel, {
-    nomeDaEmpresa: 'Acme', rotuloDoMes: 'Setembro de 2026', quantidade: 42, meses, aoIrPara: () => undefined,
-    podeRecolher: true, todosRecolhidos: false, aoAlternarTodos: () => undefined,
+test('8.5 (B2): a barra de status -- empresa, periodo, visao, pendencias e N lancamentos (do banco), na topbar', () => {
+  const html = renderizar(createElement(BarraDeStatusDoPainel, {
+    nomeDaEmpresa: 'Acme', periodo: 'SET/2026', visao: 'dono · 11 de 11 blocos', pendenciasHoje: 12, sincronizadoEm: '08:14', lancamentos: 42,
   }));
   expect(html).toContain('data-testid="barra-de-status"');
   expect(html).toContain('Acme');
-  expect(html).toContain('42 lançamentos');
-  expect(html).toMatch(/<button[^>]*aria-current="date"[^>]*>set<\/button>/);
-  expect(html).toContain('Recolher tudo');
-  // Sem numero ainda: nao inventa "0 lancamentos".
-  const semNumero = renderizar(createElement(BarraDoPainel, {
-    nomeDaEmpresa: 'Acme', rotuloDoMes: 'Setembro de 2026', quantidade: null, meses, aoIrPara: () => undefined,
-    podeRecolher: false, todosRecolhidos: true, aoAlternarTodos: () => undefined,
+  expect(html).toContain('SET/2026');
+  expect(html).toContain('dono · 11 de 11 blocos');
+  expect(html).toMatch(/Pendências hoje <b[^>]*>12<\/b>/);
+  expect(html.replace(/<[^>]+>/g, '')).toContain('42 lançamentos');
+  // Sem numero ainda: nao inventa "0 lancamentos" nem "0 pendencias".
+  const semNumero = renderizar(createElement(BarraDeStatusDoPainel, {
+    nomeDaEmpresa: 'Acme', periodo: 'SET/2026', visao: 'dono · 11 de 11 blocos', pendenciasHoje: null, sincronizadoEm: null, lancamentos: null,
   }));
-  // ANCORA (fix round 1, achado #2): a barra continua no ar -- so o
-  // controle de recolher/expandir e que some, nunca a barra inteira.
+  // ANCORA: a barra continua no ar -- so os numeros somem.
   expect(semNumero).toContain('data-testid="barra-de-status"');
   expect(semNumero).toContain('Acme');
-  expect(semNumero).toContain('Setembro de 2026');
   expect(semNumero).not.toContain('0 lançamentos');
-  expect(semNumero).not.toContain('Recolher tudo');
-  expect(semNumero).not.toContain('Expandir tudo');
+  expect(semNumero).toMatch(/Pendências hoje <b[^>]*>…<\/b>/);
+  // O cargo que nao ve a faixa Hoje: o par "Pendencias hoje" some.
+  const semFaixa = renderizar(createElement(BarraDeStatusDoPainel, {
+    nomeDaEmpresa: 'Acme', periodo: 'SET/2026', visao: 'dono · 1 de 1 blocos', sincronizadoEm: null, lancamentos: null,
+  }));
+  expect(semFaixa).toContain('Acme');
+  expect(semFaixa).not.toContain('Pendências hoje');
+});
+
+const propsDoCabecalho = {
+  saudacao: 'Bom dia', nomeDoMes: 'setembro', rotuloDoMes: 'Setembro 2026', janelaDoRio: 'abr–set', comProjecao: true,
+  meses: reguaDoAno({ ano: 2026, mes: 9 }, { ano: 2026, mes: 9 }),
+  marcaDeHoje: marcaDeHojeNaRegua('2026-09-26', 2026), podeVoltar: true, podeAvancar: false,
+  aoAnterior: () => undefined, aoProximo: () => undefined, aoIrPara: () => undefined,
+  podeRecolher: true, todosRecolhidos: false, aoAlternarTodos: () => undefined,
+};
+
+test('8.5 (B2): o cabecalho -- titulo, subtitulo por hora, a regua JAN-DEZ com aria-current e o Recolher tudo', () => {
+  const html = renderizar(createElement(BarraDoPainel, propsDoCabecalho));
+  expect(html).toContain('<h1>Painel</h1>');
+  expect(html).toContain('Bom dia. Em cima, o que pede ação hoje; embaixo, os números de setembro.');
+  expect(html).toContain('Setembro 2026');
+  expect(html).toContain('rio: <b>abr–set</b> + proj.');
+  expect(html).toMatch(/<button[^>]*aria-current="date"[^>]*>SET<\/button>/);
+  // ANCORA: os doze meses estao la e os que ainda nao alcanca ficam desabilitados.
+  expect(html.match(/<button[^>]*aria-label="[A-Zç][a-zç]+ de 2026"/g)).toHaveLength(12);
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>DEZ<\/button>/);
+  expect(html).toContain('Recolher tudo');
+  expect(html).toContain('aria-label="Mês anterior"');
+  // Sem nada para recolher, o controle some -- o cabecalho continua.
+  const semRecolher = renderizar(createElement(BarraDoPainel, { ...propsDoCabecalho, podeRecolher: false, todosRecolhidos: true }));
+  expect(semRecolher).toContain('<h1>Painel</h1>');
+  expect(semRecolher).not.toContain('Recolher tudo');
+  expect(semRecolher).not.toContain('Expandir tudo');
+});
+
+test('8.5 (B2): a regua do ano -- meses alem do limite desabilitados, o traco "hoje" pela fracao do mes, a janela do rio e a saudacao', () => {
+  const r = reguaDoAno({ ano: 2026, mes: 9 }, { ano: 2026, mes: 9 }, 2);
+  expect(r.map((m) => m.rotulo)).toEqual(['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']);
+  expect(r.filter((m) => m.ativo).map((m) => m.rotulo)).toEqual(['set']);
+  // limite de 2 meses a frente: outubro e novembro alcancaveis, dezembro nao.
+  expect(r.filter((m) => m.desabilitado).map((m) => m.rotulo)).toEqual(['dez']);
+  expect(marcaDeHojeNaRegua('2026-09-15', 2026)).toEqual({ indice: 8, fracao: 0.5 });
+  expect(marcaDeHojeNaRegua('2026-09-15', 2025)).toBeNull();
+  expect(janelaDoRio({ ano: 2026, mes: 9 })).toBe('abr–set');
+  expect(janelaDoRio({ ano: 2026, mes: 2 })).toBe('set/25–fev');
+  expect([saudacaoDaHora(8), saudacaoDaHora(14), saudacaoDaHora(21), saudacaoDaHora(3)]).toEqual(['Bom dia', 'Boa tarde', 'Boa noite', 'Boa noite']);
 });

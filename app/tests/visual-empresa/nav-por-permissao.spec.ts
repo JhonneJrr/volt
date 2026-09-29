@@ -100,7 +100,7 @@ test(`RPC devolve [] (sem gerir_pessoas): nav SEM Hierarquia — ${ITENS_SEM_HIE
   await prepararRede(page, { podeGerirPessoas: false });
 
   await page.goto('/empresa');
-  await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible();
 
   await expect(page.locator('[data-nav-empresa] a')).toHaveCount(ITENS_SEM_HIERARQUIA);
   await expect(page.locator('[data-nav-empresa]').getByRole('link', { name: 'Contratos' })).toBeVisible();
@@ -118,7 +118,7 @@ test('RPC devolve [] (sem gerir_pessoas): deep link em /empresa/pessoas redireci
   // Redirecionou — a URL prova, não só o conteúdo (uma tela em branco no
   // caminho certo passaria pela asserção de conteúdo sem provar o redirect).
   await expect(page).toHaveURL(/\/empresa$/);
-  await expect(page.getByRole('main').getByText('Painel')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Hierarquia' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toHaveCount(0);
 

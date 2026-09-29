@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Menu, Search, UserRound } from 'lucide-react
 import { useLocation } from 'react-router-dom';
 import { paths } from '../../../routes/paths';
 import { useMesAtivo } from '../mesAtivoContexto';
+import { ehRotaDoPainelPath, useSlotDaTopbar } from '../slotDaTopbar';
 import { itensParaNav } from '../itensDeNavegacao';
 import { MenuAvatar } from './MenuAvatar';
 import { ID_NAV_EMPRESA } from './NavEmpresa';
@@ -80,6 +81,57 @@ export function TopbarEmpresa({
   const ehPerfil = pathname.startsWith(paths.empresaPerfil);
   const TituloIcone = ehPerfil ? UserRound : itemAtual?.Icone;
   const tituloDaPagina = ehPerfil ? 'Perfil' : (itemAtual?.rotulo ?? 'Empresa');
+
+  const slotDaTopbar = useSlotDaTopbar();
+  if (ehRotaDoPainelPath(pathname)) {
+    //  Rota do Painel (B2): UMA barra no topo, no lugar do título + seletor de mês da
+    //  topbar do Volt (o Painel tem o próprio título, subtítulo e a régua de meses =
+    //  o único seletor de mês). Sobra à esquerda o vão da barra de status técnica
+    //  (a página joga o conteúdo nele por portal) e à direita a busca e o avatar.
+    return (
+      <div className="mx-auto w-full max-w-[1480px] px-6">
+        <div className="flex min-h-12 items-center gap-3 border-b border-border-glass-strong py-1">
+          {aoAbrirNavegacao && (
+            <button
+              type="button"
+              onClick={aoAbrirNavegacao}
+              aria-expanded={gavetaAberta}
+              aria-controls={ID_NAV_EMPRESA}
+              className={cn(
+                'flex size-11 shrink-0 items-center justify-center rounded-glass-sm text-text-secondary lg:hidden',
+                'hover:bg-surface-hover',
+                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+              )}
+            >
+              <Menu size={20} aria-hidden />
+              <span className="sr-only">Abrir navegação</span>
+            </button>
+          )}
+          <div ref={slotDaTopbar?.definir} data-slot-da-topbar className="min-w-0 flex-1" />
+          {aoBuscar && (
+            <button
+              type="button"
+              onClick={aoBuscar}
+              aria-label="Buscar ou comandar…"
+              className={cn(
+                'hidden h-8 shrink-0 items-center gap-2 rounded-[8px] border border-border-glass-strong bg-surface',
+                'px-2.5 text-[12px] text-text-muted sm:flex',
+                'hover:shadow-[0_0_0_3px_var(--accent-soft)]',
+                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+              )}
+            >
+              <Search size={14} aria-hidden />
+              Buscar
+              <kbd className="ml-1 rounded-[4px] border border-border-glass bg-surface-hover px-1.5 py-0.5 font-dado text-[10px] text-text-muted">
+                Ctrl K
+              </kbd>
+            </button>
+          )}
+          <MenuAvatar />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mb-6 flex items-center gap-4">

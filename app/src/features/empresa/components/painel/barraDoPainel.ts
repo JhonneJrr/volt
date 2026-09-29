@@ -46,3 +46,73 @@ export function mesesDaRegua(
     return { ano, mes, rotulo: i === 0 || mes === 1 ? `${curto}/${String(ano).slice(2)}` : curto, ativo: x === a };
   });
 }
+
+// ── A régua do B2 (JAN–DEZ do ano do mês ativo) ─────────────────────────────
+
+export interface MesDaReguaB2 {
+  ano: number;
+  mes: number;
+  /** `JAN`… (o CSS põe em caixa alta). */
+  rotulo: string;
+  nomeCompleto: string;
+  ativo: boolean;
+  /** Mês ainda não alcançável: depois do limite de `proximo()` (D28). */
+  desabilitado: boolean;
+}
+
+const NOMES_DOS_MESES = [
+  'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
+] as const;
+
+export function nomeDoMes(mes: number): string {
+  return NOMES_DOS_MESES[mes - 1] ?? '';
+}
+
+/**
+ * A régua do mockup B2 (`proposta-B2.html:2564`): os doze meses do ANO do mês
+ * ativo. Mês além de `limiteFuturo` meses depois do corrente fica desabilitado
+ * (no B2, "mês ainda não aconteceu"; no app o limite é o de `proximo()`).
+ */
+export function reguaDoAno(
+  ativo: { ano: number; mes: number },
+  corrente: { ano: number; mes: number },
+  limiteFuturo = 2,
+): MesDaReguaB2[] {
+  const abs = (x: { ano: number; mes: number }) => x.ano * 12 + (x.mes - 1);
+  return Array.from({ length: 12 }, (_, i) => {
+    const mes = i + 1;
+    const x = { ano: ativo.ano, mes };
+    return {
+      ano: ativo.ano,
+      mes,
+      rotulo: MESES_CURTOS[i] ?? '',
+      nomeCompleto: `${NOMES_DOS_MESES[i] ?? ''} de ${ativo.ano}`,
+      ativo: mes === ativo.mes,
+      desabilitado: abs(x) - abs(corrente) > limiteFuturo,
+    };
+  });
+}
+
+/** Onde o traço "hoje" cai na régua: índice do mês (0-11) + fração do mês já andada; `null` fora do ano ativo. */
+export function marcaDeHojeNaRegua(hojeISO: string, anoAtivo: number): { indice: number; fracao: number } | null {
+  const [a, m, d] = hojeISO.split('-').map(Number);
+  if (a !== anoAtivo || !m || !d) return null;
+  const diasNoMes = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return { indice: m - 1, fracao: d / diasNoMes };
+}
+
+/** `abr–set` (ou `dez/25–mai` quando cruza o ano): a janela de 6 meses do rio que termina no mês ativo. */
+export function janelaDoRio(ativo: { ano: number; mes: number }): string {
+  const x = ativo.ano * 12 + (ativo.mes - 1) - 5;
+  const ano = Math.floor(x / 12);
+  const mes = (x % 12) + 1;
+  const ini = `${MESES_CURTOS[mes - 1] ?? ''}${ano !== ativo.ano ? `/${String(ano).slice(2)}` : ''}`;
+  return `${ini}–${MESES_CURTOS[ativo.mes - 1] ?? ''}`;
+}
+
+/** "Bom dia" / "Boa tarde" / "Boa noite" pela hora do dia. */
+export function saudacaoDaHora(hora: number): string {
+  if (hora >= 5 && hora < 12) return 'Bom dia';
+  if (hora >= 12 && hora < 18) return 'Boa tarde';
+  return 'Boa noite';
+}

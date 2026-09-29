@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { LayoutGroup } from 'motion/react';
-import { SlidersHorizontal } from 'lucide-react';
 import { Button, GlassCard } from '../../../components/ui';
 import { ProvedorDeMovimento } from '../../../components/ui/movimento';
 import {
@@ -12,9 +12,14 @@ import {
   useTotaisDoPainel,
 } from '../../../lib/hooks';
 import { useNomeDoEspacoAtivo } from '../../espacos/useNomeDoEspacoAtivo';
+import { useSlotDaTopbar } from '../slotDaTopbar';
 import { LIMITE_MESES_FUTURO, useMesAtivo } from '../mesAtivoContexto';
-import { anoMesDeISO, mesesDaRegua } from '../components/painel/barraDoPainel';
+import { MESES_CURTOS } from '../components/painel/formulasDoPainel';
+import { anoMesDeISO, janelaDoRio, marcaDeHojeNaRegua, nomeDoMes, reguaDoAno, saudacaoDaHora } from '../components/painel/barraDoPainel';
+import { BarraDeStatusDoPainel } from '../components/painel/BarraDeStatusDoPainel';
 import { BarraDoPainel } from '../components/painel/BarraDoPainel.tsx';
+import { IcAjustes } from '../components/painel/iconesB2';
+import { useContagemDaFaixa } from '../components/painel/usoDaFaixa';
 import { modulosDaFaixaAoAlcance } from '../components/painel/destinosDoHoje';
 import { FaixaHoje } from '../components/painel/FaixaHoje';
 import { FrenteDoTempo } from '../components/painel/FrenteDoTempo.tsx';
@@ -46,7 +51,7 @@ import {
  * `irPara` (D28). O mês desliza; o hoje fica (§6.0a).
  */
 export function PainelPage() {
-  const { ano, mes, competencia, periodo, irPara } = useMesAtivo();
+  const { ano, mes, competencia, periodo, irPara, anterior, proximo, podeAvancar } = useMesAtivo();
   const nomeDoEspaco = useNomeDoEspacoAtivo();
   const { vinculo, isPending: vinculoPendente } = useMeuVinculo();
   const preferencias = usePreferenciasDoPainel();
@@ -67,7 +72,15 @@ export function PainelPage() {
   const todosRecolhidos = efetiva.visiveis.length > 0 && efetiva.visiveis.every((id) => recolhidos.has(id));
   //  Sem o hoje do espaço ainda (fuso em voo), a régua fica vazia -- não
   //  inventa mês nenhum a partir do relógio local.
-  const meses = hojeDoEspaco === null ? [] : mesesDaRegua({ ano, mes }, anoMesDeISO(hojeDoEspaco), LIMITE_MESES_FUTURO);
+  const corrente = hojeDoEspaco === null ? null : anoMesDeISO(hojeDoEspaco);
+  const meses = corrente === null ? [] : reguaDoAno({ ano, mes }, corrente, LIMITE_MESES_FUTURO);
+  const marcaDeHoje = hojeDoEspaco === null ? null : marcaDeHojeNaRegua(hojeDoEspaco, ano);
+  const ehMesCorrente = corrente !== null && corrente.ano === ano && corrente.mes === mes;
+  //  A barra de status vive na topbar do Volt (portal no vão dela, `slotDaTopbar.ts`).
+  const topbar = useSlotDaTopbar();
+  const faixa = useContagemDaFaixa(modulosDaFaixa);
+  const sincronizadoEm =
+    faixa.atualizadoEm > 0 ? new Date(faixa.atualizadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
 
   const [personalizando, setPersonalizando] = useState(false);
   const botaoPersonalizar = useRef<HTMLButtonElement>(null);
@@ -77,9 +90,9 @@ export function PainelPage() {
     window.requestAnimationFrame(() => botaoPersonalizar.current?.focus());
   };
   const botao = layout.mostrarPersonalizar && !personalizando ? (
-    <Button ref={botaoPersonalizar} type="button" size="md" variant="secondary" onClick={() => setPersonalizando(true)}>
-      <SlidersHorizontal size={16} aria-hidden /> Personalizar
-    </Button>
+    <button ref={botaoPersonalizar} type="button" className="btn" onClick={() => setPersonalizando(true)}>
+      <IcAjustes /> Personalizar
+    </button>
   ) : null;
 
   return (
@@ -87,11 +100,31 @@ export function PainelPage() {
       <LayoutGroup>
         <FrenteDoTempo mes={{ ano, mes }}>
           <div data-painel>
+            {topbar?.slot
+              ? createPortal(
+                  <BarraDeStatusDoPainel
+                    nomeDaEmpresa={nomeDoEspaco ?? 'Empresa'}
+                    periodo={`${(MESES_CURTOS[mes - 1] ?? '').toUpperCase()}/${ano}`}
+                    visao={`${vinculo?.papel === 'dono' ? 'dono' : (vinculo?.cargoNome ?? 'membro')} · ${efetiva.visiveis.length} de ${aoAlcance.length} blocos`}
+                    pendenciasHoje={layout.mostrarFaixa ? (faixa.carregando ? null : faixa.total) : undefined}
+                    sincronizadoEm={sincronizadoEm}
+                    lancamentos={totais.data?.mes.quantidade ?? null}
+                  />,
+                  topbar.slot,
+                )
+              : null}
             <BarraDoPainel
-              nomeDaEmpresa={nomeDoEspaco ?? 'Empresa'}
-              rotuloDoMes={periodo.rotulo}
-              quantidade={totais.data?.mes.quantidade ?? null}
+              saudacao={saudacaoDaHora(new Date().getHours())}
+              nomeDoMes={nomeDoMes(mes)}
+              rotuloDoMes={periodo.rotulo.replace(' de ', ' ')}
+              janelaDoRio={janelaDoRio({ ano, mes })}
+              comProjecao={ehMesCorrente}
               meses={meses}
+              marcaDeHoje={marcaDeHoje}
+              podeVoltar
+              podeAvancar={podeAvancar}
+              aoAnterior={anterior}
+              aoProximo={proximo}
               aoIrPara={irPara}
               podeRecolher={efetiva.visiveis.length > 0}
               todosRecolhidos={todosRecolhidos}
