@@ -55,8 +55,7 @@ Passando de 280 linhas, arquive antes de acrescentar:
 3. Linke o arquivo arquivado com `[[wikilink]]`, para continuar navegável no
    vault sem custar contexto.
 
-Regra de corte: se um item não mudaria nenhuma decisão nas próximas 3 sessões,
-ele pertence ao arquivo, não a este documento.
+Regra de corte: item que não mudaria decisão nas próximas 3 sessões vai para o arquivo.
 
 ## Regras duras de segurança
 
@@ -237,8 +236,9 @@ projeto já validou nas Fases 21 e 22. Invoque **antes** de agir, não depois.
   inclusive como contraste ou segunda opinião. Detalhe em `docs/HARNESS.md` §11.
 
 **O companheiro visual do brainstorming** (mockups num navegador) vale quando a
-pergunta é visual — o dono decide design **sentindo** a interação, não lendo
-descrição. Ofereça só quando surgir a primeira pergunta genuinamente visual.
+pergunta é visual (o dono decide sentindo); ofereça só na primeira genuinamente visual.
+🔴 **Mockup aprovado = contrato visual** (`docs/HARNESS.md` §14): spec com "Contrato
+visual" mensurável; captura do app ao lado do oráculo ANTES de publicar, ou diga "não conferi".
 
 ## graphify
 

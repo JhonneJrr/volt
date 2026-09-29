@@ -645,3 +645,64 @@ em `tokens used`, e o `--json` traz o número exato por turno.
 ⚠️ **Decisão do dono em 11/09: a statusline fica como está.** Mostrar consumo no
 lugar de saldo seria entregar uma coisa no lugar de outra. Se um dia o CLI
 passar a expor limite (havia `0.154.0` disponível na época), aí vale rever.
+
+---
+
+## 14. Fidelidade ao mockup aprovado (29/09)
+
+**Incidente (Painel novo):** o dono aprovou `docs/superpowers/mockups/2026-09-26-painel-novo/proposta-B2.html`.
+A spec disse "traduzir para tokens e componentes do Volt" e citou o mockup só
+para motion/molas/régua. 24 tarefas passaram por teste e revisão de código; o
+portão mediu teste, nunca semelhança. Publicado: coluna única em "tiras"
+(página 4901 px contra 2709 do mockup), gráfico do hero espremido, faixa Hoje
+sem totais/fios, mini-visuais ausentes. O dono viu na produção.
+Causas: mockup aprovado não era contrato; spec sem estrutura; nenhum passo
+comparou captura com captura; revisor nunca viu a imagem; portão só verde/vermelho.
+
+**Regras (valem para toda fase de UI com mockup aprovado):**
+
+- **A. Mockup aprovado = CONTRATO VISUAL.** A spec tem seção obrigatória
+  "Contrato visual", extraída do mockup: estrutura (grade/colunas/larguras por
+  bloco), hierarquia, componentes por bloco, densidade/tipografia/tokens, e
+  **números-alvo** (altura total da página a 1440x900, colunas por linha, altura
+  mínima dos gráficos, com tolerância). Proibido "traduzir/adaptar/inspirado"
+  sem listar o que muda e o que NÃO muda. Desvio deliberado = `AskUserQuestion`.
+- **B. Captura-oráculo** antes da 1ª tarefa de UI: capturas do mockup (topo +
+  full-page, 1440x900 e um viewport móvel) em
+  `docs/superpowers/mockups/<fase>/oraculo/`, **commitadas**.
+- **C. Plano:** (i) tarefa de ESTRUTURA logo cedo (grade/layout) com meta
+  mensurável, verificada por captura ao lado do oráculo; (ii) tarefa final de
+  "conferência visual": recaptura o app (rede mockada) e entrega relatório de
+  divergências top-N vs oráculo.
+- **D. Revisão de tarefa de UI:** o revisor recebe os CAMINHOS das capturas
+  (mockup e app) e a seção Contrato visual (via `[BRIEF_FILE]` e
+  `[GLOBAL_CONSTRAINTS]` do `task-reviewer-prompt.md`) e lista divergências
+  visuais concretas além da conformidade de código. Revisor que só leu código
+  não conta como revisão de UI.
+- **E. Portão de fecho:** inclui a conferência visual **com número** (altura da
+  página, colunas, alturas de gráfico) dentro da tolerância do Contrato visual.
+  Teste verde não substitui.
+- **F. Antes do push:** o orquestrador ABRE as capturas lado a lado e mostra ao
+  dono, OU declara "não conferi visualmente". Nunca "conferência é visual" sem ter feito.
+- **G.** Direção visual nova NÃO é executada por modelo que não viu o mockup: o
+  brief de implementação leva o HTML/captura e o Contrato visual, não só a spec em prosa.
+
+### 14.1 Molde de despacho — Conferência visual
+
+```
+Tarefa: CONFERÊNCIA VISUAL da fase <fase>. Não altere código; só meça e reporte.
+Oráculo (mockup aprovado): <caminho das capturas em .../oraculo/>  e HTML <caminho>
+App (rede mockada): recapture com <comando/spec>; salve em <pasta de saída>
+Viewports: 1440x900 (topo + full-page) e <móvel, ex. 390x844>
+Contrato visual: <caminho da spec, seção "Contrato visual">
+Metas mensuráveis (valor-alvo ± tolerância):
+  - altura total da página: <N px> ± <T>
+  - colunas por linha (por bloco): <...>
+  - altura mínima dos gráficos: <...>
+  - <blocos/mini-visuais que DEVEM existir>
+Abra as DUAS imagens e compare; citação/medida que não bata literalmente invalida o achado.
+Formato do relatório: tabela | bloco | mockup (medida) | app (medida) | delta | ok/diverge |
+  seguida das top-<N> divergências visuais por gravidade, cada uma com caminho da
+  captura. Termine com: "dentro da tolerância: sim/não". Sem sugestão de conserto.
+Sem commit, sem trailer.
+```
