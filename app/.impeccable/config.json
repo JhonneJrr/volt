@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "src/features/empresa/components/LinhaRapidaLancamento.tsx"
+        ],
+        "createdAt": "2026-09-19T16:50:24.253Z",
+        "reason": "orquestrador: borda superior de acento no container rounded-glass-sm da linha rapida e design pre-existente (ja estava em 0a90068:135, antes da fase); o estado sem conta (L215) repete o mesmo container de proposito para manter a identidade da linha"
+      }
+    ]
+  }
+}
