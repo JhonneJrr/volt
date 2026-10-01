@@ -1,0 +1,374 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Sora:wght@600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap">
+  <style>
+    body { margin: 0; background: #f1eefb; font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; color: #14121f; -webkit-font-smoothing: antialiased; }
+    a { color: #4a3fd1; } a:hover { color: #5b4fe8; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+    .sora { font-family: 'Sora', ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+    .micro { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: #605d71; }
+    .card { position: relative; background: #ffffff; border: 1px solid rgb(20 18 31 / 0.07); border-radius: 16px; box-shadow: 0 4px 14px -6px rgb(20 18 31 / 0.13); }
+    .cruz { position: absolute; top: 9px; right: 9px; color: #605d71; opacity: .30; }
+  </style>
+</helmet>
+
+<div style="width:1440px;height:900px;display:flex;overflow:hidden;background:radial-gradient(at 12% 15%, rgb(91 79 232 / 0.10) 0, transparent 55%),radial-gradient(at 90% 10%, rgb(225 79 154 / 0.08) 0, transparent 50%),#f1eefb">
+
+  <nav style="flex:none;width:200px;background:#ffffff;border-right:1px solid rgb(20 18 31 / 0.07);padding:16px 10px;display:flex;flex-direction:column;gap:2px">
+    <div style="font:700 12px 'Space Grotesk',sans-serif;letter-spacing:.14em;color:#4a3fd1;padding:4px 10px 16px">VOLT</div>
+    <a href="#" style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;color:#5b5770;font:500 13px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Painel</a>
+    <a href="#" style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;color:#5b5770;font:500 13px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Lançamentos</a>
+    <a href="#" style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;color:#5b5770;font:500 13px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Pendências</a>
+    <a href="#" style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;color:#4a3fd1;font:600 13px 'Inter',sans-serif;text-decoration:none;background:rgb(91 79 232 / 0.12);box-shadow:inset 3px 0 0 #4a3fd1"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.5;flex:none"></span>DRE</a>
+    <a href="#" style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;color:#5b5770;font:500 13px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Orçamento</a>
+    <a href="#" style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;color:#5b5770;font:500 13px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Hierarquia</a>
+    <a href="#" style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;color:#5b5770;font:500 13px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Análises</a>
+    <a href="#" style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;color:#5b5770;font:500 13px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Contas</a>
+  </nav>
+
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+
+    <header style="flex:none;height:50px;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 22px;background:#ffffff;border-bottom:1px solid rgb(20 18 31 / 0.07)">
+      <h3 style="margin:0;font:700 17px 'Space Grotesk',sans-serif;letter-spacing:-.015em">DRE</h3>
+      <span style="flex:1"></span>
+      <div style="display:inline-flex;align-items:center;height:34px;border:1px solid rgb(20 18 31 / 0.10);border-radius:999px;background:#ffffff;padding:3px">
+        <span style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;color:#5b5770">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"></path></svg>
+        </span>
+        <span style="padding:0 12px;font:600 12.5px 'Inter',sans-serif">agosto de 2026</span>
+        <span style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;color:#5b5770">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"></path></svg>
+        </span>
+      </div>
+      <span style="display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:1px solid rgb(20 18 31 / 0.10);background:#ffffff;color:#5b5770">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"></circle><path d="m13.5 13.5-3.4-3.4"></path></svg>
+      </span>
+      <span style="display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:rgb(91 79 232 / 0.14);color:#4a3fd1;font:700 12px 'Space Grotesk',sans-serif">TC</span>
+    </header>
+
+    <div style="flex:1;min-height:0;padding:16px 22px;display:flex;flex-direction:column;gap:12px">
+
+      <div style="flex:none;display:flex;align-items:center;gap:12px">
+        <span class="micro" style="color:#4a3fd1">2.3</span>
+        <span class="micro">dre gerencial · apuração</span>
+        <span aria-hidden style="flex:1;height:1px;background:rgb(20 18 31 / 0.07)"></span>
+        <div style="display:inline-flex;border:1px solid rgb(20 18 31 / 0.10);border-radius:10px;overflow:hidden;height:34px;background:#ffffff">
+          <span style="display:grid;place-items:center;padding:0 14px;font:600 12px 'Inter',sans-serif;background:rgb(91 79 232 / 0.12);color:#4a3fd1">Demonstrativo</span>
+          <span style="display:grid;place-items:center;padding:0 14px;font:600 12px 'Inter',sans-serif;color:#5b5770;cursor:pointer">Matriz por setor</span>
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px;border:1px solid rgb(20 18 31 / 0.10);border-radius:10px;background:#ffffff;cursor:pointer">
+          <span style="flex:none;width:4px;height:14px;border-radius:2px;background:#4C6FE0"></span>
+          <span style="font:600 12px 'Inter',sans-serif;color:#14121f">Comercial</span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#605d71" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.4 8 10.2l4-3.8"></path></svg>
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border:1px solid rgb(20 18 31 / 0.10);border-radius:10px;background:#ffffff;cursor:pointer">
+          <span style="font:400 12px 'Inter',sans-serif;color:#5b5770">vs.</span>
+          <span style="font:600 12px 'Inter',sans-serif;color:#14121f">julho</span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#605d71" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.4 8 10.2l4-3.8"></path></svg>
+        </div>
+        <button style="display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border-radius:10px;border:1px solid rgb(20 18 31 / 0.10);background:#ffffff;font:600 12px 'Inter',sans-serif;color:#14121f;cursor:pointer">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5"></path><path d="M5 7.5 8 10.5l3-3"></path><path d="M3 12.5h10"></path></svg>
+          CSV
+        </button>
+      </div>
+
+      <div style="flex:none;display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:12px">
+        <div class="card" style="display:flex;overflow:hidden;height:98px">
+          <span style="flex:none;width:3px;background:#5b4fe8"></span>
+          <div style="flex:1;min-width:0;padding:12px 14px;display:flex;flex-direction:column;gap:5px">
+            <span class="micro">Resultado do período</span>
+            <span class="sora" style="font-size:26px;font-weight:700;letter-spacing:-.02em;color:#0c7447;line-height:1.1">R$ 42.180</span>
+            <div style="display:flex;align-items:center;gap:7px">
+              <span class="mono" style="display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:999px;background:rgb(23 178 106 / 0.14);font-size:10px;font-weight:700;color:#0c7447">
+                <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5V2.5"></path><path d="M3 5.5 6 2.5l3 3"></path></svg>
+                18,4%
+              </span>
+              <span class="mono" style="font-size:9.5px;color:#605d71;letter-spacing:.04em">VS. JUL R$ 35.630</span>
+            </div>
+          </div>
+          <span class="cruz" aria-hidden><svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 1v10M1 6h10"></path></svg></span>
+        </div>
+
+        <div class="card" style="display:flex;overflow:hidden;height:98px">
+          <span style="flex:none;width:3px;background:#0c7447"></span>
+          <div style="flex:1;min-width:0;padding:12px 14px;display:flex;flex-direction:column;gap:5px">
+            <span class="micro">Margem líquida</span>
+            <span class="sora" style="font-size:26px;font-weight:700;letter-spacing:-.02em;color:#14121f;line-height:1.1">23,7%</span>
+            <div style="display:flex;align-items:center;gap:7px">
+              <span class="mono" style="display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:999px;background:rgb(23 178 106 / 0.14);font-size:10px;font-weight:700;color:#0c7447">
+                <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5V2.5"></path><path d="M3 5.5 6 2.5l3 3"></path></svg>
+                2,6 p.p.
+              </span>
+              <span class="mono" style="font-size:9.5px;color:#605d71;letter-spacing:.04em">ERA 21,1%</span>
+            </div>
+          </div>
+          <span class="cruz" aria-hidden><svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 1v10M1 6h10"></path></svg></span>
+        </div>
+
+        <div class="card" style="display:flex;overflow:hidden;height:98px">
+          <span style="flex:none;width:3px;background:#4C6FE0"></span>
+          <div style="flex:1;min-width:0;padding:12px 14px;display:flex;flex-direction:column;gap:5px">
+            <span class="micro">Receita</span>
+            <span class="sora" style="font-size:26px;font-weight:700;letter-spacing:-.02em;color:#14121f;line-height:1.1">R$ 178.020</span>
+            <div style="display:flex;align-items:center;gap:7px">
+              <span class="mono" style="display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:999px;background:rgb(23 178 106 / 0.14);font-size:10px;font-weight:700;color:#0c7447">
+                <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5V2.5"></path><path d="M3 5.5 6 2.5l3 3"></path></svg>
+                5,4%
+              </span>
+              <span class="mono" style="font-size:9.5px;color:#605d71;letter-spacing:.04em">4 SETORES</span>
+            </div>
+          </div>
+          <span class="cruz" aria-hidden><svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 1v10M1 6h10"></path></svg></span>
+        </div>
+
+        <div class="card" style="display:flex;overflow:hidden;height:98px">
+          <span style="flex:none;width:3px;background:#c22a45"></span>
+          <div style="flex:1;min-width:0;padding:12px 14px;display:flex;flex-direction:column;gap:5px">
+            <span class="micro">Despesas</span>
+            <span class="sora" style="font-size:26px;font-weight:700;letter-spacing:-.02em;color:#14121f;line-height:1.1">R$ 135.840</span>
+            <div style="display:flex;align-items:center;gap:7px">
+              <span class="mono" style="display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:999px;background:rgb(240 68 99 / 0.13);font-size:10px;font-weight:700;color:#c22a45">
+                <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5V2.5"></path><path d="M3 5.5 6 2.5l3 3"></path></svg>
+                1,9%
+              </span>
+              <span class="mono" style="font-size:9.5px;color:#605d71;letter-spacing:.04em">76,3% DA RECEITA</span>
+            </div>
+          </div>
+          <span class="cruz" aria-hidden><svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 1v10M1 6h10"></path></svg></span>
+        </div>
+      </div>
+
+      <div style="flex:none;height:274px;display:grid;grid-template-columns:1fr 400px;gap:12px">
+
+        <div class="card" style="padding:14px 18px;display:flex;flex-direction:column;gap:8px;overflow:hidden">
+          <div style="display:flex;flex-direction:column;gap:2px">
+            <span style="font:700 13px 'Space Grotesk',sans-serif;letter-spacing:.02em;color:#14121f">RESULTADO — SEIS MESES</span>
+            <span style="font:400 11px 'Inter',sans-serif;color:#605d71">Resultado mensal da empresa inteira, em reais</span>
+          </div>
+
+          <div style="position:relative;flex:1;min-height:0">
+            <svg viewBox="0 0 660 176" width="100%" height="176" preserveAspectRatio="none" aria-hidden="true" style="display:block">
+              <defs>
+                <linearGradient id="areaResultadoClaro" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#0c7447" stop-opacity=".26"></stop>
+                  <stop offset="100%" stop-color="#0c7447" stop-opacity=".02"></stop>
+                </linearGradient>
+              </defs>
+              <line x1="40" y1="22.7" x2="648" y2="22.7" stroke="rgb(20 18 31 / 0.08)" stroke-width="1"></line>
+              <line x1="40" y1="79.5" x2="648" y2="79.5" stroke="rgb(20 18 31 / 0.08)" stroke-width="1"></line>
+              <path d="M40,67.8 L156,155.6 L272,46.8 L388,57 L504,35.1 L620,16.5 L620,176 L40,176 Z" fill="url(#areaResultadoClaro)"></path>
+              <path d="M40,67.8 L156,155.6 L272,46.8 L388,57 L504,35.1 L620,16.5" fill="none" stroke="#0c7447" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></path>
+              <line x1="40" y1="136.3" x2="648" y2="136.3" stroke="#c22a45" stroke-width="1.2" stroke-dasharray="4 5" opacity=".7"></line>
+              <circle cx="40" cy="67.8" r="4" fill="#ffffff" stroke="#0c7447" stroke-width="2.5"></circle>
+              <circle cx="156" cy="155.6" r="4" fill="#ffffff" stroke="#c22a45" stroke-width="2.5"></circle>
+              <circle cx="272" cy="46.8" r="4" fill="#ffffff" stroke="#0c7447" stroke-width="2.5"></circle>
+              <circle cx="388" cy="57" r="4" fill="#ffffff" stroke="#0c7447" stroke-width="2.5"></circle>
+              <circle cx="504" cy="35.1" r="4" fill="#ffffff" stroke="#0c7447" stroke-width="2.5"></circle>
+              <circle cx="620" cy="16.5" r="5" fill="#0c7447" stroke="#ffffff" stroke-width="2.5"></circle>
+            </svg>
+
+            <span class="mono" style="position:absolute;left:0;top:17px;font-size:9px;color:#605d71">R$ 40 mil</span>
+            <span class="mono" style="position:absolute;left:0;top:74px;font-size:9px;color:#605d71">R$ 20 mil</span>
+            <span class="mono" style="position:absolute;left:0;top:130px;font-size:9px;color:#c22a45">R$ 0</span>
+
+            <span class="mono" style="position:absolute;left:0.15%;width:11%;top:48px;text-align:center;font-size:10px;font-weight:600;color:#5b5770">24,1 mil</span>
+            <span class="mono" style="position:absolute;left:17.7%;width:11%;top:161px;text-align:center;font-size:10px;font-weight:700;color:#c22a45">−6,8 mil</span>
+            <span class="mono" style="position:absolute;left:35.3%;width:11%;top:27px;text-align:center;font-size:10px;font-weight:600;color:#5b5770">31,5 mil</span>
+            <span class="mono" style="position:absolute;left:52.9%;width:11%;top:37px;text-align:center;font-size:10px;font-weight:600;color:#5b5770">27,9 mil</span>
+            <span class="mono" style="position:absolute;left:70.4%;width:11%;top:15px;text-align:center;font-size:10px;font-weight:600;color:#5b5770">35,6 mil</span>
+            <span class="mono" style="position:absolute;left:88%;width:11.5%;top:-4px;text-align:center;font-size:11px;font-weight:700;color:#0c7447">42,2 mil</span>
+          </div>
+
+          <div style="display:flex;padding-left:40px">
+            <span class="micro" style="flex:1;text-align:center;letter-spacing:.1em">mar</span>
+            <span class="micro" style="flex:1;text-align:center;letter-spacing:.1em;color:#c22a45">abr</span>
+            <span class="micro" style="flex:1;text-align:center;letter-spacing:.1em">mai</span>
+            <span class="micro" style="flex:1;text-align:center;letter-spacing:.1em">jun</span>
+            <span class="micro" style="flex:1;text-align:center;letter-spacing:.1em">jul</span>
+            <span class="micro" style="flex:1;text-align:center;letter-spacing:.1em;color:#14121f">ago</span>
+          </div>
+        </div>
+
+        <div class="card" style="padding:14px 18px;display:flex;flex-direction:column;gap:10px;overflow:hidden">
+          <div style="display:flex;flex-direction:column;gap:2px">
+            <span style="font:700 13px 'Space Grotesk',sans-serif;letter-spacing:.02em;color:#14121f">DE ONDE VEM A RECEITA</span>
+            <span style="font:400 11px 'Inter',sans-serif;color:#605d71">Participação de cada setor no mês</span>
+          </div>
+
+          <div style="flex:1;min-height:0;display:flex;align-items:center;gap:14px">
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:9px">
+              <div style="display:flex;align-items:center;gap:9px">
+                <span style="flex:none;width:9px;height:9px;border-radius:2px;background:#4C6FE0"></span>
+                <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#14121f">Comercial</span>
+                <span class="mono" style="font-size:12px;font-weight:700;color:#14121f">44,0%</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:9px">
+                <span style="flex:none;width:9px;height:9px;border-radius:2px;background:#12A594"></span>
+                <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#14121f">Operações</span>
+                <span class="mono" style="font-size:12px;font-weight:700;color:#14121f">33,1%</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:9px">
+                <span style="flex:none;width:9px;height:9px;border-radius:2px;background:#E8663C"></span>
+                <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#14121f">Financeiro</span>
+                <span class="mono" style="font-size:12px;font-weight:700;color:#14121f">18,4%</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:9px">
+                <span style="flex:none;width:9px;height:9px;border-radius:2px;background:#9d99b4"></span>
+                <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#5b5770">Sem setor</span>
+                <span class="mono" style="font-size:12px;font-weight:700;color:#5b5770">4,5%</span>
+              </div>
+              <div style="margin-top:4px;padding-top:9px;border-top:1px solid rgb(20 18 31 / 0.07);display:flex;align-items:center;gap:8px">
+                <span class="micro" style="letter-spacing:.12em">só o financeiro</span>
+                <span class="mono" style="padding:2px 7px;border-radius:999px;background:rgb(240 68 99 / 0.13);font-size:10px;font-weight:700;color:#c22a45">dá prejuízo</span>
+              </div>
+            </div>
+
+            <div style="flex:none;position:relative;width:144px;height:144px">
+              <svg viewBox="0 0 144 144" width="144" height="144" aria-hidden="true" style="display:block">
+                <g transform="rotate(-90 72 72)" fill="none" stroke-width="19" stroke-linecap="butt">
+                  <circle cx="72" cy="72" r="54" stroke="#4C6FE0" stroke-dasharray="146.3 193" stroke-dashoffset="0"></circle>
+                  <circle cx="72" cy="72" r="54" stroke="#12A594" stroke-dasharray="109.3 230" stroke-dashoffset="-149.3"></circle>
+                  <circle cx="72" cy="72" r="54" stroke="#E8663C" stroke-dasharray="59.4 280" stroke-dashoffset="-261.6"></circle>
+                  <circle cx="72" cy="72" r="54" stroke="#9d99b4" stroke-dasharray="12.3 327" stroke-dashoffset="-324"></circle>
+                </g>
+              </svg>
+              <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px">
+                <span class="micro" style="font-size:8.5px;letter-spacing:.14em">Receita</span>
+                <span class="sora" style="font-size:15px;font-weight:700;color:#14121f">178,0 mil</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="flex:1;min-height:0;display:grid;grid-template-columns:1fr 400px;gap:12px">
+
+        <div class="card" style="overflow:hidden;display:flex;flex-direction:column">
+          <div style="display:flex;align-items:center;gap:10px;padding:12px 18px 10px">
+            <span style="font:700 13px 'Space Grotesk',sans-serif;letter-spacing:.02em;color:#14121f">DEMONSTRATIVO — COMERCIAL</span>
+            <span class="mono" style="padding:2px 7px;border-radius:999px;background:rgb(76 111 224 / 0.14);font-size:9.5px;font-weight:700;color:#2f52b8;letter-spacing:.06em">SETOR FILTRADO</span>
+            <span style="flex:1"></span>
+            <span class="micro" style="font-size:9px">clique numa linha p/ abrir</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 104px 76px 104px 88px;padding:0 18px 8px;border-bottom:1px solid rgb(20 18 31 / 0.07)">
+            <span class="micro" style="font-size:9px">Linha</span>
+            <span class="micro" style="font-size:9px;text-align:right">agosto</span>
+            <span class="micro" style="font-size:9px;text-align:right">% rec.</span>
+            <span class="micro" style="font-size:9px;text-align:right">julho</span>
+            <span class="micro" style="font-size:9px;text-align:right">variação</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 104px 76px 104px 88px;padding:10px 18px;border-bottom:1px solid rgb(20 18 31 / 0.05);background:rgb(91 79 232 / 0.05);align-items:center;cursor:pointer">
+            <span style="display:inline-flex;align-items:center;gap:8px;font:600 13px 'Inter',sans-serif;color:#14121f">
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#4a3fd1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"></path></svg>
+              Receita
+            </span>
+            <span class="mono" style="text-align:right;font-size:12.5px;font-weight:600;color:#14121f">78.400</span>
+            <span class="mono" style="text-align:right;font-size:11px;color:#605d71">100,0%</span>
+            <span class="mono" style="text-align:right;font-size:12px;color:#5b5770">74.100</span>
+            <span style="text-align:right"><span class="mono" style="display:inline-block;padding:2px 7px;border-radius:999px;background:rgb(23 178 106 / 0.14);font-size:10px;font-weight:700;color:#0c7447">+5,8%</span></span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 104px 76px 104px 88px;padding:7px 18px 7px 42px;border-bottom:1px solid rgb(20 18 31 / 0.04);align-items:center">
+            <span style="font:400 12px 'Inter',sans-serif;color:#5b5770">Serviços prestados</span>
+            <span class="mono" style="text-align:right;font-size:11.5px;color:#14121f">62.700</span>
+            <span class="mono" style="text-align:right;font-size:10.5px;color:#605d71">80,0%</span>
+            <span class="mono" style="text-align:right;font-size:11px;color:#5b5770">60.400</span>
+            <span class="mono" style="text-align:right;font-size:10.5px;color:#0c7447">+3,8%</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 104px 76px 104px 88px;padding:7px 18px 7px 42px;border-bottom:1px solid rgb(20 18 31 / 0.04);align-items:center">
+            <span style="font:400 12px 'Inter',sans-serif;color:#5b5770">Consultoria avulsa</span>
+            <span class="mono" style="text-align:right;font-size:11.5px;color:#14121f">15.700</span>
+            <span class="mono" style="text-align:right;font-size:10.5px;color:#605d71">20,0%</span>
+            <span class="mono" style="text-align:right;font-size:11px;color:#5b5770">13.700</span>
+            <span class="mono" style="text-align:right;font-size:10.5px;color:#0c7447">+14,6%</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 104px 76px 104px 88px;padding:10px 18px;border-bottom:1px solid rgb(20 18 31 / 0.05);align-items:center;cursor:pointer">
+            <span style="display:inline-flex;align-items:center;gap:8px;font:600 13px 'Inter',sans-serif;color:#14121f">
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="#605d71" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5"></path></svg>
+              Despesas
+            </span>
+            <span class="mono" style="text-align:right;font-size:12.5px;font-weight:600;color:#14121f">52.100</span>
+            <span class="mono" style="text-align:right;font-size:11px;color:#605d71">66,5%</span>
+            <span class="mono" style="text-align:right;font-size:12px;color:#5b5770">49.800</span>
+            <span style="text-align:right"><span class="mono" style="display:inline-block;padding:2px 7px;border-radius:999px;background:rgb(240 68 99 / 0.13);font-size:10px;font-weight:700;color:#c22a45">+4,6%</span></span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 104px 76px 104px 88px;padding:11px 18px;border-top:1.5px solid rgb(20 18 31 / 0.12);background:rgb(91 79 232 / 0.06);align-items:center">
+            <span style="font:700 13px 'Space Grotesk',sans-serif;color:#14121f">Resultado</span>
+            <span class="mono" style="text-align:right;font-size:14px;font-weight:700;color:#0c7447">26.300</span>
+            <span class="mono" style="text-align:right;font-size:11px;font-weight:600;color:#605d71">33,5%</span>
+            <span class="mono" style="text-align:right;font-size:12px;color:#5b5770">24.300</span>
+            <span style="text-align:right"><span class="mono" style="display:inline-block;padding:2px 7px;border-radius:999px;background:rgb(23 178 106 / 0.14);font-size:10px;font-weight:700;color:#0c7447">+8,2%</span></span>
+          </div>
+        </div>
+
+        <div class="card" style="padding:14px 18px;display:flex;flex-direction:column;gap:10px;overflow:hidden">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="flex:none;width:4px;height:15px;border-radius:2px;background:#4C6FE0"></span>
+            <div style="display:flex;flex-direction:column;gap:1px">
+              <span style="font:700 13px 'Space Grotesk',sans-serif;letter-spacing:.02em;color:#14121f">PARA ONDE VAI A DESPESA</span>
+              <span style="font:400 11px 'Inter',sans-serif;color:#605d71">Comercial · R$ 52.100 no mês</span>
+            </div>
+          </div>
+
+          <div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-evenly">
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <div style="display:flex;align-items:baseline;gap:8px">
+                <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#14121f">Folha</span>
+                <span class="mono" style="font-size:11px;color:#5b5770">28.400</span>
+                <span class="mono" style="width:46px;text-align:right;font-size:11.5px;font-weight:700;color:#14121f">54,5%</span>
+              </div>
+              <span style="height:6px;border-radius:3px;background:rgb(20 18 31 / 0.06)"><span style="display:block;width:100%;height:6px;border-radius:3px;background:#5b4fe8"></span></span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <div style="display:flex;align-items:baseline;gap:8px">
+                <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#14121f">Comissões</span>
+                <span class="mono" style="font-size:11px;color:#5b5770">9.800</span>
+                <span class="mono" style="width:46px;text-align:right;font-size:11.5px;font-weight:700;color:#14121f">18,8%</span>
+              </div>
+              <span style="height:6px;border-radius:3px;background:rgb(20 18 31 / 0.06)"><span style="display:block;width:34.5%;height:6px;border-radius:3px;background:#5b4fe8"></span></span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <div style="display:flex;align-items:baseline;gap:8px">
+                <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#14121f">Marketing</span>
+                <span class="mono" style="font-size:11px;color:#5b5770">7.600</span>
+                <span class="mono" style="width:46px;text-align:right;font-size:11.5px;font-weight:700;color:#14121f">14,6%</span>
+              </div>
+              <span style="height:6px;border-radius:3px;background:rgb(20 18 31 / 0.06)"><span style="display:block;width:26.8%;height:6px;border-radius:3px;background:#5b4fe8"></span></span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <div style="display:flex;align-items:baseline;gap:8px">
+                <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#14121f">Software</span>
+                <span class="mono" style="font-size:11px;color:#5b5770">3.900</span>
+                <span class="mono" style="width:46px;text-align:right;font-size:11.5px;font-weight:700;color:#14121f">7,5%</span>
+              </div>
+              <span style="height:6px;border-radius:3px;background:rgb(20 18 31 / 0.06)"><span style="display:block;width:13.7%;height:6px;border-radius:3px;background:#5b4fe8"></span></span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <div style="display:flex;align-items:baseline;gap:8px">
+                <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#14121f">Viagens</span>
+                <span class="mono" style="font-size:11px;color:#5b5770">2.400</span>
+                <span class="mono" style="width:46px;text-align:right;font-size:11.5px;font-weight:700;color:#14121f">4,6%</span>
+              </div>
+              <span style="height:6px;border-radius:3px;background:rgb(20 18 31 / 0.06)"><span style="display:block;width:8.5%;height:6px;border-radius:3px;background:#5b4fe8"></span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+</x-dc>
+<script data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>

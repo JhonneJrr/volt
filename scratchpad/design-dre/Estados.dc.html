@@ -1,0 +1,148 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Sora:wght@600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap">
+  <style>
+    body { margin: 0; background: #0b0a12; font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; color: #f5f4fa; -webkit-font-smoothing: antialiased; }
+    a { color: #a79cff; } a:hover { color: #8b7fff; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+    .sora { font-family: 'Sora', ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+    .micro { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: #9691b4; }
+    .card { position: relative; background: #1e1c29; border: 1px solid rgb(255 255 255 / 0.08); border-radius: 16px; box-shadow: 0 16px 40px -18px rgb(0 0 0 / 0.55); }
+    .osso { background: rgb(255 255 255 / 0.06); border-radius: 7px; }
+  </style>
+</helmet>
+
+<div style="width:1080px;height:1240px;box-sizing:border-box;padding:24px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:22px;background:#0b0a12">
+
+  <!-- ── 1 · CARREGANDO: o esqueleto tem a ALTURA FINAL de cada peca (C8.1) ── -->
+  <div style="display:flex;flex-direction:column;gap:10px;min-height:0">
+    <span class="micro" style="color:#a79cff">1 · carregando — espaço reservado, nada desloca</span>
+    <div class="card" style="flex:1;min-height:0;padding:16px;display:flex;flex-direction:column;gap:11px" role="status" aria-live="polite">
+      <div style="display:flex;gap:8px">
+        <span class="osso" style="width:140px;height:30px"></span>
+        <span class="osso" style="width:104px;height:30px"></span>
+        <span style="flex:1"></span>
+        <span class="osso" style="width:70px;height:30px"></span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:9px">
+        <span class="osso" style="height:74px"></span>
+        <span class="osso" style="height:74px"></span>
+        <span class="osso" style="height:74px"></span>
+        <span class="osso" style="height:74px"></span>
+      </div>
+      <div style="flex:1;min-height:0;display:grid;grid-template-columns:1fr 190px;gap:9px">
+        <span class="osso"></span>
+        <span class="osso"></span>
+      </div>
+      <div style="flex:1;min-height:0;display:grid;grid-template-columns:1fr 190px;gap:9px">
+        <span class="osso"></span>
+        <span class="osso"></span>
+      </div>
+      <span class="mono" style="font-size:10px;color:#9691b4;line-height:1.5">sr-only: "Carregando a DRE…" · cada bloco reserva a altura da peça final — conserta o pulo de layout medido em <span style="color:#b7b4cb">DrePage.tsx:128</span></span>
+    </div>
+  </div>
+
+  <!-- ── 2 · VAZIO: diz o que fazer, nao mostra tabela de zeros (C8.2) ── -->
+  <div style="display:flex;flex-direction:column;gap:10px;min-height:0">
+    <span class="micro" style="color:#a79cff">2 · período sem lançamento</span>
+    <div class="card" style="flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:11px;padding:34px;text-align:center">
+      <span style="display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:rgb(139 127 255 / 0.16);color:#a79cff">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5"></path><path d="M4 17h16"></path><path d="M8 13v4"></path><path d="M12 9v8"></path><path d="M16 11v6"></path></svg>
+      </span>
+      <span style="font:600 15px 'Inter',sans-serif;color:#f5f4fa">Nenhum lançamento em agosto de 2026</span>
+      <span style="font:400 12.5px 'Inter',sans-serif;color:#b7b4cb;max-width:340px;line-height:1.55">A DRE nasce dos lançamentos do mês. Registre o primeiro e o demonstrativo se monta sozinho.</span>
+      <a href="#" style="display:inline-flex;align-items:center;height:40px;padding:0 18px;border-radius:11px;background:#8b7fff;color:#14111f;font:600 12.5px 'Inter',sans-serif;text-decoration:none">Ir para Lançamentos</a>
+      <span class="mono" style="font-size:10px;color:#9691b4;max-width:340px;line-height:1.5">sem tabela de zeros: zeros afirmariam um resultado que ninguém apurou</span>
+    </div>
+  </div>
+
+  <!-- ── 3 · ERRO: refaz SO a consulta, nao a pagina inteira (C8.3) ── -->
+  <div style="display:flex;flex-direction:column;gap:10px;min-height:0">
+    <span class="micro" style="color:#a79cff">3 · erro de consulta</span>
+    <div class="card" style="flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:11px;padding:34px;text-align:center" role="alert">
+      <span style="display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:rgb(251 113 133 / 0.14);color:#fb9aa6">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5"></path><path d="M12 16.5v.01"></path><circle cx="12" cy="12" r="9"></circle></svg>
+      </span>
+      <span style="font:600 15px 'Inter',sans-serif;color:#f5f4fa">Não consegui carregar a DRE</span>
+      <span style="font:400 12.5px 'Inter',sans-serif;color:#b7b4cb;max-width:340px;line-height:1.55">A consulta ao servidor falhou. Os lançamentos continuam salvos — é só a leitura que não chegou.</span>
+      <button style="display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 18px;border-radius:11px;border:1px solid rgb(255 255 255 / 0.14);background:#232032;color:#f5f4fa;font:600 12.5px 'Inter',sans-serif;cursor:pointer">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"></path><path d="M13.5 2.5v3h-3"></path></svg>
+        Tentar de novo
+      </button>
+      <span class="mono" style="font-size:10px;color:#9691b4;max-width:340px;line-height:1.5">refaz só a query — hoje o texto manda recarregar a página inteira</span>
+    </div>
+  </div>
+
+  <!-- ── 4 · TODOS OS SETORES: nada some, o cartao passa a somar a empresa ── -->
+  <div style="display:flex;flex-direction:column;gap:10px;min-height:0">
+    <span class="micro" style="color:#a79cff">4 · filtro em "todos os setores"</span>
+    <div class="card" style="flex:1;min-height:0;padding:16px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span style="flex:none;width:4px;height:15px;border-radius:2px;background:#8b7fff"></span>
+        <div style="display:flex;flex-direction:column;gap:1px">
+          <span style="font:700 13px 'Space Grotesk',sans-serif;letter-spacing:.02em;color:#f5f4fa">PARA ONDE VAI A DESPESA</span>
+          <span style="font:400 11px 'Inter',sans-serif;color:#9691b4">Empresa inteira · R$ 135.840 no mês</span>
+        </div>
+      </div>
+
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-evenly">
+        <div style="display:flex;flex-direction:column;gap:5px">
+          <div style="display:flex;align-items:baseline;gap:8px">
+            <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#f5f4fa">Folha</span>
+            <span class="mono" style="font-size:11px;color:#b7b4cb">74.900</span>
+            <span class="mono" style="width:46px;text-align:right;font-size:11.5px;font-weight:700;color:#f5f4fa">55,1%</span>
+          </div>
+          <span style="height:6px;border-radius:3px;background:rgb(255 255 255 / 0.06)"><span style="display:block;width:100%;height:6px;border-radius:3px;background:#8b7fff"></span></span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px">
+          <div style="display:flex;align-items:baseline;gap:8px">
+            <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#f5f4fa">Comissões</span>
+            <span class="mono" style="font-size:11px;color:#b7b4cb">17.200</span>
+            <span class="mono" style="width:46px;text-align:right;font-size:11.5px;font-weight:700;color:#f5f4fa">12,7%</span>
+          </div>
+          <span style="height:6px;border-radius:3px;background:rgb(255 255 255 / 0.06)"><span style="display:block;width:23%;height:6px;border-radius:3px;background:#8b7fff"></span></span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px">
+          <div style="display:flex;align-items:baseline;gap:8px">
+            <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#f5f4fa">Software</span>
+            <span class="mono" style="font-size:11px;color:#b7b4cb">14.600</span>
+            <span class="mono" style="width:46px;text-align:right;font-size:11.5px;font-weight:700;color:#f5f4fa">10,7%</span>
+          </div>
+          <span style="height:6px;border-radius:3px;background:rgb(255 255 255 / 0.06)"><span style="display:block;width:19.5%;height:6px;border-radius:3px;background:#8b7fff"></span></span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px">
+          <div style="display:flex;align-items:baseline;gap:8px">
+            <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#f5f4fa">Marketing</span>
+            <span class="mono" style="font-size:11px;color:#b7b4cb">11.900</span>
+            <span class="mono" style="width:46px;text-align:right;font-size:11.5px;font-weight:700;color:#f5f4fa">8,8%</span>
+          </div>
+          <span style="height:6px;border-radius:3px;background:rgb(255 255 255 / 0.06)"><span style="display:block;width:15.9%;height:6px;border-radius:3px;background:#8b7fff"></span></span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px">
+          <div style="display:flex;align-items:baseline;gap:8px">
+            <span style="flex:1;font:500 12px 'Inter',sans-serif;color:#b7b4cb">Outras 6 categorias</span>
+            <span class="mono" style="font-size:11px;color:#b7b4cb">17.240</span>
+            <span class="mono" style="width:46px;text-align:right;font-size:11.5px;font-weight:700;color:#b7b4cb">12,7%</span>
+          </div>
+          <span style="height:6px;border-radius:3px;background:rgb(255 255 255 / 0.06)"><span style="display:block;width:23%;height:6px;border-radius:3px;background:#9691b4"></span></span>
+        </div>
+      </div>
+
+      <span class="mono" style="font-size:10px;color:#9691b4;line-height:1.5;border-top:1px solid rgb(255 255 255 / 0.08);padding-top:10px">com o filtro em Todos, nenhum cartão some — o de despesa passa a somar a empresa inteira. o anel de receita por setor não muda: ele já é da empresa.</span>
+    </div>
+  </div>
+
+</div>
+</x-dc>
+<script data-dc-script data-props='{"$preview":{"width":1080,"height":1240}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>

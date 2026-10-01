@@ -1,0 +1,38 @@
+{
+  "artboards": [
+    { "file": "Main.dc.html", "x": 0, "y": 0, "w": 1440, "h": 1460, "title": "Análises — a tela que interpreta", "is_interactive": true },
+    { "file": "Dre.dc.html", "x": 1560, "y": 0, "w": 1440, "h": 860, "title": "DRE — a janela 3/6/12 chega aqui", "is_interactive": true },
+    { "file": "Painel.dc.html", "x": 3120, "y": 0, "w": 1440, "h": 1460, "title": "Painel — hub que resume e aponta" }
+  ],
+  "annotations": [
+    {
+      "id": "nota-linguagem",
+      "x": 0,
+      "y": -300,
+      "w": 700,
+      "text": "A LINGUAGEM, TIRADA DA SUA REFERÊNCIA\n\nMarcadores \"+\" nos cantos de cada cartão. Rótulos em mono maiúsculo com espaçamento largo, indexados pelo microprocesso — (2.3), (a), (b). Título de bloco em maiúsculas com subtítulo cinza embaixo. Faixa de acento de 3px na lateral dos medidores. Grade horizontal visível com eixo em mono. Selos retangulares de status em vez de pílulas. Barra de status técnica no topo de cada tela.\n\nO que ficou do Volt: fundo claro, cartões de raio 20, roxo #5b4fe8 como acento, verde e vermelho como dinheiro que entra e sai. Elementos internos (selos, barras, botões) ganharam cantos quase retos — 2 a 8px — como na referência."
+    },
+    {
+      "id": "nota-analises",
+      "x": 0,
+      "y": -104,
+      "w": 700,
+      "text": "ANÁLISES — clique em \"Analisar este período\". O controle Cenário troca entre primeira visita, leitura desatualizada e IA fora do ar. A barra de status no topo acompanha o estado da leitura."
+    },
+    {
+      "id": "nota-dre",
+      "x": 1560,
+      "y": -104,
+      "w": 700,
+      "text": "DRE — clique nos três botões da janela. A Fase B entregou a série com 6 meses fixos; o seletor 3/6/12 nunca migrou da Análises. Ele mora no cabeçalho do card da série, não na barra global: governa só a série, e medidores e demonstrativo seguem o mês ativo."
+    },
+    {
+      "id": "nota-painel",
+      "x": 3120,
+      "y": -104,
+      "w": 700,
+      "text": "PAINEL — o rio ficou, com eixo em mono, grade mais legível e legenda nova. Nenhum bloco sai e nenhuma grade foi remontada.\n\nO que a Fase C muda aqui é pequeno: a despesa por setor apontava para Lançamentos e passa a apontar para a matriz da DRE; o código dela era 1.2 (que no mapa é \"metas e budget\") e vira 2.4; os três resumos ganham o rótulo de destino — eles já eram clicáveis, mas não diziam para onde iam; e o segundo link do Consultor passa a levar à leitura da Análises."
+    }
+  ],
+  "launch": { "view": "canvas" }
+}

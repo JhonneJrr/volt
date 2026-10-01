@@ -1,0 +1,221 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
+  <style>
+    body { margin: 0; background: #f1eefb; }
+    a { color: #4a3fd1; text-decoration: none; }
+    a:hover { color: #5b4fe8; }
+    * { box-sizing: border-box; }
+    .tec { position: relative; }
+    .tec::before, .tec::after {
+      content: '+';
+      position: absolute;
+      right: 11px;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 11px;
+      line-height: 1;
+      color: rgb(20 18 31 / 0.22);
+      pointer-events: none;
+    }
+    .tec::before { top: 11px; }
+    .tec::after { bottom: 11px; }
+    .rot {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #605d71;
+    }
+    .idx { color: #4a3fd1; font-weight: 700; }
+    .tit {
+      font-family: 'Inter', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #14121f;
+      margin: 0;
+    }
+    .sub { font-size: 11px; color: #605d71; margin: 3px 0 0; }
+  </style>
+</helmet>
+
+<div style="width: 1440px; min-height: 860px; background: #f1eefb; font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #14121f; padding: 32px;">
+
+  <div style="display: flex; align-items: center; gap: 14px; margin-bottom: 14px;">
+    <span style="display: flex; width: 44px; height: 44px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 16px; background: rgb(91 79 232 / 0.12); color: #4a3fd1;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 20h16"></path><path d="M7 20V10"></path><path d="M12 20V4"></path><path d="M17 20v-7"></path>
+      </svg>
+    </span>
+    <div>
+      <h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; letter-spacing: -0.025em; color: #14121f;">DRE gerencial</h1>
+      <p style="margin: 2px 0 0; font-size: 13px; color: #5b5770;">Torres Consultoria</p>
+    </div>
+  </div>
+
+  <div style="display: flex; align-items: center; gap: 26px; flex-wrap: wrap; border-top: 1px solid rgb(20 18 31 / 0.10); border-bottom: 1px solid rgb(20 18 31 / 0.10); padding: 9px 2px; margin-bottom: 20px;">
+    <span class="rot">período: <span style="color: #14121f;">01–31 ago 2026</span></span>
+    <span class="rot">comparação: <span style="color: #14121f;">mês anterior</span></span>
+    <span class="rot">setor em foco: <span style="color: #14121f;">todos</span></span>
+    <span class="rot" style="margin-left: auto;">visão: <span style="color: #14121f;">demonstrativo</span></span>
+  </div>
+
+  <!-- controles da Fase B -->
+  <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px;">
+    <div style="display: inline-flex; min-height: 44px; align-items: center; gap: 8px; border-radius: 8px; border: 1px solid rgb(20 18 31 / 0.10); background: #ffffff; padding: 0 12px; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #14121f;">
+      <span style="width: 3px; height: 14px; background: #5b4fe8;"></span>
+      Todos os setores
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#605d71" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+    </div>
+
+    <div role="tablist" aria-label="Visão da DRE" style="display: inline-flex; align-items: center; gap: 2px; border-radius: 8px; border: 1px solid rgb(20 18 31 / 0.10); background: #ffffff; padding: 2px;">
+      <span style="display: flex; min-height: 40px; align-items: center; border-radius: 6px; padding: 0 14px; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; background: #4a3fd1; color: #ffffff;">Demonstrativo</span>
+      <span style="display: flex; min-height: 40px; align-items: center; border-radius: 6px; padding: 0 14px; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; color: #5b5770;">Matriz por setor</span>
+    </div>
+
+    <div style="display: inline-flex; min-height: 44px; align-items: center; gap: 7px; border-radius: 8px; border: 1px solid rgb(20 18 31 / 0.10); background: #ffffff; padding: 0 12px; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #14121f; margin-left: auto;">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="m7 11 5 5 5-5"></path><path d="M5 21h14"></path></svg>
+      Exportar CSV
+    </div>
+  </div>
+
+  <!-- medidores -->
+  <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px;">
+    <sc-for list="{{medidores}}" as="m" hint-placeholder-count="4">
+      <div class="tec" style="display: flex; height: 116px; overflow: hidden; border-radius: 20px; border: 1px solid rgb(20 18 31 / 0.07); background: #ffffff; box-shadow: 0 4px 14px -6px rgb(20 18 31 / 0.13);">
+        <span style="width: 3px; flex-shrink: 0; background: {{m.faixa}};"></span>
+        <div style="display: flex; min-width: 0; flex: 1; flex-direction: column; justify-content: center; gap: 8px; padding: 14px 18px;">
+          <span class="rot"><span class="idx">({{m.idx}})</span> {{m.rotulo}}</span>
+          <span style="font-family: 'Sora', 'Inter', sans-serif; font-size: 30px; font-weight: 700; line-height: 1; color: {{m.corValor}};">{{m.valor}}</span>
+          <div style="display: flex; align-items: baseline; gap: 8px;">
+            <span class="rot" style="color: {{m.corDelta}}; letter-spacing: 0.1em;">{{m.delta}}</span>
+            <span class="rot" style="letter-spacing: 0.06em;">{{m.nota}}</span>
+          </div>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+
+  <!-- o card da serie: e AQUI que o seletor entra -->
+  <div class="tec" style="border-radius: 20px; border: 1px solid rgb(20 18 31 / 0.07); background: #ffffff; box-shadow: 0 4px 14px -6px rgb(20 18 31 / 0.13), 0 18px 26px -18px rgb(91 79 232 / 0.20); padding: 22px 24px; display: flex; flex-direction: column; gap: 20px;">
+
+    <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap;">
+      <div>
+        <h2 class="tit"><span class="idx" style="font-family: 'JetBrains Mono', monospace; font-size: 11px;">(2.3)</span> TENDÊNCIA DO RESULTADO</h2>
+        <p class="sub">{{legenda}}</p>
+      </div>
+
+      <div role="group" aria-label="Janela de meses" style="display: inline-flex; align-items: center; gap: 2px; border-radius: 8px; border: 1px solid rgb(20 18 31 / 0.10); background: #ffffff; padding: 2px;">
+        <sc-for list="{{janelas}}" as="j" hint-placeholder-count="3">
+          <button type="button" aria-pressed="{{j.ativo}}" onClick="{{j.escolher}}" style="display: inline-flex; min-height: 40px; align-items: center; justify-content: center; border: none; border-radius: 6px; padding: 0 16px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; background: {{j.fundo}}; color: {{j.cor}};">{{j.rotulo}}</button>
+        </sc-for>
+      </div>
+    </div>
+
+    <svg viewBox="0 0 1340 300" width="100%" style="aspect-ratio: 1340 / 300;" role="img" aria-label="Resultado mensal na janela escolhida.">
+      <line x1="58" y1="30" x2="1332" y2="30" stroke="rgb(20 18 31 / 0.07)" stroke-width="1"></line>
+      <line x1="58" y1="85" x2="1332" y2="85" stroke="rgb(20 18 31 / 0.07)" stroke-width="1"></line>
+      <line x1="58" y1="140" x2="1332" y2="140" stroke="rgb(20 18 31 / 0.07)" stroke-width="1"></line>
+      <line x1="58" y1="195" x2="1332" y2="195" stroke="rgb(20 18 31 / 0.07)" stroke-width="1"></line>
+      <line x1="58" y1="250" x2="1332" y2="250" stroke="rgb(20 18 31 / 0.18)" stroke-width="1"></line>
+      <text x="50" y="33" text-anchor="end" font-family="'JetBrains Mono', monospace" font-size="9.5" fill="#605d71">50k</text>
+      <text x="50" y="88" text-anchor="end" font-family="'JetBrains Mono', monospace" font-size="9.5" fill="#605d71">38k</text>
+      <text x="50" y="143" text-anchor="end" font-family="'JetBrains Mono', monospace" font-size="9.5" fill="#605d71">25k</text>
+      <text x="50" y="198" text-anchor="end" font-family="'JetBrains Mono', monospace" font-size="9.5" fill="#605d71">13k</text>
+      <text x="50" y="253" text-anchor="end" font-family="'JetBrains Mono', monospace" font-size="9.5" fill="#605d71">0</text>
+      <sc-for list="{{pontos}}" as="p" hint-placeholder-count="6">
+        <rect x="{{p.x}}" y="{{p.y}}" width="{{p.w}}" height="{{p.h}}" rx="2" fill="{{p.cor}}"></rect>
+        <text x="{{p.cx}}" y="{{p.yRotulo}}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="600" fill="{{p.corRotulo}}">{{p.rotulo}}</text>
+        <text x="{{p.cx}}" y="274" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="10" letter-spacing="1.2" fill="#605d71">{{p.mes}}</text>
+      </sc-for>
+    </svg>
+
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-top: 1px solid rgb(20 18 31 / 0.07); padding-top: 14px;">
+      <span class="rot" style="letter-spacing: 0.06em;">janela ativa: {{janelaAtiva}} meses · {{contagem}} pontos</span>
+      <span class="rot" style="letter-spacing: 0.06em;">o seletor governa só esta série · medidores e demonstrativo seguem o mês ativo</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+
+<script data-dc-script data-props='{"$preview":{"width":1440,"height":860}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { janela: 6 };
+  }
+
+  renderVals() {
+    const janela = this.state.janela;
+
+    const janelas = [3, 6, 12].map((n) => {
+      const ativo = n === janela;
+      return {
+        rotulo: n + ' meses',
+        ativo: ativo,
+        fundo: ativo ? '#4a3fd1' : 'transparent',
+        cor: ativo ? '#ffffff' : '#5b5770',
+        escolher: () => this.setState({ janela: n }),
+      };
+    });
+
+    const medidores = [
+      { idx: 'a', rotulo: 'receita',   valor: '318.400', corValor: '#14121f', faixa: '#5b4fe8', delta: '▲ 7,1%',  corDelta: '#0c7447', nota: 'vs julho' },
+      { idx: 'b', rotulo: 'despesa',   valor: '271.950', corValor: '#14121f', faixa: '#c22a45', delta: '▲ 4,3%',  corDelta: '#c22a45', nota: 'vs julho' },
+      { idx: 'c', rotulo: 'resultado', valor: '46.450',  corValor: '#0c7447', faixa: '#0c7447', delta: '▲ 18,2%', corDelta: '#0c7447', nota: 'vs julho' },
+      { idx: 'd', rotulo: 'setores',   valor: '5',       corValor: '#14121f', faixa: '#5b4fe8', delta: '— 0',     corDelta: '#605d71', nota: 'com movimento' },
+    ];
+
+    const historico = [
+      { mes: 'set', v: 12.8 }, { mes: 'out', v: 24.1 }, { mes: 'nov', v: 17.6 },
+      { mes: 'dez', v: 41.2 }, { mes: 'jan', v: 9.4 },  { mes: 'fev', v: 15.7 },
+      { mes: 'mar', v: 21.3 }, { mes: 'abr', v: 28.9 }, { mes: 'mai', v: 19.4 },
+      { mes: 'jun', v: 33.1 }, { mes: 'jul', v: 39.3 }, { mes: 'ago', v: 46.4 },
+    ];
+
+    const recorte = historico.slice(historico.length - janela);
+    const n = recorte.length;
+    // faixa util do SVG: x de 58 a 1332, base y=250, topo y=30 (220px para 50k)
+    const faixa = 1274;
+    const passo = faixa / n;
+    const largura = Math.round(passo * 0.56);
+
+    const pontos = recorte.map((p, i) => {
+      const ultimo = i === n - 1;
+      const h = Math.round((p.v / 50) * 220);
+      const cx = Math.round(58 + passo * i + passo / 2);
+      return {
+        mes: p.mes,
+        rotulo: String(p.v).replace('.', ',') + 'k',
+        x: cx - Math.round(largura / 2),
+        w: largura,
+        cx: cx,
+        y: 250 - h,
+        h: h,
+        yRotulo: 250 - h - 8,
+        cor: ultimo ? '#5b4fe8' : 'rgb(91 79 232 / 0.30)',
+        corRotulo: ultimo ? '#4a3fd1' : '#605d71',
+      };
+    });
+
+    return {
+      janelas,
+      pontos,
+      janelaAtiva: janela,
+      contagem: n,
+      legenda: 'Resultado mensal dos últimos ' + janela + ' meses, em milhares de reais.',
+    };
+  }
+}
+</script>
+</body>
+</html>

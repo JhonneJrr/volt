@@ -1,0 +1,139 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Sora:wght@600;700&amp;display=swap">
+  <style>
+    body { margin: 0; background: #f1eefb; font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; color: #14121f; -webkit-font-smoothing: antialiased; }
+    a { color: #4a3fd1; } a:hover { color: #5b4fe8; }
+    .grip { flex: none; width: 7px; height: 13px; display: grid; grid-template-columns: 2px 2px; grid-template-rows: repeat(3, 2px); gap: 2px; align-content: center; justify-content: center; opacity: .26; }
+    .grip s { background: #14121f; border-radius: 50%; text-decoration: none; display: block; }
+  </style>
+</helmet>
+
+<div style="width:1000px;height:660px;padding:24px 26px;box-sizing:border-box;background:radial-gradient(at 12% 12%, rgb(91 79 232 / 0.10) 0, transparent 55%),#f1eefb">
+
+  <div style="display:flex;align-items:baseline;gap:12px;margin-bottom:4px">
+    <div style="font:700 19px 'Space Grotesk',sans-serif;letter-spacing:-.015em">Arrastar na Lista</div>
+    <div style="font:600 10px 'Space Grotesk',sans-serif;letter-spacing:.09em;color:#4a3fd1;background:rgb(91 79 232 / 0.12);padding:3px 8px;border-radius:6px">SÓ O SETOR</div>
+  </div>
+  <p style="margin:0 0 18px;font:400 12.5px 'Inter',sans-serif;color:#5b5770;line-height:1.5;max-width:700px">
+    Na Grade, os dois eixos são setor e grau — por isso lá o gesto troca os dois campos. Na Lista o grau é uma pastilha ao lado do nome, não um lugar: o único eixo espacial é o cartão de setor. <b style="font-weight:600">Então aqui arrastar troca o setor e mantém o cargo.</b> Inventar um segundo significado para o mesmo gesto seria oferecer o que a tela não mostra.
+  </p>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start">
+
+    <!-- origem -->
+    <div style="background:#ffffff;border:1px solid rgb(20 18 31 / 0.07);border-radius:13px;box-shadow:0 4px 14px -6px rgb(20 18 31 / 0.13);overflow:hidden">
+      <div style="display:flex;align-items:center;gap:9px;padding:11px 13px;border-bottom:1px solid rgb(20 18 31 / 0.06)">
+        <span style="flex:none;width:4px;height:24px;border-radius:2px;background:#4C6FE0"></span>
+        <div style="flex:1;min-width:0">
+          <div style="font:600 13.5px 'Space Grotesk',sans-serif;letter-spacing:-.012em">Comercial</div>
+          <div style="font:400 10.5px 'Inter',sans-serif;color:#605d71">4 pessoas · R$ 18.430</div>
+        </div>
+      </div>
+      <div style="padding:9px;display:flex;flex-direction:column;gap:6px">
+        <div style="display:flex;align-items:center;gap:9px;background:#ffffff;border:1px solid rgb(20 18 31 / 0.07);border-radius:10px;padding:7px 11px 7px 8px;min-height:44px">
+          <span class="grip"><s></s><s></s><s></s><s></s><s></s><s></s></span>
+          <div style="flex:none;width:26px;height:26px;border-radius:50%;background:#8e8aa8;color:#ffffff;display:grid;place-items:center;font:700 10px 'Inter',sans-serif;box-shadow:0 0 0 1.5px #ffffff,0 0 0 3.5px #4C6FE0">BT</div>
+          <div style="flex:1;min-width:0">
+            <div style="font:600 12.5px 'Inter',sans-serif;line-height:1.3">Bruno Tavares</div>
+            <div style="font:400 10.5px 'Inter',sans-serif;color:#605d71">Gerente Comercial</div>
+          </div>
+          <span style="font:600 10px 'Sora',sans-serif;color:#605d71">grau 2</span>
+        </div>
+        <!-- a que está sendo arrastada: fica no lugar, apagada -->
+        <div style="display:flex;align-items:center;gap:9px;background:#ffffff;border:1px dashed rgb(20 18 31 / 0.16);border-radius:10px;padding:7px 11px 7px 8px;min-height:44px;opacity:.34">
+          <span class="grip"><s></s><s></s><s></s><s></s><s></s><s></s></span>
+          <div style="flex:none;width:26px;height:26px;border-radius:50%;background:#8e8aa8;color:#ffffff;display:grid;place-items:center;font:700 10px 'Inter',sans-serif;box-shadow:0 0 0 1.5px #ffffff,0 0 0 3.5px #4C6FE0">CM</div>
+          <div style="flex:1;min-width:0">
+            <div style="font:600 12.5px 'Inter',sans-serif;line-height:1.3">Carla Mendes</div>
+            <div style="font:400 10.5px 'Inter',sans-serif;color:#605d71">Coordenadora</div>
+          </div>
+          <span style="font:600 10px 'Sora',sans-serif;color:#605d71">grau 3</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:9px;background:#ffffff;border:1px solid rgb(20 18 31 / 0.07);border-radius:10px;padding:7px 11px 7px 8px;min-height:44px">
+          <span class="grip"><s></s><s></s><s></s><s></s><s></s><s></s></span>
+          <div style="flex:none;width:26px;height:26px;border-radius:50%;background:#8e8aa8;color:#ffffff;display:grid;place-items:center;font:700 10px 'Inter',sans-serif;box-shadow:0 0 0 1.5px #ffffff,0 0 0 3.5px #4C6FE0">DP</div>
+          <div style="flex:1;min-width:0">
+            <div style="font:600 12.5px 'Inter',sans-serif;line-height:1.3">Diego Prado</div>
+            <div style="font:400 10.5px 'Inter',sans-serif;color:#605d71">Analista</div>
+          </div>
+          <span style="font:600 10px 'Sora',sans-serif;color:#605d71">grau 5</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- destino, aceso -->
+    <div style="position:relative;background:#ffffff;border-radius:13px;outline:2.5px solid #5b4fe8;outline-offset:-1px;box-shadow:0 0 0 6px rgb(91 79 232 / 0.10),0 4px 14px -6px rgb(20 18 31 / 0.13);overflow:hidden">
+      <div style="display:flex;align-items:center;gap:9px;padding:11px 13px;border-bottom:1px solid rgb(20 18 31 / 0.06);background:rgb(91 79 232 / 0.07)">
+        <span style="flex:none;width:4px;height:24px;border-radius:2px;background:#E8663C"></span>
+        <div style="flex:1;min-width:0">
+          <div style="font:600 13.5px 'Space Grotesk',sans-serif;letter-spacing:-.012em">Financeiro</div>
+          <div style="font:400 10.5px 'Inter',sans-serif;color:#605d71">2 pessoas · R$ 7.010</div>
+        </div>
+        <span style="font:600 10.5px 'Inter',sans-serif;color:#4a3fd1">soltar aqui</span>
+      </div>
+      <div style="padding:9px;display:flex;flex-direction:column;gap:6px;background:rgb(91 79 232 / 0.05)">
+        <div style="display:flex;align-items:center;gap:9px;background:#ffffff;border:1px solid rgb(20 18 31 / 0.07);border-radius:10px;padding:7px 11px 7px 8px;min-height:44px">
+          <span class="grip"><s></s><s></s><s></s><s></s><s></s><s></s></span>
+          <div style="flex:none;width:26px;height:26px;border-radius:50%;background:#8e8aa8;color:#ffffff;display:grid;place-items:center;font:700 10px 'Inter',sans-serif;box-shadow:0 0 0 1.5px #ffffff,0 0 0 3.5px #E8663C">GL</div>
+          <div style="flex:1;min-width:0">
+            <div style="font:600 12.5px 'Inter',sans-serif;line-height:1.3">Gabriela Lima</div>
+            <div style="font:400 10.5px 'Inter',sans-serif;color:#605d71">Coordenadora</div>
+          </div>
+          <span style="font:600 10px 'Sora',sans-serif;color:#605d71">grau 3</span>
+        </div>
+
+        <!-- o cartão em voo, sob o cursor -->
+        <div style="display:flex;align-items:center;gap:9px;background:#ffffff;border:1px solid rgb(91 79 232 / 0.55);border-radius:10px;padding:7px 11px 7px 8px;min-height:44px;transform:rotate(-1.2deg) scale(1.02);box-shadow:0 22px 44px -12px rgb(20 18 31 / 0.40),0 0 0 3px rgb(91 79 232 / 0.14)">
+          <span class="grip" style="opacity:.55"><s></s><s></s><s></s><s></s><s></s><s></s></span>
+          <div style="flex:none;width:26px;height:26px;border-radius:50%;background:#8e8aa8;color:#ffffff;display:grid;place-items:center;font:700 10px 'Inter',sans-serif;box-shadow:0 0 0 1.5px #ffffff,0 0 0 3.5px #4C6FE0">CM</div>
+          <div style="flex:1;min-width:0">
+            <div style="font:600 12.5px 'Inter',sans-serif;line-height:1.3">Carla Mendes</div>
+            <div style="font:400 10.5px 'Inter',sans-serif;color:#605d71">Coordenadora</div>
+          </div>
+          <span style="font:600 10px 'Sora',sans-serif;color:#605d71">grau 3</span>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:9px;background:#ffffff;border:1px solid rgb(20 18 31 / 0.07);border-radius:10px;padding:7px 11px 7px 8px;min-height:44px">
+          <span class="grip"><s></s><s></s><s></s><s></s><s></s><s></s></span>
+          <div style="flex:none;width:26px;height:26px;border-radius:50%;background:#8e8aa8;color:#ffffff;display:grid;place-items:center;font:700 10px 'Inter',sans-serif;box-shadow:0 0 0 1.5px #ffffff,0 0 0 3.5px #E8663C">RA</div>
+          <div style="flex:1;min-width:0">
+            <div style="font:600 12.5px 'Inter',sans-serif;line-height:1.3">Renata Alves</div>
+            <div style="font:400 10.5px 'Inter',sans-serif;color:#605d71">Analista Financeiro</div>
+          </div>
+          <span style="font:600 10px 'Sora',sans-serif;color:#605d71">grau 5</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div style="display:flex;gap:14px;margin-top:20px;align-items:stretch">
+    <div style="flex:1;padding:12px 14px;border-radius:12px;background:#ffffff;border:1px solid rgb(20 18 31 / 0.08)">
+      <div style="font:600 12px 'Space Grotesk',sans-serif;letter-spacing:-.01em;margin-bottom:4px">Nada de pergunta de cargo aqui</div>
+      <div style="font:400 11px 'Inter',sans-serif;color:#605d71;line-height:1.5">O grau não muda, então o cargo continua o mesmo — não há o que escolher. A pergunta da Grade existe porque lá o eixo vertical <i>é</i> o grau.</div>
+    </div>
+    <div style="flex:1;padding:12px 14px;border-radius:12px;background:#ffffff;border:1px solid rgb(20 18 31 / 0.08)">
+      <div style="font:600 12px 'Space Grotesk',sans-serif;letter-spacing:-.01em;margin-bottom:4px">Cartão de setor fora do alcance</div>
+      <div style="font:400 11px 'Inter',sans-serif;color:#605d71;line-height:1.5">Apaga durante o arrasto, igual à Grade. A hachura de recusa só aparece se o cursor parar em cima dele.</div>
+    </div>
+    <div style="flex:1;padding:12px 14px;border-radius:12px;background:rgb(232 102 60 / 0.08);border:1px solid rgb(232 102 60 / 0.28)">
+      <div style="font:600 12px 'Space Grotesk',sans-serif;letter-spacing:-.01em;margin-bottom:4px;color:#8a3d2f">A chamada manda o cargo junto</div>
+      <div style="font:400 11px 'Inter',sans-serif;color:#7e2f1e;line-height:1.5"><code style="font:500 10px ui-monospace,monospace">definir_cargo_do_membro</code> não é update parcial: cargo nulo <b style="font-weight:600">apaga</b> o cargo. Trocar só o setor exige reenviar o cargo atual.</div>
+    </div>
+  </div>
+
+</div>
+</x-dc>
+<script data-dc-script data-props='{"$preview":{"width":1000,"height":660}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>

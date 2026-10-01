@@ -1,0 +1,634 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Sora:wght@600;700&amp;display=swap">
+  <style>
+    body { margin: 0; background: #f1eefb; font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; color: #14121f; -webkit-font-smoothing: antialiased; }
+    a { color: #4a3fd1; } a:hover { color: #5b4fe8; }
+    .grip { flex: none; width: 7px; height: 13px; display: grid; grid-template-columns: 2px 2px; grid-template-rows: repeat(3, 2px); gap: 2px; align-content: center; justify-content: center; opacity: .26; touch-action: none; cursor: grab; }
+    .grip s { background: #14121f; border-radius: 50%; text-decoration: none; display: block; }
+    .grip-viva { opacity: .55; }
+    .grip-morta { opacity: .12; cursor: default; }
+    .fantasma { transition: transform 120ms cubic-bezier(.2,.7,.3,1); }
+    @media (prefers-reduced-motion: reduce) { .fantasma { transition: none; } }
+  </style>
+</helmet>
+
+<div style="width:1440px;height:900px;position:relative;display:flex;overflow:hidden;background:radial-gradient(at 12% 15%, rgb(91 79 232 / 0.10) 0, transparent 55%),radial-gradient(at 90% 10%, rgb(225 79 154 / 0.08) 0, transparent 50%),radial-gradient(at 50% 100%, rgb(240 167 59 / 0.06) 0, transparent 55%),#f1eefb">
+
+  <nav style="flex:none;width:138px;background:#ffffff;border-right:1px solid rgb(20 18 31 / 0.07);padding:14px 9px;display:flex;flex-direction:column;gap:2px">
+    <div style="font:700 11px 'Space Grotesk',sans-serif;letter-spacing:.14em;color:#4a3fd1;padding:4px 8px 14px">VOLT</div>
+    <a href="#" style="display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:8px;color:#5b5770;font:500 12px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Painel</a>
+    <a href="#" style="display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:8px;color:#5b5770;font:500 12px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Lançamentos</a>
+    <a href="#" style="display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:8px;color:#5b5770;font:500 12px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Pendências</a>
+    <a href="#" style="display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:8px;color:#5b5770;font:500 12px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>DRE</a>
+    <a href="#" style="display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:8px;color:#5b5770;font:500 12px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Orçamento</a>
+    <a href="#" style="display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:8px;color:#4a3fd1;font:600 12px 'Inter',sans-serif;text-decoration:none;background:rgb(91 79 232 / 0.12);box-shadow:inset 3px 0 0 #4a3fd1"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Hierarquia</a>
+    <a href="#" style="display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:8px;color:#5b5770;font:500 12px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Análises</a>
+    <a href="#" style="display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:8px;color:#5b5770;font:500 12px 'Inter',sans-serif;text-decoration:none"><span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;flex:none"></span>Contas</a>
+  </nav>
+
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+
+    <header style="display:flex;align-items:center;gap:12px;padding:14px 24px;background:#ffffff;border-bottom:1px solid rgb(20 18 31 / 0.07)">
+      <div style="flex:none;width:38px;height:38px;border-radius:10px;background:rgb(91 79 232 / 0.12);display:grid;place-items:center">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="#4a3fd1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="6" height="4.5" rx="1.2"></rect><rect x="2" y="13" width="6" height="4.5" rx="1.2"></rect><rect x="12" y="13" width="6" height="4.5" rx="1.2"></rect><path d="M10 7v3M5 13v-3h10v3"></path></svg>
+      </div>
+      <div style="min-width:0">
+        <h3 style="margin:0;font:700 17px 'Space Grotesk',sans-serif;letter-spacing:-.015em">Hierarquia</h3>
+        <p style="margin:0;font:400 12px 'Inter',sans-serif;color:#5b5770">{{legenda}}</p>
+      </div>
+      <span style="flex:1"></span>
+      <div style="display:inline-flex;border:1px solid rgb(20 18 31 / 0.10);border-radius:11px;overflow:hidden;height:40px">
+        <span style="display:grid;place-items:center;padding:0 18px;font:600 12.5px 'Inter',sans-serif;background:rgb(91 79 232 / 0.12);color:#4a3fd1">Grade</span>
+        <span style="display:grid;place-items:center;padding:0 18px;font:600 12.5px 'Inter',sans-serif;color:#5b5770;cursor:pointer">Lista</span>
+      </div>
+      <button style="display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 16px;border-radius:11px;background:#5b4fe8;color:#ffffff;font:600 13px 'Inter',sans-serif;border:0;cursor:pointer;box-shadow:0 8px 24px -6px rgb(91 79 232 / 0.35)">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.8v8.4M1.8 6h8.4"></path></svg>
+        Nova pessoa
+      </button>
+    </header>
+
+    <div style="flex:1;min-width:0;padding:22px 24px">
+      <div style="display:grid;grid-template-columns:200px repeat(5, minmax(0, 1fr)) 132px;gap:12px 8px;align-items:stretch">
+
+        <div></div>
+        <div style="grid-column:2 / span 5;display:flex;align-items:flex-end;padding-left:5px">
+          <span style="font:700 15px 'Space Grotesk',sans-serif;letter-spacing:-.01em;color:#14121f">Setores</span>
+        </div>
+        <div></div>
+
+        <div style="display:flex;align-items:center;padding-left:2px">
+          <span style="font:700 15px 'Space Grotesk',sans-serif;letter-spacing:-.01em;color:#14121f">Graus</span>
+        </div>
+
+        <sc-for list="{{setores}}" as="setor" hint-placeholder-count="5">
+          <div style="{{setor.estiloCabecalho}}">
+            <sc-if value="{{setor.temCor}}" hint-placeholder-val="{{true}}">
+              <span style="{{setor.estiloBarra}}"></span>
+            </sc-if>
+            <div style="min-width:0;flex:1">
+              <div style="{{setor.estiloNome}}">{{setor.nome}}</div>
+              <div style="display:flex;align-items:baseline;gap:7px;margin-top:1px">
+                <span style="font:400 10.5px 'Inter',sans-serif;color:#605d71">{{setor.quantas}}</span>
+                <span style="flex:1"></span>
+                <sc-if value="{{setor.temCor}}" hint-placeholder-val="{{true}}">
+                  <span style="font:600 11px 'Sora',sans-serif;color:#5b5770">{{setor.gasto}}</span>
+                </sc-if>
+              </div>
+            </div>
+          </div>
+        </sc-for>
+
+        <button style="width:100%;min-height:52px;border:1.5px dashed rgb(91 79 232 / 0.38);border-radius:11px;background:transparent;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding:9px 12px;text-align:left">
+          <span style="display:inline-flex;align-items:center;gap:6px;font:600 13px 'Space Grotesk',sans-serif;color:#4a3fd1">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.8v8.4M1.8 6h8.4"></path></svg>
+            Novo setor
+          </span>
+          <span style="font:400 10.5px 'Inter',sans-serif;color:#605d71">vira uma coluna</span>
+        </button>
+
+        <sc-for list="{{graus}}" as="grau" hint-placeholder-count="4">
+          <div style="height:100%;display:flex;gap:10px;align-items:flex-start;padding-top:2px">
+            <span style="{{grau.estiloBarra}}"></span>
+            <span style="{{grau.estiloNumero}}">{{grau.n}}</span>
+            <div style="min-width:0;display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;padding-top:1px">
+              <sc-for list="{{grau.cargos}}" as="cargo" hint-placeholder-count="2">
+                <button style="{{cargo.estilo}}">{{cargo.nome}} <u style="text-decoration:none;font:600 10px 'Sora',sans-serif;color:#605d71">{{cargo.quantas}}</u></button>
+              </sc-for>
+              <button style="display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:8px;border:1px dashed rgb(20 18 31 / 0.14);background:transparent;font:600 11.5px 'Inter',sans-serif;color:#605d71;cursor:pointer">
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.8v8.4M1.8 6h8.4"></path></svg>
+                Cargo
+              </button>
+            </div>
+          </div>
+
+          <sc-for list="{{grau.celulas}}" as="celula" hint-placeholder-count="5">
+            <div data-celula="{{celula.chave}}" style="{{celula.estilo}}">
+              <sc-if value="{{celula.barrada}}" hint-placeholder-val="{{false}}">
+                <div style="position:absolute;top:6px;right:7px;display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:6px;background:rgb(255 255 255 / 0.86);font:600 9.5px 'Inter',sans-serif;color:#8a3d2f">
+                  <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="2.6" y="5.4" width="6.8" height="5" rx="1.2"></rect><path d="M4.2 5.4V3.9a1.8 1.8 0 0 1 3.6 0v1.5"></path></svg>
+                  {{celula.motivoCurto}}
+                </div>
+              </sc-if>
+              <sc-for list="{{celula.pessoas}}" as="pessoa" hint-placeholder-count="1">
+                <div data-cartao="{{pessoa.id}}" style="{{pessoa.estiloCartao}}">
+                  <span class="{{pessoa.classeAlca}}" onPointerDown="{{pessoa.pegar}}" role="button" tabindex="0" aria-label="{{pessoa.rotuloAlca}}"><s></s><s></s><s></s><s></s><s></s><s></s></span>
+                  <div style="{{pessoa.estiloAvatar}}">{{pessoa.iniciais}}</div>
+                  <div style="min-width:0">
+                    <div style="font:600 12.5px 'Inter',sans-serif;line-height:1.3;letter-spacing:-.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{pessoa.nome}}</div>
+                    <div style="font:400 10.5px 'Inter',sans-serif;line-height:1.35;color:#605d71;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{pessoa.subtitulo}}</div>
+                  </div>
+                </div>
+              </sc-for>
+              <sc-if value="{{celula.oferecePessoa}}" hint-placeholder-val="{{false}}">
+                <button style="width:100%;min-height:44px;border-radius:10px;border:1px dashed #5b4fe8;background:rgb(91 79 232 / 0.055);color:#4a3fd1;font:600 11.5px 'Inter',sans-serif;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px">
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.8v8.4M1.8 6h8.4"></path></svg>
+                  Pessoa
+                </button>
+              </sc-if>
+            </div>
+          </sc-for>
+
+          <div style="border:1.5px dashed rgb(91 79 232 / 0.14);border-radius:11px;background:rgb(91 79 232 / 0.022);min-height:56px;height:100%"></div>
+        </sc-for>
+
+        <button style="height:48px;border:1.5px dashed rgb(91 79 232 / 0.38);border-radius:11px;background:transparent;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;font:600 12.5px 'Space Grotesk',sans-serif;color:#4a3fd1">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.8v8.4M1.8 6h8.4"></path></svg>
+          Novo grau
+        </button>
+        <div style="grid-column:2 / span 5;height:48px;border:1.5px dashed rgb(91 79 232 / 0.14);border-radius:11px;background:rgb(91 79 232 / 0.022);display:grid;place-items:center">
+          <span style="font:400 11.5px 'Inter',sans-serif;color:#605d71">Crie um cargo no grau que quiser — 4, 6, 7… — e a faixa dele aparece aqui.</span>
+        </div>
+        <div style="border:1.5px dashed rgb(91 79 232 / 0.14);border-radius:11px;background:rgb(91 79 232 / 0.022);min-height:48px"></div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- o que o leitor de tela ouve, mostrado de propósito: é requisito do B6, não enfeite -->
+  <div style="position:absolute;left:162px;bottom:16px;display:inline-flex;align-items:center;gap:8px;max-width:640px;padding:7px 12px;border-radius:10px;background:rgb(20 18 31 / 0.80);backdrop-filter:blur(6px)">
+    <span style="flex:none;font:700 8.5px 'Space Grotesk',sans-serif;letter-spacing:.11em;color:#b9b2ff">ANUNCIA</span>
+    <span style="font:500 11.5px 'Inter',sans-serif;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{anuncio}}</span>
+  </div>
+
+  <sc-if value="{{recusa}}" hint-placeholder-val="{{false}}">
+    <div style="position:absolute;left:50%;bottom:64px;transform:translateX(-50%);display:inline-flex;align-items:center;gap:9px;padding:11px 16px;border-radius:12px;background:#fdeeea;border:1px solid rgb(232 102 60 / 0.42);box-shadow:0 16px 40px -14px rgb(20 18 31 / 0.34)">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#a8402a" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.2"></circle><path d="M8 5v3.6M8 11h.01"></path></svg>
+      <span style="font:500 12.5px 'Inter',sans-serif;color:#7e2f1e">{{recusa}}</span>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{desfazer}}" hint-placeholder-val="{{false}}">
+    <div style="position:absolute;left:50%;bottom:64px;transform:translateX(-50%);display:inline-flex;align-items:center;gap:14px;padding:11px 12px 11px 16px;border-radius:12px;background:#ffffff;border:1px solid rgb(20 18 31 / 0.09);box-shadow:0 16px 40px -14px rgb(20 18 31 / 0.34)">
+      <span style="font:500 12.5px 'Inter',sans-serif;color:#14121f">{{desfazer.texto}}</span>
+      <button onClick="{{desfazer.acao}}" style="height:30px;padding:0 12px;border-radius:8px;border:1px solid rgb(91 79 232 / 0.32);background:rgb(91 79 232 / 0.08);color:#4a3fd1;font:600 12px 'Inter',sans-serif;cursor:pointer">Desfazer</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{arrastando}}" hint-placeholder-val="{{false}}">
+    <div class="fantasma" style="{{arrastando.estilo}}">
+      <span class="grip grip-viva"><s></s><s></s><s></s><s></s><s></s><s></s></span>
+      <div style="{{arrastando.estiloAvatar}}">{{arrastando.iniciais}}</div>
+      <div style="min-width:0">
+        <div style="font:600 12.5px 'Inter',sans-serif;line-height:1.3;letter-spacing:-.005em;white-space:nowrap">{{arrastando.nome}}</div>
+        <div style="font:400 10.5px 'Inter',sans-serif;line-height:1.35;color:#605d71;white-space:nowrap">{{arrastando.subtitulo}}</div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{pergunta}}" hint-placeholder-val="{{false}}">
+    <div style="position:absolute;inset:0;background:rgb(20 18 31 / 0.30);display:grid;place-items:center">
+      <div style="width:352px;background:#ffffff;border-radius:16px;border:1px solid rgb(20 18 31 / 0.08);box-shadow:0 28px 70px -20px rgb(20 18 31 / 0.45);padding:18px 18px 14px">
+        <div style="font:700 15px 'Space Grotesk',sans-serif;letter-spacing:-.012em">{{pergunta.titulo}}</div>
+        <p style="margin:5px 0 14px;font:400 12px 'Inter',sans-serif;color:#5b5770;line-height:1.45">{{pergunta.explicacao}}</p>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <sc-for list="{{pergunta.opcoes}}" as="opcao" hint-placeholder-count="3">
+            <button onClick="{{opcao.escolher}}" style="display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid rgb(20 18 31 / 0.10);background:#ffffff;font:600 12.5px 'Inter',sans-serif;color:#14121f;cursor:pointer;text-align:left">
+              <span style="flex:1;min-width:0">{{opcao.nome}}</span>
+              <span style="font:400 10.5px 'Inter',sans-serif;color:#605d71">{{opcao.quantas}}</span>
+            </button>
+          </sc-for>
+        </div>
+        <button onClick="{{pergunta.cancelar}}" style="margin-top:12px;width:100%;height:36px;border-radius:9px;border:0;background:transparent;font:600 12px 'Inter',sans-serif;color:#5b5770;cursor:pointer">Cancelar</button>
+      </div>
+    </div>
+  </sc-if>
+
+</div>
+</x-dc>
+
+<script data-dc-script data-props='{"quemOlha":{"editor":"enum","options":["Dono","Gerente Comercial"],"default":"Dono","section":"Quem está olhando"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      pessoas: this.pessoasIniciais(),
+      arrastando: null,
+      alvo: null,
+      pergunta: null,
+      desfazer: null,
+      recusa: null,
+      anuncio: 'Pegue uma pessoa pela alça para movê-la de setor ou de cargo.'
+    };
+    this.aoMover = this.aoMover.bind(this);
+    this.aoSoltar = this.aoSoltar.bind(this);
+  }
+
+  // ── dados de exemplo, os mesmos 11 do canvas aprovado ────────────────────
+  setoresBase() {
+    return [
+      { id: 'com', nome: 'Comercial', cor: '#4C6FE0', gasto: 'R$ 18.430' },
+      { id: 'ope', nome: 'Operações', cor: '#3F9A86', gasto: 'R$ 11.420' },
+      { id: 'fin', nome: 'Financeiro', cor: '#E8663C', gasto: 'R$ 7.010' },
+      { id: 'adm', nome: 'Administrativo', cor: '#A35A9C', gasto: 'R$ 3.880' },
+      { id: 'sem', nome: 'Sem setor', cor: null, gasto: null }
+    ];
+  }
+
+  grausBase() {
+    return [
+      { n: 1, cargos: [{ id: 'admin', nome: 'Admin' }, { id: 'diretora', nome: 'Diretora' }] },
+      { n: 2, cargos: [{ id: 'gcom', nome: 'Gerente Comercial' }, { id: 'gope', nome: 'Gerente de Operações' }] },
+      { n: 3, cargos: [{ id: 'coord', nome: 'Coordenadora' }] },
+      { n: 5, cargos: [{ id: 'analista', nome: 'Analista' }, { id: 'analfin', nome: 'Analista Financeiro' }, { id: 'assist', nome: 'Assistente' }] }
+    ];
+  }
+
+  pessoasIniciais() {
+    return [
+      { id: 'ot', nome: 'Otávio Torres', iniciais: 'OT', setorId: 'sem', cargoId: 'admin', dono: true },
+      { id: 'ar', nome: 'Ana Ribeiro', iniciais: 'AR', setorId: 'sem', cargoId: 'diretora', dono: false },
+      { id: 'bt', nome: 'Bruno Tavares', iniciais: 'BT', setorId: 'com', cargoId: 'gcom', dono: false },
+      { id: 'em', nome: 'Elisa Moraes', iniciais: 'EM', setorId: 'ope', cargoId: 'gope', dono: false },
+      { id: 'cm', nome: 'Carla Mendes', iniciais: 'CM', setorId: 'com', cargoId: 'coord', dono: false },
+      { id: 'gl', nome: 'Gabriela Lima', iniciais: 'GL', setorId: 'fin', cargoId: 'coord', dono: false },
+      { id: 'dp', nome: 'Diego Prado', iniciais: 'DP', setorId: 'com', cargoId: 'analista', dono: false },
+      { id: 'mv', nome: 'Marcos Vieira', iniciais: 'MV', setorId: 'com', cargoId: 'analista', dono: false },
+      { id: 'fs', nome: 'Felipe Souza', iniciais: 'FS', setorId: 'ope', cargoId: 'analista', dono: false },
+      { id: 'ra', nome: 'Renata Alves', iniciais: 'RA', setorId: 'fin', cargoId: 'analfin', dono: false },
+      { id: 'in', nome: 'Iara Nunes', iniciais: 'IN', setorId: 'adm', cargoId: 'assist', dono: false }
+    ];
+  }
+
+  // ── autoridade: espelho de `podeOutorgar` / `membrosVisiveis` ────────────
+  quemOlha() {
+    if ((this.props.quemOlha || 'Dono') === 'Dono') {
+      return { souDono: true, euId: 'ot', meuSetor: null, meuNivel: null, nome: 'Otávio (dono)' };
+    }
+    return { souDono: false, euId: 'bt', meuSetor: 'com', meuNivel: 2, nome: 'Bruno (Gerente Comercial)' };
+  }
+
+  grauDoCargo(cargoId) {
+    var graus = this.grausBase();
+    for (var i = 0; i < graus.length; i++) {
+      for (var j = 0; j < graus[i].cargos.length; j++) {
+        if (graus[i].cargos[j].id === cargoId) return graus[i].n;
+      }
+    }
+    return null;
+  }
+
+  nomeDoCargo(cargoId) {
+    var graus = this.grausBase();
+    for (var i = 0; i < graus.length; i++) {
+      for (var j = 0; j < graus[i].cargos.length; j++) {
+        if (graus[i].cargos[j].id === cargoId) return graus[i].cargos[j].nome;
+      }
+    }
+    return 'Sem cargo';
+  }
+
+  nomeDoSetor(setorId) {
+    var s = this.setoresBase();
+    for (var i = 0; i < s.length; i++) if (s[i].id === setorId) return s[i].nome;
+    return 'Sem setor';
+  }
+
+  corDoSetor(setorId) {
+    var s = this.setoresBase();
+    for (var i = 0; i < s.length; i++) if (s[i].id === setorId) return s[i].cor || '#9d99b4';
+    return '#9d99b4';
+  }
+
+  /** Quem eu posso pegar. Espelha `podeAdministrar` do PainelDePessoa. */
+  posso(pessoa) {
+    var eu = this.quemOlha();
+    if (pessoa.dono) return { pode: false, motivo: 'A pessoa dona do espaço não muda de cargo por aqui.' };
+    if (pessoa.id === eu.euId) return { pode: false, motivo: 'Ninguém administra a própria linha.' };
+    if (eu.souDono) return { pode: true, motivo: null };
+    if (pessoa.setorId !== eu.meuSetor) return { pode: false, motivo: 'Fora do seu setor.' };
+    var grau = this.grauDoCargo(pessoa.cargoId);
+    if (grau !== null && grau <= eu.meuNivel) return { pode: false, motivo: 'Grau igual ou acima do seu.' };
+    return { pode: true, motivo: null };
+  }
+
+  /** Onde eu posso soltar. Espelha `pode_outorgar_cargo` / `rank_escopo`. */
+  aceita(setorId, grau) {
+    var eu = this.quemOlha();
+    if (eu.souDono) return { pode: true, motivo: null, curto: null };
+    if (setorId !== eu.meuSetor) return { pode: false, motivo: 'Você só move gente dentro do Comercial.', curto: 'outro setor' };
+    if (grau <= eu.meuNivel) return { pode: false, motivo: 'Você só outorga cargos abaixo do grau ' + eu.meuNivel + '.', curto: 'grau ' + grau };
+    return { pode: true, motivo: null, curto: null };
+  }
+
+  // ── o gesto ──────────────────────────────────────────────────────────────
+  pegar(pessoa, e) {
+    var checagem = this.posso(pessoa);
+    if (!checagem.pode) {
+      this.setState({ recusa: checagem.motivo, desfazer: null, anuncio: pessoa.nome + ' não pode ser movida: ' + checagem.motivo });
+      return;
+    }
+    e.preventDefault();
+    var cartao = e.currentTarget.parentNode;
+    var r = cartao.getBoundingClientRect();
+    this.deslocamento = { x: e.clientX - r.left, y: e.clientY - r.top };
+    this.larguraCartao = r.width;
+    window.addEventListener('pointermove', this.aoMover);
+    window.addEventListener('pointerup', this.aoSoltar);
+    this.setState({
+      arrastando: { id: pessoa.id, x: e.clientX, y: e.clientY },
+      alvo: null,
+      recusa: null,
+      desfazer: null,
+      anuncio: 'Pegou ' + pessoa.nome + '. Solte numa célula para trocar setor ou cargo.'
+    });
+  }
+
+  celulaSob(x, y) {
+    var celulas = document.querySelectorAll('[data-celula]');
+    for (var i = 0; i < celulas.length; i++) {
+      var r = celulas[i].getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+        return celulas[i].getAttribute('data-celula');
+      }
+    }
+    return null;
+  }
+
+  aoMover(e) {
+    if (!this.state.arrastando) return;
+    var chave = this.celulaSob(e.clientX, e.clientY);
+    var anuncio = this.state.anuncio;
+    if (chave !== this.state.alvo) {
+      if (chave) {
+        var partes = chave.split(':');
+        var checagem = this.aceita(partes[0], Number(partes[1]));
+        anuncio = checagem.pode
+          ? 'Sobre ' + this.nomeDoSetor(partes[0]) + ', grau ' + partes[1] + '. Solte para mover.'
+          : 'Sobre ' + this.nomeDoSetor(partes[0]) + ', grau ' + partes[1] + '. Recusado: ' + checagem.motivo;
+      } else {
+        anuncio = 'Fora da grade. Solte aqui para cancelar.';
+      }
+    }
+    this.setState({
+      arrastando: { id: this.state.arrastando.id, x: e.clientX, y: e.clientY },
+      alvo: chave,
+      anuncio: anuncio
+    });
+  }
+
+  aoSoltar() {
+    window.removeEventListener('pointermove', this.aoMover);
+    window.removeEventListener('pointerup', this.aoSoltar);
+    var arrastando = this.state.arrastando;
+    var chave = this.state.alvo;
+    if (!arrastando) return;
+    if (!chave) {
+      this.setState({ arrastando: null, alvo: null, anuncio: 'Movimento cancelado.' });
+      return;
+    }
+    var partes = chave.split(':');
+    var setorId = partes[0];
+    var grau = Number(partes[1]);
+    var checagem = this.aceita(setorId, grau);
+    var pessoa = this.acharPessoa(arrastando.id);
+    if (!checagem.pode) {
+      this.setState({ arrastando: null, alvo: null, recusa: checagem.motivo, anuncio: 'Recusado. ' + checagem.motivo });
+      return;
+    }
+    var cargosDoGrau = this.cargosOutorgaveis(grau);
+    if (cargosDoGrau.length === 0) {
+      this.setState({ arrastando: null, alvo: null, recusa: 'Nenhum cargo do grau ' + grau + ' está ao seu alcance.', anuncio: 'Recusado.' });
+      return;
+    }
+    if (this.grauDoCargo(pessoa.cargoId) === grau && cargosDoGrau.length > 1) {
+      // mesmo grau, só mudou de coluna: o cargo continua valendo, nada a perguntar
+      this.aplicar(pessoa.id, setorId, pessoa.cargoId);
+      return;
+    }
+    if (cargosDoGrau.length === 1) {
+      this.aplicar(pessoa.id, setorId, cargosDoGrau[0].id);
+      return;
+    }
+    this.setState({
+      arrastando: null,
+      alvo: null,
+      pergunta: { pessoaId: pessoa.id, setorId: setorId, grau: grau },
+      anuncio: 'O grau ' + grau + ' tem ' + cargosDoGrau.length + ' cargos. Escolha um.'
+    });
+  }
+
+  cargosOutorgaveis(grau) {
+    var eu = this.quemOlha();
+    var graus = this.grausBase();
+    for (var i = 0; i < graus.length; i++) {
+      if (graus[i].n !== grau) continue;
+      if (eu.souDono) return graus[i].cargos;
+      return grau > eu.meuNivel ? graus[i].cargos : [];
+    }
+    return [];
+  }
+
+  acharPessoa(id) {
+    for (var i = 0; i < this.state.pessoas.length; i++) {
+      if (this.state.pessoas[i].id === id) return this.state.pessoas[i];
+    }
+    return null;
+  }
+
+  aplicar(pessoaId, setorId, cargoId) {
+    var antes = this.acharPessoa(pessoaId);
+    var anterior = { setorId: antes.setorId, cargoId: antes.cargoId };
+    var nome = antes.nome;
+    var self = this;
+    var pessoas = this.state.pessoas.map(function (p) {
+      return p.id === pessoaId ? { id: p.id, nome: p.nome, iniciais: p.iniciais, setorId: setorId, cargoId: cargoId, dono: p.dono } : p;
+    });
+    var texto = nome + ' → ' + this.nomeDoSetor(setorId) + ' · ' + this.nomeDoCargo(cargoId);
+    this.setState({
+      pessoas: pessoas,
+      arrastando: null,
+      alvo: null,
+      pergunta: null,
+      recusa: null,
+      anuncio: texto + '. Movida.',
+      desfazer: {
+        texto: texto,
+        voltar: function () {
+          var revertidas = self.state.pessoas.map(function (p) {
+            return p.id === pessoaId ? { id: p.id, nome: p.nome, iniciais: p.iniciais, setorId: anterior.setorId, cargoId: anterior.cargoId, dono: p.dono } : p;
+          });
+          self.setState({ pessoas: revertidas, desfazer: null, anuncio: nome + ' voltou para ' + self.nomeDoSetor(anterior.setorId) + ' · ' + self.nomeDoCargo(anterior.cargoId) + '.' });
+        }
+      }
+    });
+  }
+
+  // ── o que o template desenha ─────────────────────────────────────────────
+  renderVals() {
+    var self = this;
+    var eu = this.quemOlha();
+    var arrastando = this.state.arrastando;
+    var pessoaArrastada = arrastando ? this.acharPessoa(arrastando.id) : null;
+
+    var setores = this.setoresBase().map(function (s) {
+      var quantas = self.state.pessoas.filter(function (p) { return p.setorId === s.id; }).length;
+      return {
+        nome: s.nome,
+        gasto: s.gasto,
+        temCor: !!s.cor,
+        quantas: quantas === 1 ? '1 pessoa' : quantas + ' pessoas',
+        estiloCabecalho: s.cor
+          ? 'display:flex;align-items:center;gap:9px;background:#ffffff;border:1px solid rgb(20 18 31 / 0.07);border-radius:11px;padding:9px 12px;box-shadow:0 4px 14px -6px rgb(20 18 31 / 0.13);cursor:pointer'
+          : 'display:flex;align-items:center;gap:9px;background:transparent;border:1px dashed rgb(20 18 31 / 0.10);border-radius:11px;padding:9px 12px;cursor:pointer',
+        estiloBarra: 'flex:none;width:4px;align-self:stretch;border-radius:2px;background:' + (s.cor || 'transparent'),
+        estiloNome: s.cor
+          ? "font:600 13.5px 'Space Grotesk',sans-serif;letter-spacing:-.012em"
+          : "font:600 13.5px 'Space Grotesk',sans-serif;letter-spacing:-.012em;color:#5b5770"
+      };
+    });
+
+    var escala = { 1: { barra: 5, fonte: 25, topo: 3, opacidade: 1, fundo: 0.08, cor: '#14121f' },
+                   2: { barra: 4, fonte: 21, topo: 4, opacidade: 0.72, fundo: 0.058, cor: '#14121f' },
+                   3: { barra: 4, fonte: 18, topo: 6, opacidade: 0.5, fundo: 0.04, cor: '#5b5770' },
+                   5: { barra: 3, fonte: 16, topo: 7, opacidade: 0.32, fundo: 0.024, cor: '#5b5770' } };
+
+    var graus = this.grausBase().map(function (g) {
+      var e = escala[g.n];
+      var cargos = g.cargos.map(function (c) {
+        var quantas = self.state.pessoas.filter(function (p) { return p.cargoId === c.id; }).length;
+        return {
+          nome: c.nome,
+          quantas: quantas,
+          estilo: "display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;border:1px solid rgb(20 18 31 / 0.10);background:#ffffff;font:600 12px 'Inter',sans-serif;color:#14121f;box-shadow:0 1px 2px rgb(20 18 31 / 0.05);cursor:pointer"
+        };
+      });
+
+      var celulas = self.setoresBase().map(function (s) {
+        var chave = s.id + ':' + g.n;
+        var checagem = self.aceita(s.id, g.n);
+        var ehAlvo = self.state.alvo === chave;
+        var fundo = 'rgb(91 79 232 / ' + e.fundo + ')';
+        var estilo = 'position:relative;border-radius:11px;padding:5px;min-height:56px;height:100%;display:flex;flex-direction:column;gap:4px;background:' + fundo;
+
+        // Durante o arrasto, o que ACENDE é o que se pode fazer. O que não se
+        // pode apenas apaga — sem hachura, sem laranja, sem alarme. Um gerente
+        // enxerga 18 das 20 células fora do próprio alcance: pintar todas de
+        // recusa transforma a tela num muro e afoga o alvo real. A recusa fica
+        // guardada para a célula que está SOB O CURSOR — ali ela é resposta a
+        // uma intenção, e não ruído de fundo. (Medido no protótipo, 29/08.)
+        if (arrastando) {
+          if (!checagem.pode && ehAlvo) {
+            estilo = 'position:relative;border-radius:11px;padding:5px;min-height:56px;height:100%;display:flex;flex-direction:column;gap:4px;cursor:not-allowed;'
+              + 'background:repeating-linear-gradient(135deg, rgb(232 102 60 / 0.13) 0 6px, rgb(232 102 60 / 0.04) 6px 12px);'
+              + 'outline:2px solid rgb(232 102 60 / 0.55);outline-offset:-1px';
+          } else if (!checagem.pode) {
+            estilo = 'position:relative;border-radius:11px;padding:5px;min-height:56px;height:100%;display:flex;flex-direction:column;gap:4px;'
+              + 'background:rgb(91 79 232 / 0.02);opacity:.45';
+          } else if (ehAlvo) {
+            estilo = 'position:relative;border-radius:11px;padding:5px;min-height:56px;height:100%;display:flex;flex-direction:column;gap:4px;'
+              + 'background:rgb(91 79 232 / 0.20);outline:2.5px solid #5b4fe8;outline-offset:-1px;box-shadow:0 0 0 6px rgb(91 79 232 / 0.10)';
+          } else {
+            estilo = 'position:relative;border-radius:11px;padding:5px;min-height:56px;height:100%;display:flex;flex-direction:column;gap:4px;'
+              + 'background:rgb(91 79 232 / 0.10);outline:1.5px dashed rgb(91 79 232 / 0.45);outline-offset:-1px';
+          }
+        }
+
+        var moradores = self.state.pessoas.filter(function (p) {
+          return p.setorId === s.id && self.grauDoCargo(p.cargoId) === g.n;
+        }).map(function (p) {
+          var checagemPessoa = self.posso(p);
+          var sendoArrastada = !!arrastando && arrastando.id === p.id;
+          return {
+            id: p.id,
+            nome: p.nome,
+            iniciais: p.iniciais,
+            subtitulo: p.dono ? self.nomeDoCargo(p.cargoId) + ' · dono' : self.nomeDoCargo(p.cargoId),
+            classeAlca: checagemPessoa.pode ? 'grip' : 'grip grip-morta',
+            rotuloAlca: checagemPessoa.pode
+              ? 'Mover ' + p.nome
+              : p.nome + ' não pode ser movida: ' + checagemPessoa.motivo,
+            pegar: function (ev) { self.pegar(p, ev); },
+            estiloCartao: 'display:flex;align-items:center;gap:8px;background:#ffffff;border:1px solid rgb(20 18 31 / 0.07);border-radius:10px;padding:6px 9px 6px 7px;box-shadow:0 4px 14px -6px rgb(20 18 31 / 0.13);min-height:44px'
+              + (sendoArrastada ? ';opacity:.34;filter:saturate(.4)' : ''),
+            estiloAvatar: "flex:none;width:28px;height:28px;border-radius:50%;background:#8e8aa8;color:#ffffff;display:grid;place-items:center;font:700 10.5px 'Inter',sans-serif;box-shadow:0 0 0 1.5px #ffffff,0 0 0 3.5px " + self.corDoSetor(p.setorId)
+          };
+        });
+
+        return {
+          chave: chave,
+          estilo: estilo,
+          pessoas: moradores,
+          barrada: !!arrastando && !checagem.pode && ehAlvo,
+          motivoCurto: checagem.curto || '',
+          // a oferta de criar pessoa some durante o arrasto: um alvo de clique
+          // dentro de um alvo de soltura confunde os dois gestos
+          oferecePessoa: !arrastando && moradores.length === 0 && s.id === 'fin' && g.n === 2
+        };
+      });
+
+      return {
+        n: g.n,
+        cargos: cargos,
+        celulas: celulas,
+        estiloBarra: 'flex:none;width:' + e.barra + 'px;border-radius:3px;align-self:stretch;background:#5b4fe8;opacity:' + e.opacidade,
+        estiloNumero: "flex:none;width:26px;text-align:right;font:700 " + e.fonte + "px 'Sora',sans-serif;line-height:1;color:" + e.cor + ';padding-top:' + e.topo + 'px'
+      };
+    });
+
+    var fantasma = null;
+    if (arrastando && pessoaArrastada) {
+      var checagemAlvo = this.state.alvo
+        ? this.aceita(this.state.alvo.split(':')[0], Number(this.state.alvo.split(':')[1]))
+        : { pode: true };
+      fantasma = {
+        nome: pessoaArrastada.nome,
+        iniciais: pessoaArrastada.iniciais,
+        subtitulo: this.nomeDoCargo(pessoaArrastada.cargoId),
+        estiloAvatar: "flex:none;width:28px;height:28px;border-radius:50%;background:#8e8aa8;color:#ffffff;display:grid;place-items:center;font:700 10.5px 'Inter',sans-serif;box-shadow:0 0 0 1.5px #ffffff,0 0 0 3.5px " + this.corDoSetor(pessoaArrastada.setorId),
+        estilo: 'position:fixed;pointer-events:none;z-index:40;width:' + (this.larguraCartao || 200) + 'px;'
+          + 'left:' + (arrastando.x - (this.deslocamento ? this.deslocamento.x : 0)) + 'px;'
+          + 'top:' + (arrastando.y - (this.deslocamento ? this.deslocamento.y : 0)) + 'px;'
+          + 'display:flex;align-items:center;gap:8px;background:#ffffff;border-radius:10px;padding:6px 9px 6px 7px;min-height:44px;'
+          + 'transform:rotate(-1.4deg) scale(1.03);'
+          + (checagemAlvo.pode
+              ? 'border:1px solid rgb(91 79 232 / 0.55);box-shadow:0 22px 44px -12px rgb(20 18 31 / 0.40),0 0 0 3px rgb(91 79 232 / 0.14)'
+              : 'border:1px solid rgb(232 102 60 / 0.60);box-shadow:0 22px 44px -12px rgb(20 18 31 / 0.40),0 0 0 3px rgb(232 102 60 / 0.16)')
+      };
+    }
+
+    var pergunta = null;
+    if (this.state.pergunta) {
+      var p = this.state.pergunta;
+      pergunta = {
+        titulo: 'Qual cargo do grau ' + p.grau + '?',
+        explicacao: this.acharPessoa(p.pessoaId).nome + ' vai para ' + this.nomeDoSetor(p.setorId) + '. O grau ' + p.grau + ' tem mais de um cargo, então a escolha é sua.',
+        opcoes: this.cargosOutorgaveis(p.grau).map(function (c) {
+          var quantas = self.state.pessoas.filter(function (x) { return x.cargoId === c.id; }).length;
+          return {
+            nome: c.nome,
+            quantas: quantas === 1 ? '1 pessoa' : quantas + ' pessoas',
+            escolher: function () { self.aplicar(p.pessoaId, p.setorId, c.id); }
+          };
+        }),
+        cancelar: function () { self.setState({ pergunta: null, anuncio: 'Movimento cancelado.' }); }
+      };
+    }
+
+    var desfazer = null;
+    if (this.state.desfazer) {
+      desfazer = { texto: this.state.desfazer.texto, acao: this.state.desfazer.voltar };
+    }
+
+    return {
+      legenda: '3.1 · Matriz de alçadas — Torres Consultoria · 11 pessoas · você é ' + eu.nome,
+      setores: setores,
+      graus: graus,
+      arrastando: fantasma,
+      pergunta: pergunta,
+      desfazer: desfazer,
+      recusa: this.state.recusa,
+      anuncio: this.state.anuncio
+    };
+  }
+}
+</script>
+</body>
+</html>

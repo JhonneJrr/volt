@@ -1,0 +1,30 @@
+{
+  "artboards": [
+    { "file": "Main.dc.html", "x": 0, "y": 0, "w": 1440, "h": 900, "title": "Demonstrativo — escuro (o padrão da fase)" },
+    { "file": "Matriz.dc.html", "x": 1560, "y": 0, "w": 1440, "h": 900, "title": "Matriz por setor — Financeiro em foco" },
+    { "file": "Claro.dc.html", "x": 3120, "y": 0, "w": 1440, "h": 900, "title": "O MESMO no tema claro (o padrão do app)" },
+    { "file": "Estados.dc.html", "x": 0, "y": 1120, "w": 1080, "h": 1240, "title": "Os quatro estados" },
+    { "file": "Celular.dc.html", "x": 1200, "y": 1120, "w": 390, "h": 844, "title": "Celular" }
+  ],
+  "annotations": [
+    { "id": "nota-direcao", "x": 0, "y": -420, "w": 520,
+      "text": "A DIREÇÃO NOVA — SALA DE CONTROLE (30/08)\nDa referência que você mandou: fundo escuro, cartões um degrau acima, bordas finíssimas e as marquinhas de \"+\" nos cantos; rótulos micro em monoespaçada maiúscula com entreletra larga; números grandes numa sans limpa; selos coloridos em pill.\n\nNada disso é estrangeiro ao Volt: o tema ESCURO do `.tema-empresa` já é esse fundo (#0b0a12 / #1e1c29), a JetBrains Mono já é a fonte de dado técnico do app e a Sora já é a de número de destaque. Nenhuma cor nova foi inventada — tudo sai de token existente.\n\nA CASCATA MORREU. Não há degrau nenhum em lugar nenhum." },
+    { "id": "nota-mapa", "x": 545, "y": -420, "w": 470,
+      "text": "CADA PEÇA DA REFERÊNCIA VIROU UMA VERDADE DA DRE\n· os 4 medidores do topo → Resultado, Margem, Receita, Despesas\n· a área com rótulo em cada ponto → os seis meses de resultado\n· o anel com legenda → de onde vem a receita, por setor\n· as barras horizontais com % → para onde vai a despesa do setor\n· a tabela com selos → o Demonstrativo, com a variação em pill\n\nO que NÃO copiei: o funil (não há etapas de conversão numa DRE — seria decoração) e os leitores de telemetria do cabeçalho (inventariam dado que não existe)." },
+    { "id": "nota-heroi", "x": 1040, "y": -420, "w": 470,
+      "text": "A REGRA QUE O DESENHO FIXA\nOs quatro medidores são SEMPRE a empresa inteira. O filtro de setor governa a tabela e o cartão de despesa — não o topo. Sem essa regra, filtrar mentiria (ou exigiria série mensal por setor, que é query nova).\n\nRepare em ABRIL: a área fura a linha do zero e o rótulo vira vermelho. A referência não tem valor negativo nenhum; a DRE tem, e o desenho conta isso em vez de esconder.\n\nA série vem de `serieMensal` (lib/agregacao.ts), que já existe — custo zero." },
+    { "id": "nota-matriz", "x": 1560, "y": -420, "w": 490,
+      "text": "MATRIZ POR SETOR\nSetores nas colunas com a cor de A1 (mesma gramática da Hierarquia), Total à direita, e clicar numa coluna põe o setor em foco — aqui o Financeiro.\n\nEmbaixo, o setor em foco ganha DUAS leituras: a série de seis meses DELE (a linha veste a cor do próprio setor e mostra o mês em que cruzou o zero) e para onde vai a despesa dele.\n\n−R$ 3.340, margem −10,2%, −48,3% contra julho. A tela de hoje não tem como dizer isso: ela ignora `setor_id` por completo." },
+    { "id": "nota-claro", "x": 3120, "y": -420, "w": 480,
+      "text": "⚠️ O TEMA CLARO É O PADRÃO DO APP\nA referência é escura e a fase nasce assim — mas quem abre o Volt cai no claro. Este quadro é o MESMO desenho com os tokens do `.tema-empresa` claro: verde #0c7447 no lugar do menta, vermelho #c22a45 no lugar do rosa, superfície branca.\n\nÉ o que prova que a direção não depende do escuro para funcionar. A implementação sai uma vez só, com tokens — nunca com cor escrita à mão." },
+    { "id": "nota-estados", "x": 0, "y": 2410, "w": 520,
+      "text": "OS QUATRO ESTADOS\nO esqueleto reserva a ALTURA FINAL de cada peça — conserta o pulo de layout medido em `DrePage.tsx:128`. O vazio diz o que fazer em vez de tabela de zeros. O erro refaz SÓ a consulta, não a página inteira.\n\nO quarto mudou de natureza com o fim da cascata: com o filtro em \"Todos os setores\" nada some — o cartão de despesa passa a somar a empresa inteira. ⚠️ Isso REVOGA a regra de C5 (\"sem setor em foco a cascata não aparece\"), que existia só porque a cascata repetia o total. O plano precisa registrar." },
+    { "id": "nota-celular", "x": 1200, "y": 2000, "w": 390,
+      "text": "CELULAR\nSem alternador: a Matriz cai para o Demonstrativo, com o setor como filtro (C8.4). Quatro medidores viram dois, a tabela esconde a coluna de julho, a série guarda rótulo só nos extremos e as barras mostram as 3 maiores + \"Outras\". Alvos de toque de 44px." },
+    { "id": "nota-fora", "x": 2090, "y": 1120, "w": 440,
+      "text": "O QUE FICA DE FORA, DE PROPÓSITO\n· A cascata contábil de verdade (receita bruta → deduções → EBITDA) é a DÍVIDA 42 — o custo dela não é a migration, é o trabalho humano CONTÍNUO de classificar cada categoria numa posição contábil.\n· PDF formatado é a DÍVIDA 43; nesta fase, CSV do que está na tela.\n· A promessa de `13.4` (balancete e balanço) sai do texto — a tela nunca entregou isso.\n· NADA aqui precisa de migration: `setor_id` já existe em `Transacao` (0031) e `Categoria` (0040), e outras telas já usam." },
+    { "id": "nota-quebra", "x": 2090, "y": 1560, "w": 440,
+      "text": "⚠️ O QUE ISTO QUEBRA DE PROPÓSITO\n`cascata-dre.spec.ts` (2 testes) trava o `aria-label` \"Cascata da DRE\" e os textos Receita/Despesas/Resultado dentro de um `<svg>`. Com o fim da cascata o componente sai inteiro, e os dois testes vão junto — substituídos por cobertura das peças novas.\n\n`topbar-titulo.spec.ts` trava o `<h1>` \"DRE\": NÃO muda.\n\nE a tabela por categoria e os 3 cartões de hoje não têm teste dedicado nenhum — a fase precisa criar essa rede ANTES de reescrevê-los." }
+  ],
+  "launch": { "view": "canvas" }
+}

@@ -1,0 +1,151 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Sora:wght@600;700&amp;display=swap">
+  <style>
+    body { margin: 0; background: #f1eefb; font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; color: #14121f; -webkit-font-smoothing: antialiased; }
+    a { color: #4a3fd1; } a:hover { color: #5b4fe8; }
+  </style>
+</helmet>
+
+<div style="width:420px;min-height:880px;background:#ffffff;border-left:1px solid rgb(20 18 31 / 0.07);box-shadow:0 14px 34px -16px rgb(20 18 31 / 0.20);display:flex;flex-direction:column;box-sizing:border-box">
+
+  <!-- cabeçalho -->
+  <div style="padding:18px 20px 14px;border-bottom:1px solid rgb(20 18 31 / 0.07)">
+    <div style="display:flex;align-items:center;gap:8px">
+      <span style="font:700 10px 'Inter',sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#605d71">Cargo</span>
+      <span style="flex:1"></span>
+      <button style="flex:none;width:32px;height:32px;border-radius:9px;border:1px solid rgb(20 18 31 / 0.10);background:transparent;color:#5b5770;cursor:pointer;display:grid;place-items:center" aria-label="Fechar painel">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg>
+      </button>
+    </div>
+    <h4 style="margin:2px 0 3px;font:700 21px 'Space Grotesk',sans-serif;letter-spacing:-.018em;line-height:1.15">Coordenadora</h4>
+    <p style="margin:0;font:400 12px 'Inter',sans-serif;color:#5b5770">2 pessoas usam este cargo — Carla Mendes e Gabriela Lima</p>
+  </div>
+
+  <!-- conteúdo -->
+  <div style="flex:1;padding:18px 20px 20px;display:flex;flex-direction:column;gap:18px">
+
+    <!-- nome, largura inteira -->
+    <div>
+      <label style="display:block;font:500 12px 'Inter',sans-serif;color:#5b5770;margin-bottom:6px">Nome do cargo</label>
+      <div style="height:44px;border-radius:10px;border:1px solid rgb(20 18 31 / 0.10);background:#ffffff;display:flex;align-items:center;padding:0 13px;font:400 14px 'Inter',sans-serif;box-sizing:border-box">Coordenadora</div>
+    </div>
+
+    <!-- grau, na mesma grade -->
+    <div>
+      <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:6px">
+        <label style="font:500 12px 'Inter',sans-serif;color:#5b5770">Grau</label>
+        <span style="font:400 11px 'Inter',sans-serif;color:#605d71">1 é o mais forte</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px">
+        <div style="display:inline-flex;align-items:center;gap:0;border:1px solid rgb(20 18 31 / 0.10);border-radius:10px;overflow:hidden">
+          <button style="width:44px;height:44px;border:0;background:transparent;color:#5b5770;cursor:pointer;display:grid;place-items:center" aria-label="Grau mais forte">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1.8 6h8.4"></path></svg>
+          </button>
+          <div style="width:52px;height:44px;display:grid;place-items:center;font:700 19px 'Sora',sans-serif;border-left:1px solid rgb(20 18 31 / 0.07);border-right:1px solid rgb(20 18 31 / 0.07)">3</div>
+          <button style="width:44px;height:44px;border:0;background:transparent;color:#5b5770;cursor:pointer;display:grid;place-items:center" aria-label="Grau mais fraco">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 1.8v8.4M1.8 6h8.4"></path></svg>
+          </button>
+        </div>
+        <p style="margin:0;flex:1;font:400 11px 'Inter',sans-serif;line-height:1.45;color:#605d71">Este cargo só mexe em quem tem grau maior que 3.</p>
+      </div>
+    </div>
+
+    <!-- o que ela vê -->
+    <div>
+      <p style="margin:0 0 8px;font:700 10.5px 'Inter',sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#605d71">O que ela vê</p>
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid rgb(20 18 31 / 0.18);background:#ffffff;box-sizing:border-box"></span>
+          <span style="font:400 13px 'Inter',sans-serif">Vê os lançamentos de toda a empresa</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;background:rgb(91 79 232 / 0.12);cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:50%;border:5px solid #5b4fe8;background:#ffffff;box-sizing:border-box"></span>
+          <span style="font:600 13px 'Inter',sans-serif;color:#14121f">Vê só os lançamentos do setor dela</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid rgb(20 18 31 / 0.18);background:#ffffff;box-sizing:border-box"></span>
+          <span style="font:400 13px 'Inter',sans-serif">Vê só os lançamentos que ela mesma fez</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- o que ela pode fazer -->
+    <div>
+      <p style="margin:0 0 8px;font:700 10.5px 'Inter',sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#605d71">O que ela pode fazer</p>
+
+      <p style="margin:0 0 2px;font:600 11.5px 'Inter',sans-serif;color:#5b5770;padding:0 12px">Lançamentos</p>
+      <div style="display:flex;flex-direction:column">
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:5px;background:#5b4fe8;display:grid;place-items:center"><svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.8 4.4 8.2 9 3.2"></path></svg></span>
+          <span style="font:400 13px 'Inter',sans-serif">Lançar despesa e receita</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:5px;background:#5b4fe8;display:grid;place-items:center"><svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.8 4.4 8.2 9 3.2"></path></svg></span>
+          <span style="font:400 13px 'Inter',sans-serif">Anexar nota fiscal</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:5px;background:#5b4fe8;display:grid;place-items:center"><svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.8 4.4 8.2 9 3.2"></path></svg></span>
+          <span style="font:400 13px 'Inter',sans-serif">Editar o que ela lançou</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:5px;border:1.5px solid rgb(20 18 31 / 0.18);background:#ffffff;box-sizing:border-box"></span>
+          <span style="font:400 13px 'Inter',sans-serif;color:#5b5770">Editar o lançamento dos outros</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:5px;border:1.5px solid rgb(20 18 31 / 0.18);background:#ffffff;box-sizing:border-box"></span>
+          <span style="font:400 13px 'Inter',sans-serif;color:#5b5770">Apagar lançamento</span>
+        </div>
+      </div>
+
+      <p style="margin:10px 0 2px;font:600 11.5px 'Inter',sans-serif;color:#5b5770;padding:0 12px">Gestão e equipe</p>
+      <div style="display:flex;flex-direction:column">
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:5px;border:1.5px solid rgb(20 18 31 / 0.18);background:#ffffff;box-sizing:border-box"></span>
+          <span style="font:400 13px 'Inter',sans-serif;color:#5b5770">Gerir pessoas e cargos</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:5px;background:#5b4fe8;display:grid;place-items:center"><svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.8 4.4 8.2 9 3.2"></path></svg></span>
+          <span style="font:400 13px 'Inter',sans-serif">Criar e apagar categorias do setor</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:5px;border:1.5px solid rgb(20 18 31 / 0.18);background:#ffffff;box-sizing:border-box"></span>
+          <span style="font:400 13px 'Inter',sans-serif;color:#5b5770">Criar e apagar cargos abaixo do dela</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:10px;cursor:pointer">
+          <span style="flex:none;width:18px;height:18px;border-radius:5px;background:#5b4fe8;display:grid;place-items:center"><svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.8 4.4 8.2 9 3.2"></path></svg></span>
+          <span style="font:400 13px 'Inter',sans-serif">Falar com o Consultor</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- rodapé fixo -->
+  <div style="position:sticky;bottom:0;background:#ffffff;border-top:1px solid rgb(20 18 31 / 0.07);padding:14px 20px 16px">
+    <div style="display:flex;gap:8px">
+      <button style="flex:1;height:44px;border-radius:11px;background:#5b4fe8;color:#ffffff;font:600 13.5px 'Inter',sans-serif;border:0;cursor:pointer;box-shadow:0 8px 24px -6px rgb(91 79 232 / 0.35)">Salvar alterações</button>
+      <button style="flex:none;display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 14px;border-radius:11px;background:transparent;color:#5b5770;font:600 12.5px 'Inter',sans-serif;border:1px solid rgb(20 18 31 / 0.10);cursor:pointer">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"></path></svg>
+        Duplicar
+      </button>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:10px">
+      <button style="display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px;border-radius:8px;background:transparent;color:#c22a45;font:600 12.5px 'Inter',sans-serif;border:0;cursor:pointer">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M5.5 4V2.8a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V4M4 4l.7 9a1.2 1.2 0 0 0 1.2 1.1h4.2A1.2 1.2 0 0 0 11.3 13l.7-9"></path></svg>
+        Apagar cargo
+      </button>
+      <span style="font:400 10.5px 'Inter',sans-serif;color:#605d71">as pessoas ficam sem cargo; ninguém sai da empresa</span>
+    </div>
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>

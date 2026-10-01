@@ -1,0 +1,31 @@
+{
+  "pages": [
+    { "id": "page-1", "name": "Arrastar (A3b)" },
+    { "id": "page-2", "name": "Publicado e adiado" }
+  ],
+  "artboards": [
+    { "file": "Main.dc.html", "x": 0, "y": 0, "w": 1440, "h": 900, "title": "Grade — arraste de verdade", "page": "page-1", "is_interactive": true },
+    { "file": "NaLista.dc.html", "x": 1560, "y": 0, "w": 1000, "h": 660, "title": "Lista — o gesto muda de significado", "page": "page-1" },
+    { "file": "Teclado.dc.html", "x": 1560, "y": 800, "w": 900, "h": 790, "title": "Sem mouse", "page": "page-1" },
+    { "file": "Lista.dc.html", "x": 0, "y": 0, "w": 1440, "h": 900, "title": "Lista — desktop (publicado)", "page": "page-2" },
+    { "file": "PainelCargo.dc.html", "x": 1560, "y": 0, "w": 420, "h": 880, "title": "Painel de cargo (publicado)", "page": "page-2" },
+    { "file": "CriarCargo.dc.html", "x": 2080, "y": 0, "w": 560, "h": 760, "title": "Criar cargo (publicado)", "page": "page-2" },
+    { "file": "ListaCelular.dc.html", "x": 2740, "y": 0, "w": 390, "h": 844, "title": "DÍVIDA · Lista no celular", "page": "page-2" },
+    { "file": "Toque.dc.html", "x": 3230, "y": 0, "w": 390, "h": 844, "title": "DÍVIDA · mover no toque", "page": "page-2" }
+  ],
+  "annotations": [
+    { "id": "nota-grade", "x": 0, "y": -280, "w": 460, "page": "page-1",
+      "text": "GRADE — ARRASTE DE VERDADE\nPegue alguém pela alça (os seis pontos à esquerda do avatar) e solte numa célula. O que acende é o que se pode fazer; o que está fora do seu alcance apenas apaga, e a hachura de recusa só aparece na célula em que o cursor parar.\n\nO botão \"Quem está olhando\" acima do quadro troca você entre o dono e um Gerente Comercial — no papel de gerente, 18 das 20 células saem do alcance, e é aí que se vê se a recusa está desenhada ou gritada." },
+    { "id": "nota-porque-apaga", "x": 500, "y": -280, "w": 400, "page": "page-1",
+      "text": "O QUE O PROTÓTIPO MUDOU\nO primeiro desenho pintava TODA célula recusada de laranja hachurado. No papel de gerente isso vira um muro de 18 células e afoga o alvo real.\n\nTrocado: acende o permitido, apaga o resto, guarda a recusa para onde o cursor parou. Um mockup parado não teria mostrado isso — só se vê arrastando." },
+    { "id": "nota-lista", "x": 1560, "y": -280, "w": 420, "page": "page-1",
+      "text": "LISTA\nMesma alça, outro significado: lá só existe o eixo do setor, então arrastar troca o setor e mantém o cargo. Sem pergunta de cargo, porque o grau não mudou." },
+    { "id": "nota-teclado", "x": 1560, "y": 700, "w": 420, "page": "page-1",
+      "text": "SEM MOUSE\nO B6 não aceita o arrasto sozinho. A alça é botão, as setas andam pelos mesmos eixos, e o que o leitor de tela fala está desenhado — se ficar de fora, o gesto vira privilégio de quem enxerga." },
+    { "id": "nota-so-desktop", "x": 0, "y": 1030, "w": 460, "page": "page-1",
+      "text": "O A3b É DESKTOP E TABLET, SÓ\nO dono decidiu em 29/08 que mover no celular vira DÍVIDA, junto com a Lista no celular. O desenho existe — está na outra página — e não entra nesta fase.\n\nConsequência que a implementação NÃO pode esquecer: abaixo de 640px a alça não aparece. A visão já é sempre lista nessa largura (decisão da T1 do A3a), e uma alça que não move é pior que alça nenhuma — anuncia um gesto que a tela não cumpre." },
+    { "id": "nota-referencia", "x": 0, "y": -190, "w": 560, "page": "page-2",
+      "text": "PUBLICADO E ADIADO\nOs três primeiros são o redesign de 29/08 como está no ar, sem alteração — o arrasto se confere contra eles, não contra a lembrança deles.\n\nOs dois últimos são DÍVIDA, por decisão do dono: a Lista no celular (adiada três vezes) e mover no toque (adiada em 29/08, junto com ela). Ficam desenhados aqui para quando a dívida for paga." }
+  ],
+  "launch": { "view": "canvas", "page": "page-1" }
+}
