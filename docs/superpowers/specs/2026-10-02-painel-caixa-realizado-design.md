@@ -50,10 +50,9 @@ Contas e o bloco Caixa já mostram.
 | M1 | **Conjunto de caixa** = contas do espaço com `incluir_no_saldo_geral`, não arquivadas, `tipo <> 'cartao'` — o mesmo de `projecao_de_caixa` (`0071:1038-1043`). | Trocar o filtro na função; teste de invariante acusa. |
 | M2 | **Transferência interna** (as duas pernas em contas do conjunto **e visíveis ao usuário**) fica fora de entradas e saídas; transferência que **cruza a fronteira** do conjunto (pagamento de fatura: caixa → cartão) conta como saída. A outra perna é testada com o MESMO predicado de escopo: se o cargo enxerga só uma perna, `saldo_efetivado_da_conta` a soma e o hero também (senão o invariante da §7 quebra para esse cargo). | Ajuste de um predicado. |
 | M3 | **Escopo** = o do bloco Caixa: o predicado de `transacoes_select` (4 pernas) como em `saldo_efetivado_da_conta`. Cargo com escopo de setor vê o caixa **dos lançamentos que enxerga**, não da empresa. (Corrige o que foi dito na conversa: "mostra a empresa toda" estava errado — a régua do Caixa é por escopo.) | Nenhum: é o comportamento do Caixa. |
-| M4 | A RPC nova exige **`ver_contas`**; o bloco `resultado_caixa` passa a `modulo: 'contas'` no registro. Cargo sem `ver_contas` perde o hero e continua vendo Resultado. | Reverter o `modulo`. |
+| M4 | **A permissão não muda** (revisão de 02/10, ao planejar): o bloco `resultado_caixa` segue com `modulo: null` (o hero é o bloco que nunca some, regra D5 do Painel; com `modulo: 'contas'` um cargo sem `ver_contas` ficaria com Painel vazio). A RPC nova copia a gradação de `totais_do_painel`: qualquer vinculado vê `mes` e `comparacao`; `ver_dre_analises` abre `ano` e `serie`; `ver_contas` abre `a_realizar`. Sem o verbo a chave vale `null`, nunca zero. | Mudar uma guarda. |
 | M5 | **Mês corrente:** realizado vai de `início` até `hoje` (`hoje_no_espaco`). **Mês passado:** mês inteiro, sem "a realizar". **Mês futuro:** realizado = 0 e o número-líder passa a ser o **previsto** (rótulo "previsto"). | Texto e um ramo no modelo. |
 | M6 | **Sem linha nova no layout do B2:** a linha "Projetado p/ fim do mês" vira "Previsto no fim do mês"; "a realizar R$ x a receber · R$ y a pagar" vai na nota dela. Fidelidade ao mockup (HARNESS §14) preservada. `impeccable` **fica de fora** (§15.2: não há decisão de design nova). | — |
-| M8 | `ano` e `serie` vêm `null` sem `ver_dre_analises` (a regra de `totais_do_painel`, `0073:177-178`: sem o verbo a chave vale NULL, nunca zero). A vista já esconde rio e acumulado quando o cargo não tem o verbo (`destino === null`). | Trocar a guarda. |
 | M7 | `totais_do_painel` **não é alterada** (continua servindo Resultado, a contagem da barra e os Últimos lançamentos). Seus campos `serie`, `ano` e `projecao` ficam sem consumidor depois desta entrega → dívida registrada para a Entrega 2, não removida agora. | Peso morto por uma fase. |
 
 ## 4. A regra do dinheiro (contrato)
@@ -80,8 +79,9 @@ conta de novo). Mais a perna A com `data` **futura** (efetivada à frente de hoj
 Função nova `public.fluxo_de_caixa_do_painel(p_espaco uuid, p_competencia date) returns jsonb`,
 `security definer`, `set search_path = ''`, `stable`. Uma consulta por bloco (regra da spec do Painel).
 Guardas **nesta ordem**: espaço nulo (`22023`), competência nula ou fora do dia 1 (`22023`), depois
-`ver_contas` (`42501`, `coalesce(p_espaco in (select espacos_onde_posso('ver_contas')), false)`).
-`ano` e `serie` só são calculados com `ver_dre_analises` (M8); sem ele vêm `null`.
+vínculo (`p_espaco in (select espacos_meus())`, `42501`) — a mesma de `totais_do_painel`
+(`0073:219-221`). Dentro: `ano` e `serie` só com `ver_dre_analises`; `a_realizar` só com `ver_contas`;
+sem o verbo a chave vale `null` (M4).
 
 Janelas (todas cortadas em `least(fim, hoje)`; janela com `de > hoje` sai vazia):
 `mes`, `ano` (jan → mês ativo), `atual` e `anterior` (de `periodo_de_comparacao(p_competencia, hoje)`,
@@ -125,11 +125,10 @@ Arquivo de volta `rollback/0074_down.sql` (drop da função).
 | `lib/painel/leitores.ts` | leitor com `Number()` e recusa de forma errada, como os demais. |
 | `lib/painel/chaves.ts` + `lib/hooks/usePainel.ts` | `useFluxoDeCaixaDoPainel(competencia)`, chave própria **com** competência. Invalidação junto com o que já invalida o Painel ao gravar lançamento/baixa. |
 | `modelosDosBlocos.ts` | `modeloResultadoCaixa` passa a receber `FluxoDeCaixaDoPainel`. Saldo, entradas e saídas = realizado. Variações por `comparacao` (mesmas métricas/polaridade). `projecao` = `a_realizar`/`previsto`. Série: realizado; 7º ponto do rio = último ponto + `a_receber`/`a_pagar`. Mês futuro: número-líder = previsto. `ano` = realizado acumulado. |
-| `CorpoResultadoCaixa.tsx` | troca `useTotaisDoPainel` por `useFluxoDeCaixaDoPainel`; some a prop `verContas` (o bloco já exige o verbo). |
-| `VistaResultadoCaixa.tsx` (guardas) | some `verContas`; rio e acumulado continuam atrás de `destino !== null` (= `ver_dre_analises`). |
+| `CorpoResultadoCaixa.tsx` | troca `useTotaisDoPainel` por `useFluxoDeCaixaDoPainel`; `verContas` e `destino` continuam como hoje. |
+| `VistaResultadoCaixa.tsx` | só texto e dados: "Previsto no fim do mês" no lugar de "Projeção fim do mês"; guardas `verContas` / `destino !== null` iguais às de hoje. |
 | `VistaResultadoCaixa.tsx` | rótulos: "Previsto no fim do mês" + nota "a realizar …" (M6). Sem linha nova. |
 | `subtitulosDoPainel.ts` | hero: `regime de caixa · realizado até qui 02/10 · o 7º ponto do rio é o previsto até 31/10`; passado: `regime de caixa · mês fechado em 30/09`; futuro: `previsto · mês ainda por vir`. **Resultado:** `DRE gerencial · por vencimento` até a Entrega 2 (hoje diz "por competência", também falso). |
-| `registroDeBlocos.ts` | `resultado_caixa`: `modulo: 'contas'`. |
 | `resumosDoPainel.ts` | resumo recolhido do hero lê o previsto do modelo novo. |
 | `lib/fitaCaixa.ts:9` | comentário que chama `data` de "competência" → "vencimento". |
 | `PainelPage.tsx`, `CorpoResultado.tsx`, `CorpoUltimosLancamentos.tsx` | **não mudam** (seguem em `totais_do_painel`). |
@@ -155,19 +154,19 @@ falsos):
 6. Conta arquivada e conta com `incluir_no_saldo_geral = false` (fora).
 7. Mês corrente (corte em hoje), passado (sem `a_realizar`), futuro (realizado 0, só previsto).
 8. Lançamento efetivado com data futura (entra em `a_realizar`).
-9. `ver_contas` ausente → `42501`; espaço/competência nulos → `22023`; competência fora do dia 1.
+9. Sem vínculo → `42501`; espaço/competência nulos → `22023`; competência fora do dia 1.
 10. Cargo de setor não enxerga linha de outro setor nem a perna A/B dela.
-11. `ver_contas` sem `ver_dre_analises` → `ano` e `serie` nulos, `mes` presente.
+11. Gradação do verbo: cargo só com vínculo → `mes` e `comparacao` presentes, `ano`, `serie` e `a_realizar` nulos; com `ver_dre_analises` abre `ano` e `serie`; com `ver_contas` abre `a_realizar`.
 12. Cargo que enxerga só UMA perna de transferência interna: a perna entra, e o invariante da §7 fecha para ele.
 
 **Unit (front):** modelo do hero para mês corrente / passado / futuro; leitor recusa forma errada;
-subtítulos novos; `registroDeBlocos` com `modulo: 'contas'`.
+subtítulos novos; `registroDeBlocos` NÃO muda (`resultado_caixa` segue `modulo: null`).
 
 **Browser (modo token): UMA spec de fumaça** do hero — abre o Painel com fixtures do B2, confere
 número-líder, rótulo "regime de caixa · realizado até", e que cargo sem `ver_contas` não renderiza o
 hero. O fino visual o dono valida à mão no roteiro final da fase.
 
-**Specs existentes a migrar** (assertam o que muda): `painel-registro`, `painel-modelos`,
+**Specs existentes a migrar** (assertam o que muda): `painel-modelos`,
 `painel-resumos`, `painel-vistas-caixa`, `painel-leitores`, fixtures `painelB2.ts` /
 `painelRespostas.ts` / `painel-fabricas.ts`. Teste que trava texto de subtítulo ou de módulo `null`
 muda com a regra; teste de forma de HTML frágil → propor corte, não gastar rodada.
@@ -199,8 +198,8 @@ muda com a regra; teste de forma de HTML frágil → propor corte, não gastar r
 - **R3 — Número muda de repente** para quem já via o hero (passa de "por vencimento" a "realizado"):
   é o ponto da entrega; o roteiro do item 88 precisa de passo novo ("o saldo do hero bate com a
   variação do caixa") — entra no `PENDENTE-DO-DONO.md` ao fechar a fase.
-- **R4 — Cargo sem `ver_contas`** perde o hero que via antes (M4). Registrar no `PENDENTE-DO-DONO.md`
-  como decisão assumida que merece revisão.
+- **R4 — Hero para quem não tem `ver_contas`:** continua aparecendo (M4), com `mes` e `comparacao`.
+  O saldo realizado dele é a soma dos lançamentos que enxerga, sem expor conta nenhuma.
 
 ## 10. Critério de pronto
 
