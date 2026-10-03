@@ -525,7 +525,7 @@ falha grava `?`; nunca inventar 100 em cima de erro.
 ## 13. O assento CODEX (11/09) — o terceiro auditor externo
 
 Instalado e logado desde 11/09: `codex-cli 0.153.4`, npm global, modelo
-`gpt-5.6-sol`. Ponte: **`~/.claude/scripts/codex-auditor.ps1`**.
+`gpt-6.1-sol`. Ponte: **`~/.claude/scripts/codex-auditor.ps1`**.
 
 Ele entra nos **quatro** papéis, por decisão do dono em 11/09:
 
