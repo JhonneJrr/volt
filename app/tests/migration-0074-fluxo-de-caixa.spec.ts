@@ -8,10 +8,22 @@
  * o spec roda em qualquer dia, inclusive no ULTIMO dia do mes -- nada aqui
  * depende de existir um dia entre hoje e o fim do mes.
  */
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { PGlite } from '@electric-sql/pglite';
 import { expect, test } from 'playwright/test';
-import { bancoComMigrationsReais, comoUsuario } from './helpers/pglite-rls';
-import { baixar, chamarComo, contaDoTipo, dataRel, empresaDoPainel, lancar, mesRel } from './helpers/painel-fabricas';
+import { bancoComMigrationsReais, comoUsuario, criarUsuario, erroDe, pastaDasMigrations } from './helpers/pglite-rls';
+import {
+  baixar,
+  chamarComo,
+  contaDoTipo,
+  dataRel,
+  empresaDoPainel,
+  lancar,
+  membroDoPainel,
+  mesRel,
+} from './helpers/painel-fabricas';
 import type { EmpresaDoPainel } from './helpers/painel-fabricas';
 import { periodoDeComparacao } from '../src/features/empresa/components/painel/formulasDoPainel';
 
@@ -351,4 +363,295 @@ test('INVARIANTE (mes fechado): o saldo realizado do mes passado = a variacao do
   expect(f.mes.saldo_cent).toBe(variacao);
   // E a parte que so andou HOJE nao vazou para o mes fechado.
   expect(f.mes.entradas_cent).toBe(100_000 + 40_000 + 1_000);
+});
+
+test('7.2.2 (item 9): espaco e competencia nulos e competencia fora do dia 1 dao 22023; nao membro 42501', async () => {
+  const e = await empresaDoPainel(db, 'Fluxo guardas');
+  const estranho = await criarUsuario(db, { email: `estranho-${randomUUID().slice(0, 8)}@painel.local` });
+  // ANCORA: a chamada valida responde.
+  expect((await fluxo(e.dono, e.espaco, e.competencia)).competencia).toBe(e.competencia);
+  const erro = (uid: string, params: unknown[]) =>
+    comoUsuario(db, uid, () => erroDe(() => db.query('select public.fluxo_de_caixa_do_painel($1, $2::date)', params)));
+  expect((await erro(e.dono, [null, e.competencia])).code).toBe('22023');
+  expect((await erro(e.dono, [e.espaco, null])).code).toBe('22023');
+  expect((await erro(e.dono, [e.espaco, await dataRel(db, e.competencia, 14)])).code).toBe('22023');
+  expect((await erro(estranho, [e.espaco, e.competencia])).code).toBe('42501');
+});
+
+test('R1 (item 10): cargo de setor NAO enxerga lancamento nem baixa de outro setor; o proprio setor entra', async () => {
+  const e = await empresaDoPainel(db, 'Fluxo escopo');
+  const c = e.competencia;
+  await lancar(db, e, { tipo: 'entrada', valor: 100, data: c, setor: e.setorA });
+  await lancar(db, e, { tipo: 'entrada', valor: 900, data: c, setor: e.setorB });
+  await lancar(db, e, { tipo: 'entrada', valor: 5, data: c, setor: e.setorA, autor: e.proprios });
+  // Perna B: o titulo do setor A (40) e o do setor B (700), ambos baixados hoje.
+  const doA = await lancar(db, e, { tipo: 'saida', valor: 40, data: c, efetivada: false, setor: e.setorA });
+  await baixar(db, e, doA, 40, e.hoje);
+  const doB = await lancar(db, e, { tipo: 'saida', valor: 700, data: c, efetivada: false, setor: e.setorB });
+  await baixar(db, e, doB, 700, e.hoje);
+
+  const dono = await fluxo(e.dono, e.espaco, c);
+  expect(dono.mes).toEqual({ entradas_cent: 100_500, saidas_cent: 74_000, saldo_cent: 26_500 });
+  // Setor A: 100 + 5 de entrada e a baixa de 40. Nada do setor B (900 e 700).
+  const doSetor = await fluxo(e.doSetorA, e.espaco, c);
+  expect(doSetor.mes).toEqual({ entradas_cent: 10_500, saidas_cent: 4_000, saldo_cent: 6_500 });
+  // Proprios: so o que ele mesmo criou (os 5).
+  const proprios = await fluxo(e.proprios, e.espaco, c);
+  expect(proprios.mes).toEqual({ entradas_cent: 500, saidas_cent: 0, saldo_cent: 500 });
+  // O INVARIANTE vale para quem ve menos: o saldo dele = a variacao do caixa que ELE ve.
+  const contas = await contasDeCaixa(e);
+  expect(await variacaoDoCaixa(e.doSetorA, contas, c, e.hoje)).toBe(doSetor.mes.saldo_cent);
+  expect(await variacaoDoCaixa(e.proprios, contas, c, e.hoje)).toBe(proprios.mes.saldo_cent);
+  expect(await variacaoDoCaixa(e.dono, contas, c, e.hoje)).toBe(dono.mes.saldo_cent);
+});
+
+for (const escopo of ['doSetorA', 'proprios'] as const) {
+  test(`R1 (item 10): INVARIANTE no mes FECHADO para ${escopo}`, async () => {
+    const e = await empresaDoPainel(db, `Fluxo fechado ${escopo}`);
+    const c = await mesRel(db, e.competencia, -1);
+    const fim = await fimDoMes(c);
+    const autor = e[escopo];
+    await lancar(db, e, { tipo: 'entrada', valor: 100, data: c, setor: e.setorA, autor });
+    await lancar(db, e, { tipo: 'entrada', valor: 900, data: c, setor: e.setorB });
+    const titulo = await lancar(db, e, { tipo: 'saida', valor: 70, data: c, efetivada: false, setor: e.setorA, autor });
+    await baixar(db, e, titulo, 40, fim);
+    await baixar(db, e, titulo, 30, e.hoje); // Pago hoje NAO entra no fechado.
+    const outro = await lancar(db, e, { tipo: 'saida', valor: 700, data: c, efetivada: false, setor: e.setorB });
+    await baixar(db, e, outro, 700, fim);
+    const f = await fluxo(autor, e.espaco, c);
+    // ANCORA: a linha do escopo entrou (100 direto e 40 baixado). Tirar o corte/escopo muda estes valores.
+    expect(f.mes).toEqual({ entradas_cent: 10_000, saidas_cent: 4_000, saldo_cent: 6_000 });
+    expect(await variacaoDoCaixa(autor, await contasDeCaixa(e), c, fim)).toBe(6_000);
+    expect(f.a_realizar).toBeNull();
+  });
+}
+
+test('R1 (item 10): sem_setor LIGA na empresa sem setores para membro de escopo setor', async () => {
+  const e = await empresaDoPainel(db, 'Fluxo sem setores', { semSetores: true });
+  await lancar(db, e, { tipo: 'entrada', valor: 100, data: e.competencia, setor: null });
+  const titulo = await lancar(db, e, { tipo: 'saida', valor: 40, data: e.competencia, setor: null, efetivada: false });
+  await baixar(db, e, titulo, 40, e.hoje);
+  // ANCORA: linhas de OUTRO autor e setor nulo entram nas duas pernas; retirar sem_setor zera tudo.
+  const f = await fluxo(e.doSetorA, e.espaco, e.competencia);
+  expect(f.mes).toEqual({ entradas_cent: 10_000, saidas_cent: 4_000, saldo_cent: 6_000 });
+  expect(await variacaoDoCaixa(e.doSetorA, await contasDeCaixa(e), e.competencia, e.hoje)).toBe(6_000);
+});
+
+test('R1 (item 10): sem_setor DESLIGA na empresa COM setores; nulo de outro autor nao vaza', async () => {
+  const e = await empresaDoPainel(db, 'Fluxo nulo com setores');
+  await lancar(db, e, { tipo: 'entrada', valor: 100, data: e.competencia, setor: e.setorA });
+  await lancar(db, e, { tipo: 'entrada', valor: 900, data: e.competencia, setor: null });
+  const titulo = await lancar(db, e, { tipo: 'saida', valor: 700, data: e.competencia, setor: null, efetivada: false });
+  await baixar(db, e, titulo, 700, e.hoje);
+  // ANCORA: os 100 do setor A entram; liberar setor nulo faria aparecer 1.000 de entrada e 700 de saida.
+  expect((await fluxo(e.doSetorA, e.espaco, e.competencia)).mes).toEqual({ entradas_cent: 10_000, saidas_cent: 0, saldo_cent: 10_000 });
+  expect((await fluxo(e.dono, e.espaco, e.competencia)).mes).toEqual({ entradas_cent: 100_000, saidas_cent: 70_000, saldo_cent: 30_000 });
+});
+
+for (const hoje of ['2026-09-30', '2026-09-01']) {
+  test(`Review Focus 3: hoje fixo ${hoje} -- realizado, a_realizar e comparacao`, async () => {
+    const { rows } = await db.query<{ definicao: string }>(
+      "select pg_catalog.pg_get_functiondef('public.hoje_no_espaco(uuid)'::regprocedure) as definicao",
+    );
+    const original = rows[0]!.definicao;
+    try {
+      // TEMPORARIO, so neste PGlite serial. Literal vem da lista fechada acima, nunca do usuario.
+      await db.exec(`create or replace function public.hoje_no_espaco(p_espaco uuid)
+        returns date language sql stable security definer set search_path = ''
+        as $$ select date '${hoje}' $$;`);
+      const e = await empresaDoPainel(db, `Fluxo hoje fixo ${hoje}`);
+      expect(e.hoje).toBe(hoje); // ANCORA: o relogio do banco foi realmente substituido.
+      await lancar(db, e, { tipo: 'entrada', valor: 100, data: '2026-09-01' });
+      await lancar(db, e, { tipo: 'saida', valor: 30, data: '2026-09-30' });
+      await lancar(db, e, { tipo: 'entrada', valor: 50, data: '2026-09-30', efetivada: false });
+      await lancar(db, e, { tipo: 'saida', valor: 20, data: '2026-09-30', efetivada: false });
+      await lancar(db, e, { tipo: 'entrada', valor: 40, data: '2026-08-01' });
+      await lancar(db, e, { tipo: 'saida', valor: 10, data: '2026-08-30' });
+      await lancar(db, e, { tipo: 'entrada', valor: 9, data: '2026-08-31' }); // Fora do mesmo periodo no dia 30.
+      const f = await fluxo(e.dono, e.espaco, e.competencia);
+      const ultimoDia = hoje === '2026-09-30';
+      const realizado = { entradas_cent: 10_000, saidas_cent: ultimoDia ? 3_000 : 0, saldo_cent: ultimoDia ? 7_000 : 10_000 };
+      // ANCORA positiva nos dois dias: os 100 realizados e os 50 pendentes entram. Retirar o corte falha no dia 1.
+      expect(f.mes).toEqual(realizado);
+      expect(f.a_realizar).toEqual({ a_receber_cent: 5_000, a_pagar_cent: ultimoDia ? 2_000 : 5_000, previsto_cent: 10_000 });
+      expect(f.comparacao).toEqual({
+        de: '2026-09-01', ate: hoje, anterior_de: '2026-08-01', anterior_ate: ultimoDia ? '2026-08-30' : '2026-08-01',
+        atual: realizado,
+        anterior: { entradas_cent: 4_000, saidas_cent: ultimoDia ? 1_000 : 0, saldo_cent: ultimoDia ? 3_000 : 4_000 },
+      });
+    } finally {
+      await db.exec(original);
+    }
+    const { rows: restaurada } = await db.query<{ definicao: string }>(
+      "select pg_catalog.pg_get_functiondef('public.hoje_no_espaco(uuid)'::regprocedure) as definicao",
+    );
+    expect(restaurada[0]!.definicao).toBe(original);
+  });
+}
+
+test('D5/M4 (item 11): so vinculo -> mes e comparacao; ver_dre_analises abre ano e serie; ver_contas abre a_realizar', async () => {
+  const e = await empresaDoPainel(db, 'Fluxo gradacao');
+  const c = e.competencia;
+  await lancar(db, e, { tipo: 'entrada', valor: 100, data: c });
+  await lancar(db, e, { tipo: 'saida', valor: 30, data: await fimDoMes(c), efetivada: false });
+  const soVinculo = e.semVer;
+  const comDre = await membroDoPainel(db, e.espaco, { escopo: 'tudo', setor: e.setorA, verbos: ['lancar', 'ver_dre_analises'] });
+  const comContas = await membroDoPainel(db, e.espaco, { escopo: 'tudo', setor: e.setorA, verbos: ['lancar', 'ver_contas'] });
+
+  const a = await fluxo(soVinculo, e.espaco, c);
+  // ANCORA: o hero responde para quem so tem vinculo (o numero esta la).
+  expect(a.mes.entradas_cent).toBe(10_000);
+  expect(a.comparacao).not.toBeNull();
+  expect(a.ano).toBeNull();
+  expect(a.serie).toBeNull();
+  expect(a.a_realizar).toBeNull();
+
+  const b = await fluxo(comDre, e.espaco, c);
+  expect(b.ano?.entradas_cent).toBe(10_000);
+  expect(b.serie).toHaveLength(6);
+  expect(b.a_realizar).toBeNull();
+
+  const d = await fluxo(comContas, e.espaco, c);
+  expect(d.a_realizar).toEqual({ a_receber_cent: 0, a_pagar_cent: 3_000, previsto_cent: 7_000 });
+  expect(d.ano).toBeNull();
+  expect(d.serie).toBeNull();
+});
+
+test('M2 (item 12): quem enxerga so UMA perna de transferencia interna a soma, e o invariante fecha para ele', async () => {
+  const e = await empresaDoPainel(db, 'Fluxo uma perna');
+  const c = e.competencia;
+  const banco2 = await contaDoTipo(db, e, { nome: 'Banco 2', tipo: 'banco' });
+  const par = randomUUID();
+  // A perna de SAIDA (conta principal) e do setor A; a de ENTRADA (banco 2) e do setor B.
+  await lancar(db, e, { tipo: 'saida', valor: 200, data: c, setor: e.setorA, transferencia: par });
+  await lancar(db, e, { tipo: 'entrada', valor: 200, data: c, setor: e.setorB, transferencia: par, conta: banco2 });
+  await lancar(db, e, { tipo: 'entrada', valor: 1000, data: c, setor: e.setorA });
+  const contas = await contasDeCaixa(e);
+  expect(contas).toHaveLength(2);
+
+  // O dono ve as duas pernas, as duas em conta do conjunto: a transferencia some.
+  const dono = await fluxo(e.dono, e.espaco, c);
+  expect(dono.mes).toEqual({ entradas_cent: 100_000, saidas_cent: 0, saldo_cent: 100_000 });
+  // O cargo do setor A ve SO a perna de saida: ela conta (a outra e invisivel para ele).
+  const doSetor = await fluxo(e.doSetorA, e.espaco, c);
+  expect(doSetor.mes).toEqual({ entradas_cent: 100_000, saidas_cent: 20_000, saldo_cent: 80_000 });
+  // O invariante fecha para os dois -- e e por isso que a perna visivel sozinha tem de contar.
+  expect(await variacaoDoCaixa(e.dono, contas, c, e.hoje)).toBe(100_000);
+  expect(await variacaoDoCaixa(e.doSetorA, contas, c, e.hoje)).toBe(80_000);
+});
+
+// -- O catalogo, a autoverificacao e o rollback --------------------------------
+
+const arquivo0074 = () => readFileSync(join(pastaDasMigrations(), '0074_fluxo_de_caixa_do_painel.sql'), 'utf8');
+
+test('7.2.6: no catalogo -- uma assinatura, definer, stable, search_path, marcador, execute certo', async () => {
+  const { rows } = await db.query<{ n: number; ok: boolean; auth: boolean; anon: boolean }>(
+    `select count(*) over ()::int as n,
+            (p.prosecdef and p.provolatile = 's' and 'search_path=""' = any (p.proconfig)
+             and p.prosrc like '%-- 0074 %') as ok,
+            has_function_privilege('authenticated', p.oid, 'execute') as auth,
+            has_function_privilege('anon', p.oid, 'execute') as anon
+       from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+      where ns.nspname = 'public' and p.proname = 'fluxo_de_caixa_do_painel'`,
+  );
+  expect(rows).toEqual([{ n: 1, ok: true, auth: true, anon: false }]);
+});
+
+test('o arquivo da migration e ASCII puro (acento so em escape Unicode)', () => {
+  const sql = arquivo0074();
+  expect(sql.length).toBeGreaterThan(1000);
+  // ANCORA: o escape Unicode esta la (o acento existe, so nao como caractere).
+  expect(sql).toContain('\\00EA');
+  // eslint-disable-next-line no-control-regex
+  expect(/^[\x00-\x7F]*$/.test(sql)).toBe(true);
+});
+
+/** Aplica a 0074 ALTERADA num banco so ate a 0073 e devolve o erro de Postgres que a autoverificacao levanta. */
+async function aplicarAlterada(troca: [string, string]): Promise<string> {
+  const original = arquivo0074();
+  const alterado = original.replace(troca[0], troca[1]);
+  // ANCORA: a troca aconteceu (sem isto, o "vermelho" abaixo poderia ser acaso).
+  expect(alterado).not.toBe(original);
+  const proprio = await bancoComMigrationsReais(73);
+  try {
+    await proprio.exec(alterado);
+  } catch (erro) {
+    return (erro as Error).message;
+  } finally {
+    await proprio.close();
+  }
+  throw new Error('a migration alterada deveria ter sido recusada, mas passou');
+}
+
+for (const [nome, perna] of [
+  ['tudo', 'o.espaco_id in (select public.espacos_escopo_tudo())'],
+  ['setor', 'o.setor_id in (select public.meus_setores())'],
+  ['sem_setor', '(o.setor_id is null and o.espaco_id in (select public.espacos_sem_setor()))'],
+  ['criado_por', 'o.criado_por = (select auth.uid())'],
+  ['vinculo', 'o.espaco_id in (select public.espacos_meus())'],
+] as const) {
+  test(`autoverificacao M5: tirar ${nome} de UMA leitura derruba a migration`, async () => {
+    // ANCORA: aplicarAlterada exige que a troca aconteceu; as outras leituras seguem completas.
+    const mensagem = await aplicarAlterada([perna, 'false']);
+    expect(mensagem).toMatch(/0074 M5/);
+    expect(mensagem).toContain('leitura 2 (alias o)');
+  });
+}
+
+test('autoverificacao M5: duplicar perna em outra leitura NAO compensa a perna ausente', async () => {
+  const mensagem = await aplicarAlterada([
+    'or o.criado_por = (select auth.uid()) ))',
+    'or false )) and (t.criado_por = (select auth.uid()) or true)',
+  ]);
+  expect(mensagem).toMatch(/0074 M5/);
+  expect(mensagem).toContain('leitura 2 (alias o)');
+});
+
+test('autoverificacao M5: alias diferente e reconhecido, com e sem uma perna', async () => {
+  const original = arquivo0074();
+  const renomeado = original.replace(/\bo\./g, 'outra.').replace('from public.transacoes o\n', 'from public.transacoes outra\n');
+  expect(renomeado).toContain('from public.transacoes outra\n');
+  const proprio = await bancoComMigrationsReais(73);
+  try {
+    await proprio.exec(renomeado); // ANCORA: leitura completa com alias novo passa.
+    const erro = await erroDe(() => proprio.exec(renomeado.replace('outra.criado_por = (select auth.uid())', 'false')));
+    expect(erro.message).toMatch(/0074 M5/);
+    expect(erro.message).toContain('leitura 2 (alias outra)');
+  } finally {
+    await proprio.close();
+  }
+});
+
+test('autoverificacao M6: sem ver_contas cobrado em codigo, a migration cai', async () => {
+  const mensagem = await aplicarAlterada([
+    "espacos_onde_posso('ver_contas'::public.permissao_cargo)",
+    "espacos_onde_posso('ver_dre_analises'::public.permissao_cargo)",
+  ]);
+  expect(mensagem).toMatch(/0074 M6/);
+});
+
+test('autoverificacao M4: current_date em codigo derruba a migration', async () => {
+  const mensagem = await aplicarAlterada(['v_hoje        := public.hoje_no_espaco(p_espaco);', 'v_hoje        := current_date;']);
+  expect(mensagem).toMatch(/0074 M4/);
+});
+
+test('7.2.7: rollback sobe-desce-sobe', async () => {
+  const proprio = await bancoComMigrationsReais();
+  try {
+    const down = readFileSync(join(pastaDasMigrations(), 'rollback', '0074_down.sql'), 'utf8');
+    const conta = async () => {
+      const { rows } = await proprio.query<{ n: number }>(
+        `select count(*)::int as n from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+          where ns.nspname = 'public' and p.proname = 'fluxo_de_caixa_do_painel'`,
+      );
+      return rows[0]!.n;
+    };
+    expect(await conta()).toBe(1);
+    await proprio.exec(down);
+    expect(await conta()).toBe(0);
+    await proprio.exec(arquivo0074());
+    expect(await conta()).toBe(1);
+  } finally {
+    await proprio.close();
+  }
 });

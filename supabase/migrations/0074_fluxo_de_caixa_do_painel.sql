@@ -269,4 +269,113 @@ $fn$;
 revoke all on function public.fluxo_de_caixa_do_painel(uuid, date) from public, anon, authenticated;
 grant execute on function public.fluxo_de_caixa_do_painel(uuid, date) to authenticated;
 
+-- === AS ASSERCOES. SEMPRE O ULTIMO EXECUTAVEL ================================
+do $$
+declare
+  c_nome constant text := 'fluxo_de_caixa_do_painel';
+  c_sig  constant text := 'public.fluxo_de_caixa_do_painel(uuid, date)';
+  -- Vinculo + quatro pernas, com o MESMO alias da leitura examinada.
+  c_pernas_regex constant text[] := array[
+    '%1$s\.espaco_id\s+in\s+\(select public\.espacos_escopo_tudo\(\)\)',
+    '%1$s\.setor_id\s+in\s+\(select public\.meus_setores\(\)\)',
+    '\(%1$s\.setor_id is null and %1$s\.espaco_id in \(select public\.espacos_sem_setor\(\)\)\)',
+    '%1$s\.criado_por = \(select auth\.uid\(\)\)',
+    '%1$s\.espaco_id in \(select public\.espacos_meus\(\)\)'];
+  c_pernas_nome constant text[] := array[
+    'espacos_escopo_tudo()', 'meus_setores()', 'setor_id is null + espacos_sem_setor()',
+    'criado_por = (select auth.uid())', 'espaco_id in (select espacos_meus())'];
+  c_verbos constant text[] := array['ver_dre_analises', 'ver_contas'];
+  v_n        integer;
+  v_leituras integer := 0;
+  v_corpo    text;
+  v_trecho   text;
+  v_alias    text;
+  v_perna    integer;
+  v_verbo    text;
+begin
+  -- M1. A funcao existe com UMA assinatura (sobrecarga calada, 0071:767-769).
+  select count(*) into v_n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = c_nome;
+  if v_n <> 1 then
+    raise exception '0074 M1: % tem % assinaturas (esperava 1)', c_nome, v_n;
+  end if;
+
+  -- M2. security definer, stable, search_path vazio, marcador.
+  select count(*) into v_n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = c_nome
+     and p.prosecdef and p.provolatile = 's'
+     and 'search_path=""' = any (p.proconfig)
+     and p.prosrc like '%-- 0074 %';
+  if v_n <> 1 then
+    raise exception '0074 M2: % nao e definer/stable/search_path/marcada', c_nome;
+  end if;
+
+  -- M3. execute: authenticated SIM, anon NAO.
+  if not has_function_privilege('authenticated', c_sig, 'execute') then
+    raise exception '0074 M3: % sem execute para authenticated', c_sig;
+  end if;
+  if has_function_privilege('anon', c_sig, 'execute') then
+    raise exception '0074 M3: % com execute para anon', c_sig;
+  end if;
+
+  -- M4. Nenhum `current_date` em CODIGO (a sessao do PostgREST e UTC), e a
+  -- ANCORA: a funcao chama hoje_no_espaco em codigo.
+  select count(*) into v_n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = c_nome
+     and exists (select 1 from pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
+                  where linha ~* '\mcurrent_date\M' and linha !~ '^\s*--');
+  if v_n <> 0 then
+    raise exception '0074 M4: % usa current_date em codigo', c_nome;
+  end if;
+  select count(*) into v_n
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.proname = c_nome
+     and exists (select 1 from pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
+                  where linha ~ 'hoje_no_espaco\(' and linha !~ '^\s*--');
+  if v_n <> 1 then
+    raise exception '0074 M4: % nao chama hoje_no_espaco em codigo', c_nome;
+  end if;
+
+  -- M5. Segmenta por CADA (from|join) public.transacoes <alias>, qualquer alias.
+  -- O trecho termina na proxima leitura ou no fim; contagens globais nao provam escopo.
+  select pg_catalog.string_agg(linha, E'\n' order by ordem) into v_corpo
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace,
+         pg_catalog.regexp_split_to_table(p.prosrc, E'\n') with ordinality as l(linha, ordem)
+   where n.nspname = 'public' and p.proname = c_nome and linha !~ '^\s*--';
+  foreach v_trecho in array pg_catalog.regexp_split_to_array(
+    v_corpo, '(?=\m(?:from|join)\s+public\.transacoes\s+[a-z_][a-z0-9_]*\M)', 'i'
+  ) loop
+    v_alias := (pg_catalog.regexp_match(
+      v_trecho, '^\m(?:from|join)\s+public\.transacoes\s+([a-z_][a-z0-9_]*)\M', 'i'
+    ))[1];
+    if v_alias is null then continue; end if; -- Prefixo antes da primeira leitura.
+    v_leituras := v_leituras + 1;
+    for v_perna in 1 .. pg_catalog.cardinality(c_pernas_regex) loop
+      if v_trecho !~* pg_catalog.format(c_pernas_regex[v_perna], v_alias) then
+        raise exception '0074 M5: % leitura % (alias %) sem % no seu trecho',
+          c_nome, v_leituras, v_alias, c_pernas_nome[v_perna];
+      end if;
+    end loop;
+  end loop;
+  if v_leituras < 1 then
+    raise exception '0074 M5: % nao tem nenhuma leitura de transacoes reconhecida', c_nome;
+  end if;
+
+  -- M6. A funcao cobra `espacos_onde_posso('<verbo>'` em CODIGO, um por verbo.
+  foreach v_verbo in array c_verbos loop
+    select count(*) into v_n
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = c_nome
+       and exists (select 1 from pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
+                    where linha ~ ('espacos_onde_posso\(''' || v_verbo || '''')
+                      and linha !~ '^\s*--');
+    if v_n <> 1 then
+      raise exception '0074 M6: % nao cobra % em codigo', c_nome, v_verbo;
+    end if;
+  end loop;
+end $$;
+
 commit;
