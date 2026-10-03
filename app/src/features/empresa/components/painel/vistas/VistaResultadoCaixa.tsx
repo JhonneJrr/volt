@@ -21,7 +21,7 @@ const CLASSE_LINK_ACAO =
  * Bloco 1 -- Resultado e caixa do mês (`12.5`, `2.5`; spec §6.2), o hero. Porte
  * do canvas `Claro-2-Resultado-e-caixa.dc.html` (`<div class="hero">`, CSS
  * `proposta-B2.html:415-428`): à esquerda o saldo (a) e as razões (b) entradas,
- * (c) saídas, (d) projeção do fim do mês e (e) o acumulado do ano; à direita a
+ * (c) saídas, (d) previsto do fim do mês e (e) o acumulado do ano; à direita a
  * legenda e o rio grande. Tudo aqui SEGUE O MÊS ativo (§6.0a).
  */
 export function VistaResultadoCaixa({
@@ -56,13 +56,13 @@ export function VistaResultadoCaixa({
       <div className="hero">
         <div className="hero-kpis">
           <NumeroLider
-            valor={m?.saldo.valor ?? 0}
+            valor={m?.lider.valor ?? 0}
             formatar={formatarCentavos}
             dinheiro
             variante="hero"
             indice="a"
-            tom={m !== null && m.saldo.valor < 0 ? 'neg' : 'pos'}
-            rotulo="Saldo do mês"
+            tom={m !== null && m.lider.valor < 0 ? 'neg' : 'pos'}
+            rotulo={m?.liderEhPrevisto ? 'Previsto do mês' : 'Saldo do mês'}
             destino={destino}
             metrica="saldo_do_mes"
             idDaChave={idDaChave('resultado_caixa')}
@@ -95,8 +95,8 @@ export function VistaResultadoCaixa({
             {verContas && (m === null || m.projecao !== null) ? (
               <LinhaDeRazao
                 indice="d"
-                rotulo="Projeção fim do mês"
-                testId="painel-projetado"
+                rotulo="Previsto no fim do mês"
+                testId="painel-previsto"
                 valor={<ValorVivo numero={m?.projecao?.saldoProjetado ?? null} metrica="saldo_projetado" segueOMes />}
                 nota={
                   m?.projecao
@@ -152,7 +152,7 @@ export function VistaResultadoCaixa({
               </span>
               <span>
                 <i className="lg lg-p" />
-                Projeção
+                Previsto
               </span>
             </div>
             <RioFluxo serie={m.serie} projecao={m.projecaoDoRio} pausado={recolhido} destinoNoToque={destino} ate={ateRotulo} />

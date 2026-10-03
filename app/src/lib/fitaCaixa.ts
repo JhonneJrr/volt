@@ -6,7 +6,7 @@ import type { Transacao } from '../types';
  * antigo, no máximo `TETO_DA_FITA`. Fita de "recentes", não ferramenta de
  * busca — buscar é na aba Lançamentos, que tem filtros.
  *
- * `rotuloData` vem da DATA DO LANÇAMENTO (`data`, a competência), nunca de
+ * `rotuloData` vem da DATA DO LANÇAMENTO (`data`, o vencimento), nunca de
  * `criado_em`: um lançamento datado de 15/08 registrado hoje é de 15/08.
  * Montado à mão a partir da string `YYYY-MM-DD` (nunca `new Date(t.data)`,
  * que "volta" um dia perto da meia-noite em fuso local — regra do projeto).

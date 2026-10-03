@@ -36,7 +36,7 @@ export function CorpoResultadoCaixa({
       bloco="resultado_caixa"
       titulo={def.titulo}
       rotulo={def.rotulo}
-      subtitulo={subtituloDoHero(hoje, ano, mes)}
+      subtitulo={subtituloDoHero(hoje, ano, mes, modelo?.projecaoDoRio)}
       destino={destino}
       recolhido={recolhido}
       aoAlternar={aoAlternar}

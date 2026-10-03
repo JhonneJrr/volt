@@ -1,6 +1,6 @@
 /**
  * O acumulado do ano no bloco 1 (spec 2026-09-26-painel-novo 6.2; `2.5`):
- * janeiro ate o mes ativo, somado NO BANCO (`totais_do_painel.ano`, caso
+ * janeiro ate o mes ativo, somado NO BANCO (`fluxo_de_caixa_do_painel.ano`, caso
  * PGlite na Task 6). Migrado do hero antigo.
  */
 import { expect, test } from 'playwright/test';
@@ -25,8 +25,8 @@ test('2.5: o bloco 1 mostra o acumulado do ano (jan -> mes ativo) com o saldo do
   await expect(page.getByTestId('painel-acumulado-ano-saldo')).toHaveText(formatarCentavos(10_000_000));
 });
 
-test('9.2: totais em erro -- o bloco diz o erro e nao fabrica "R$ 0,00" nem o acumulado', async ({ page }) => {
-  await mockarPainel(page, { falhas: { totais_do_painel: 500 } });
+test('9.2: fluxo de caixa em erro -- o bloco diz o erro e nao fabrica "R$ 0,00" nem o acumulado', async ({ page }) => {
+  await mockarPainel(page, { falhas: { fluxo_de_caixa_do_painel: 500 } });
   await page.goto('/__preview/empresa');
   const bloco = page.locator('[data-bloco-painel="resultado_caixa"]');
   await expect(bloco.getByRole('alert')).toContainText('Não consegui carregar o resultado e o caixa do mês agora.');

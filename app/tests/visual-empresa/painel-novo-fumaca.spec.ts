@@ -17,6 +17,7 @@ import { interceptarPerfilAcesso, interceptarRest } from '../visual/helpers/mock
 import { injetarSessaoFake } from '../visual/helpers/sessao-fake';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 import { AGORA_DO_PAINEL, mockarPainel } from '../helpers/mockPainel';
+import { fluxoExemplo, totaisExemplo } from '../helpers/painelRespostas';
 
 const UID = 'usuario-painel-novo';
 const EMPRESA_ID = 'empresa-painel-novo';
@@ -43,7 +44,12 @@ function chamado(i: number) {
 
 test('10.3 passo 1: dono -- faixa na trilha certa, saldo final na 1a pintura, D3, e o item leva a fila filtrada com "Mostrando N de M"', async ({ page }) => {
   await prepararCasca(page);
-  const rede = await mockarPainel(page);
+  // 0074: o hero le o CAIXA REALIZADO (fluxo_de_caixa_do_painel, R$ 25.000,00 de saldo) e o
+  // Resultado segue em totais_do_painel -- aqui com saldo DIFERENTE (R$ 777,00), para que
+  // so a leitura certa de cada bloco passe.
+  const rede = await mockarPainel(page, {
+    respostas: { totais_do_painel: { ...totaisExemplo(), mes: { receita_cent: 100_000, despesa_cent: 22_300, saldo_cent: 77_700, quantidade: 3 } } },
+  });
   await mockarVinculoDoDono(page, UID);
   let quantosChamados = 1;
   await page.route('**/rest/v1/chamados_com_sla*', (rota) =>
@@ -64,9 +70,19 @@ test('10.3 passo 1: dono -- faixa na trilha certa, saldo final na 1a pintura, D3
   expect(await fitas.count()).toBeGreaterThan(0);
   expect(await fitas.evaluateAll((els) => els.every((e) => e.getAttribute('data-indice') === e.getAttribute('data-alvo')))).toBe(true);
 
+  // 0074: o numero-lider acima e o do FLUXO (ancora: o Resultado, que le totais, mostra o outro).
+  await expect(page.getByTestId('painel-resultado')).toHaveText(formatarCentavos(77_700));
+  const hero = page.locator('[data-bloco-painel="resultado_caixa"]');
+  await expect(hero.locator('.b-sub')).toContainText(
+    'regime de caixa · realizado até dom 27/09 · o 7º ponto do rio é o previsto até 30/09',
+  );
+  await expect(hero.getByText('Previsto no fim do mês')).toBeVisible();
+  await expect(hero.getByTestId('painel-previsto')).toContainText(formatarCentavos(3_000_000));
+  expect(rede.chamadas.filter((n) => n === 'fluxo_de_caixa_do_painel')).toHaveLength(1);
+
   // D3 (leitura da revisao 3): o gasto por setor esta DESENHADO no bloco
   // Resultado (ancora) e nenhuma chamada a gasto_por_setor saiu; os totais
-  // do mes sairam UMA vez (bloco 1, Resultado, barra e fita na mesma chave).
+  // do mes sairam UMA vez (Resultado, barra e fita na mesma chave).
   await expect(page.locator('[data-bloco-painel="resultado"] [data-testid="gasto-por-setor"]')).toContainText('Operações');
   expect(rede.chamadas.filter((n) => n === 'gasto_por_setor')).toHaveLength(0);
   expect(rede.chamadas.filter((n) => n === 'totais_do_painel')).toHaveLength(1);
@@ -139,7 +155,9 @@ test('10.3 passo 3: Personalizar -- Esconder pelo botao, Concluir, a gravacao le
 
 test('10.3 passo 4: cargo so com Consultor -- bloco 1 + Consultor, sem faixa, sem Lancar, e NENHUM resumo de modulo pedido', async ({ page }) => {
   await prepararCasca(page);
-  const rede = await mockarPainel(page);
+  const rede = await mockarPainel(page, {
+    respostas: { fluxo_de_caixa_do_painel: { ...fluxoExemplo(), ano: null, serie: null, a_realizar: null } },
+  });
   const CARGO = 'cargo-so-consultor';
   await interceptarRest(page, 'espaco_membros', [
     { espaco_id: EMPRESA_ID, usuario_id: UID, papel: 'membro', cargo_id: CARGO, setor_id: null, ativo: true, criado_em: '2026-01-01T00:00:00Z' },
@@ -157,6 +175,12 @@ test('10.3 passo 4: cargo so com Consultor -- bloco 1 + Consultor, sem faixa, se
   await expect(page.getByRole('link', { name: 'Lançar', exact: true })).toHaveCount(0);
 
   // D3: o bloco 1 BUSCOU (ancora) e nenhum resumo de modulo saiu.
-  await expect.poll(() => rede.chamadas.filter((n) => n === 'totais_do_painel').length).toBeGreaterThan(0);
+  await expect.poll(() => rede.chamadas.filter((n) => n === 'fluxo_de_caixa_do_painel').length).toBeGreaterThan(0);
+  // 0074 (M4): sem `ver_contas` o hero CONTINUA -- o numero-lider aparece (ancora) -- e a linha de previsto NAO.
+  await expect(page.getByTestId('painel-saldo-mes')).toHaveText(formatarCentavos(2_500_000));
+  await expect(page.getByTestId('painel-previsto')).toHaveCount(0);
+  const hero = page.locator('[data-bloco-painel="resultado_caixa"]');
+  await expect(hero.locator('.b-sub')).toHaveText('regime de caixa · realizado até dom 27/09');
+  await expect(hero.locator('.b-sub')).not.toContainText('7º ponto');
   expect(rede.chamadas.filter((n) => n.startsWith('resumo_') || n === 'orcado_versus_realizado')).toEqual([]);
 });

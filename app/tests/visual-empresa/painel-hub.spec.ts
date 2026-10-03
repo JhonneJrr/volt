@@ -8,7 +8,8 @@ import { expect, test } from 'playwright/test';
 import { formatarCentavos } from '../../src/features/empresa/components/painel/formatacaoDoPainel';
 import { mockarVinculoDoDono } from '../helpers/vinculoDoDono';
 import { AGORA_DO_PAINEL, mockarPainel } from '../helpers/mockPainel';
-import { orcadoExemplo, totaisExemplo } from '../helpers/painelRespostas';
+import { fluxoExemplo, orcadoExemplo, totaisExemplo } from '../helpers/painelRespostas';
+import { AGORA_DO_B2, fluxoDoB2 } from '../helpers/painelB2';
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -95,23 +96,28 @@ test('2.6: Orcamento -- os 4 maiores por orcado, o estouro destacado, "1 de 4" a
   await expect(bloco.locator('ul[data-grafico="orcado-por-centro"]')).not.toContainText('Sem setor');
 });
 
-test('12.5: o bloco 1 mostra "projetado p/ fim do mes" e o rio ganha o 7o ponto tracejado', async ({ page }) => {
-  await mockarPainel(page);
+test('12.5: B2 mostra "Previsto no fim do mês", 7o ponto e recorte 1–26/09 vs 1–26/08', async ({ page }) => {
+  await page.clock.setFixedTime(AGORA_DO_B2);
+  await mockarPainel(page, { respostas: { fluxo_de_caixa_do_painel: fluxoDoB2() } });
   await page.goto('/__preview/empresa');
   const bloco = page.locator('[data-bloco-painel="resultado_caixa"]');
-  await expect(bloco.getByTestId('painel-projetado')).toContainText(formatarCentavos(3_000_000));
+  // ANCORA: realizado de setembro e previsto distintos; o recorte vem da mesma janela da fixture.
+  await expect(bloco.getByTestId('painel-saldo-mes')).toHaveText(formatarCentavos(895_231));
+  await expect(bloco.getByTestId('painel-previsto')).toContainText(formatarCentavos(154_191));
+  await expect(bloco).toContainText('1–26/09 vs 1–26/08');
+  await expect(bloco).toContainText('49,2%');
   await expect(bloco.locator('svg path.rlEp, svg path.rlSp')).toHaveCount(2);
   await expect(bloco.locator('table[aria-label^="Fluxo de caixa mensal"] tbody tr')).toHaveCount(7);
 });
 
 test('12.5: sem pendente a receber nem a pagar, o rio NAO desenha um 7o ponto identico ao 6o', async ({ page }) => {
   await mockarPainel(page, {
-    respostas: { totais_do_painel: { ...totaisExemplo(), projecao: { a_receber_cent: 0, a_pagar_cent: 0, saldo_projetado_cent: 2_500_000 } } },
+    respostas: { fluxo_de_caixa_do_painel: { ...fluxoExemplo(), a_realizar: { a_receber_cent: 0, a_pagar_cent: 0, previsto_cent: 2_500_000 } } },
   });
   await page.goto('/__preview/empresa');
   const bloco = page.locator('[data-bloco-painel="resultado_caixa"]');
-  // ANCORA: a linha de projetado continua (a projecao existe, so zerada).
-  await expect(bloco.getByTestId('painel-projetado')).toBeVisible();
+  // ANCORA: a linha de previsto continua (a projecao existe, so zerada).
+  await expect(bloco.getByTestId('painel-previsto')).toBeVisible();
   await expect(bloco.locator('svg path[stroke-dasharray="5 4"]')).toHaveCount(0);
   await expect(bloco.locator('table[aria-label^="Fluxo de caixa mensal"] tbody tr')).toHaveCount(6);
 });

@@ -350,7 +350,7 @@ test('Painel: bloco 1, proximos do Caixa, fita e Consultor mostram os dados cert
   for (const a of alvos) expect(a.alturaTocavel, `"${a.nome}": altura`).toBeGreaterThanOrEqual(44);
 });
 
-test('Painel: enquanto os totais carregam, o bloco 1 mostra esqueleto -- nao dado fabricado (12.5)', async ({ page }) => {
+test('Painel: enquanto o fluxo de caixa carrega, o bloco 1 mostra esqueleto -- nao dado fabricado (12.5)', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.clock.setFixedTime(AGORA_DO_PAINEL);
   await mockarVinculoDoPainel(page);
@@ -359,7 +359,7 @@ test('Painel: enquanto os totais carregam, o bloco 1 mostra esqueleto -- nao dad
   const liberado = new Promise<void>((resolve) => {
     liberar = resolve;
   });
-  await mockarPainel(page, { seguras: { totais_do_painel: liberado } });
+  await mockarPainel(page, { seguras: { fluxo_de_caixa_do_painel: liberado } });
 
   await page.goto(`${BASE}/__preview/empresa`);
   const bloco = page.locator('[data-bloco-painel="resultado_caixa"]');
@@ -378,7 +378,7 @@ test('Painel em erro de carga: blocos e faixa nao mostram dado fabricado (12.5)'
   await mockarDependenciasDoConsultor(page);
   await mockarPainel(page, {
     falhas: {
-      totais_do_painel: 500, orcado_versus_realizado: 500, resumo_de_contas: 500, resumo_comercial: 500,
+      totais_do_painel: 500, fluxo_de_caixa_do_painel: 500, orcado_versus_realizado: 500, resumo_de_contas: 500, resumo_comercial: 500,
       resumo_de_vendas: 500, resumo_de_contratos: 500, resumo_de_faturamento: 500, resumo_de_suporte: 500,
     },
   });

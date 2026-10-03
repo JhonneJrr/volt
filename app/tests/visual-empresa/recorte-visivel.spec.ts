@@ -17,7 +17,7 @@ import { expect, test } from 'playwright/test';
 import { bloquearRestNaoMockado, interceptarTitulosEmAberto } from '../visual/helpers/mock-rest';
 import { paths } from '../../src/routes/paths';
 import { mockarPainel } from '../helpers/mockPainel';
-import { totaisExemplo } from '../helpers/painelRespostas';
+import { fluxoExemplo, totaisExemplo } from '../helpers/painelRespostas';
 import { formatarCentavos } from '../../src/features/empresa/components/painel/formatacaoDoPainel';
 
 /** `totais_do_painel` com o gasto por setor dado (reais -> centavos), e o saldo do mês. */
@@ -300,7 +300,14 @@ test('Gasto por setor: cargos falhando esconde o bloco inteiro (fail-closed, D2)
 }) => {
   await page.clock.setFixedTime(MOMENTO_DO_MOCK);
   await mockarPainel(page, {
-    respostas: { totais_do_painel: totaisComSetores([{ setorId: SETOR_COMERCIAL.id, valor: 500 }], -50_000) },
+    respostas: {
+      totais_do_painel: totaisComSetores([{ setorId: SETOR_COMERCIAL.id, valor: 500 }], -50_000),
+      // O hero (incondicional, D2) le o fluxo: o saldo negativo que a ancora do teste confere.
+      fluxo_de_caixa_do_painel: {
+        ...fluxoExemplo(), competencia: '2026-08-01', hoje: '2026-08-15', comparacao: null,
+        mes: { entradas_cent: 0, saidas_cent: 50_000, saldo_cent: -50_000 },
+      },
+    },
   });
   await mockarCategoriasESetores(page, [SETOR_COMERCIAL]);
   await mockarMetasEAportes(page);

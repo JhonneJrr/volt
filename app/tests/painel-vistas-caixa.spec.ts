@@ -24,7 +24,11 @@ test('6.2: bloco 1 pronto -- saldo no texto final, recorte da variacao, projetad
   }));
   expect(html).toContain(`<span class="sr-only" data-testid="painel-saldo-mes">${formatarCentavos(2_500_000)}</span>`);
   expect(html).toContain('1–27/09 vs 1–27/08');
-  expect(html).toContain('Projeção fim do mês');
+  expect(html).toContain('Previsto no fim do mês');
+  // ANCORA do rotulo antigo: ele nao existe mais, e o do lider segue "Saldo do mês" no mes corrente.
+  expect(html).not.toContain('Projeção fim do mês');
+  expect(html).toContain('Saldo do mês');
+  expect(html).not.toContain('Previsto do mês');
   expect(html).toContain('Acumulado 2026 · jan–set');
   expect(html).toContain('Fluxo de caixa mensal');
   expect(html).toContain('data-segue-o-mes');
@@ -41,7 +45,7 @@ test('fix round 2: pronto com projecao/ano null (verbo revogado na sessao, vincu
   }));
   expect(semProjecao).toContain('data-testid="painel-saldo-mes"');
   expect(semProjecao).toContain('data-testid="painel-entradas-mes"');
-  expect(semProjecao).not.toContain('data-testid="painel-projetado"'); // nao "carregando pra sempre": a linha some.
+  expect(semProjecao).not.toContain('data-testid="painel-previsto"'); // nao "carregando pra sempre": a linha some.
   const semAno = renderizar(createElement(VistaResultadoCaixa, {
     ...base, estado: PRONTO, modelo: modeloResultadoCaixa({ ...fluxoExemplo(), ano: null }), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
   }));
@@ -67,7 +71,7 @@ test('9.1: bloco 1 carregando -- a mesma grade com esqueleto, e NENHUM "R$" fabr
   const pronto = renderizar(createElement(VistaResultadoCaixa, {
     ...base, estado: PRONTO, modelo: modeloResultadoCaixa(fluxoExemplo()), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
   }));
-  for (const marcador of ['data-testid="painel-projetado"', 'data-testid="painel-acumulado-ano"']) {
+  for (const marcador of ['data-testid="painel-previsto"', 'data-testid="painel-acumulado-ano"']) {
     expect(pronto).toContain(marcador); // ANCORA: existe no pronto do mesmo vinculo.
     expect(html).toContain(marcador); // e reservado igual no carregando.
   }
@@ -80,7 +84,7 @@ test('9.1: bloco 1 carregando -- a mesma grade com esqueleto, e NENHUM "R$" fabr
   const semVerbo = renderizar(createElement(VistaResultadoCaixa, {
     ...base, destino: null, verContas: false, estado: CARREGANDO, modelo: null, rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
   }));
-  expect(semVerbo).not.toContain('data-testid="painel-projetado"');
+  expect(semVerbo).not.toContain('data-testid="painel-previsto"');
   expect(semVerbo).not.toContain('data-testid="painel-acumulado-ano"');
   expect(semVerbo).not.toContain('hero-rio');
 });
@@ -108,7 +112,12 @@ test('9.4/6.2: sem ver_dre_analises nao ha rio nem acumulado; sem ver_contas nao
   expect(html).toContain('data-testid="painel-saldo-mes"');
   expect(html).not.toContain('Fluxo de caixa mensal');
   expect(html).not.toContain('Acumulado em');
-  expect(html).not.toContain('projetado p/ fim do mês');
+  expect(html).not.toContain('Previsto no fim do mês');
+  // ANCORA: o MESMO modelo, com verContas, tem a linha -- a ausencia acima e do verbo, nao do texto.
+  const comContas = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, verContas: true, estado: PRONTO, modelo: modeloResultadoCaixa(fluxoExemplo()), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+  }));
+  expect(comContas).toContain('Previsto no fim do mês');
   expect(html).toMatch(/<a[^>]*href="\/empresa\/lancamentos"[^>]*>Lançar<\/a>/);
 });
 
@@ -179,4 +188,23 @@ test('fix round 1 (Resultado): carregando reserva a linha de gasto por setor qua
     ...base, destino: null, estado: CARREGANDO, modelo: null, nomeDoSetor, setorDoRecorte: null,
   }));
   expect(semDestino).not.toContain('Gasto por setor');
+});
+
+test('M5 (0074): no mes futuro o lider e o PREVISTO e o rotulo diz "Previsto do mês"; no mes corrente segue "Saldo do mês"', () => {
+  const zero = { entradas_cent: 0, saidas_cent: 0, saldo_cent: 0 };
+  const futuro = modeloResultadoCaixa({
+    ...fluxoExemplo(), competencia: '2026-10-01', comparacao: null, mes: zero,
+    a_realizar: { a_receber_cent: 1_200_000, a_pagar_cent: 500_000, previsto_cent: 700_000 },
+  });
+  const html = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, estado: PRONTO, modelo: futuro, rotuloDoMes: 'Outubro de 2026', mostrarLancar: false,
+  }));
+  expect(html).toContain('Previsto do mês');
+  // O numero grande e o previsto (R$ 7.000,00), nao o saldo realizado (zero).
+  expect(html).toContain(`<span class="sr-only" data-testid="painel-saldo-mes">${formatarCentavos(700_000)}</span>`);
+  // ANCORA: o mes corrente, do mesmo helper, nao usa o rotulo de previsto.
+  const corrente = renderizar(createElement(VistaResultadoCaixa, {
+    ...base, estado: PRONTO, modelo: modeloResultadoCaixa(fluxoExemplo()), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+  }));
+  expect(corrente).not.toContain('Previsto do mês');
 });
