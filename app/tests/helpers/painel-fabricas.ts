@@ -123,7 +123,7 @@ export async function empresaDoPainel(
   };
 }
 
-/** Um lancamento. `efetivada` padrao `true`; `autor` padrao o dono; `setor` padrao nulo. */
+/** Um lancamento. `efetivada` padrao `true`; `autor` padrao o dono; `setor` padrao nulo; `conta` padrao a conta da empresa. */
 export async function lancar(
   db: PGlite,
   e: EmpresaDoPainel,
@@ -136,6 +136,7 @@ export async function lancar(
     efetivada?: boolean;
     transferencia?: string | null;
     categoria?: string | null;
+    conta?: string;
   },
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
@@ -143,7 +144,7 @@ export async function lancar(
        (espaco_id, conta_id, valor, tipo, descricao, data, efetivada, criado_por, setor_id, transferencia_id, categoria_id)
      values ($1, $2, $3, $4::public.tipo_transacao, 'Lancamento de teste', $5::date, $6, $7, $8, $9, $10)
      returning id`,
-    [e.espaco, e.conta, o.valor, o.tipo, o.data, o.efetivada ?? true, o.autor ?? e.dono,
+    [e.espaco, o.conta ?? e.conta, o.valor, o.tipo, o.data, o.efetivada ?? true, o.autor ?? e.dono,
      o.setor ?? null, o.transferencia ?? null, o.categoria ?? null],
   );
   return rows[0]!.id;
