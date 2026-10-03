@@ -1,5 +1,6 @@
 import { supabase } from '../supabase';
 import {
+  lerFluxoDeCaixaDoPainel,
   lerOrcadoVersusRealizado,
   lerResumoComercial,
   lerResumoDeContas,
@@ -10,6 +11,7 @@ import {
   lerTotaisDoPainel,
 } from '../painel/leitores';
 import type {
+  FluxoDeCaixaDoPainel,
   ModuloDoHoje,
   OrcadoVersusRealizado,
   ResumoComercial,
@@ -33,6 +35,12 @@ export async function buscarTotaisDoPainel(espacoId: UUID, competencia: DataISO)
   const { data, error } = await supabase.rpc('totais_do_painel', { p_espaco: espacoId, p_competencia: competencia });
   if (error) throw error;
   return lerTotaisDoPainel(data);
+}
+
+export async function buscarFluxoDeCaixaDoPainel(espacoId: UUID, competencia: DataISO): Promise<FluxoDeCaixaDoPainel> {
+  const { data, error } = await supabase.rpc('fluxo_de_caixa_do_painel', { p_espaco: espacoId, p_competencia: competencia });
+  if (error) throw error;
+  return lerFluxoDeCaixaDoPainel(data);
 }
 
 export async function buscarOrcadoVersusRealizado(espacoId: UUID, competencia: DataISO): Promise<OrcadoVersusRealizado> {

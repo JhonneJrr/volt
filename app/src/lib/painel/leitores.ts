@@ -3,6 +3,8 @@ import type {
   CentroOrcado,
   Comparacao,
   EstagioAberto,
+  FluxoDeCaixaDoPainel,
+  FluxoDoMes,
   GastoPorSetorDoBanco,
   IdDoItemDoHoje,
   ItemDoHoje,
@@ -205,6 +207,45 @@ export function lerTotaisDoPainel(v: unknown): TotaisDoPainel {
         a_receber_cent: int(p, 'a_receber_cent', `${c}.projecao`),
         a_pagar_cent: int(p, 'a_pagar_cent', `${c}.projecao`),
         saldo_projetado_cent: int(p, 'saldo_projetado_cent', `${c}.projecao`),
+      };
+    })(),
+  };
+}
+
+function lerFluxoDoMes(v: unknown, c: string): FluxoDoMes {
+  const o = objeto(v, c);
+  return { entradas_cent: int(o, 'entradas_cent', c), saidas_cent: int(o, 'saidas_cent', c), saldo_cent: int(o, 'saldo_cent', c) };
+}
+
+/**
+ * `fluxo_de_caixa_do_painel` (0074): o hero. A parte que o cargo nao alcanca
+ * (`ano`, `serie`, `a_realizar`) e a `comparacao` do mes futuro chegam `null`;
+ * chave ausente, tipo errado e centavo fracionado viram `ErroDeFormaDoPainel`.
+ */
+export function lerFluxoDeCaixaDoPainel(v: unknown): FluxoDeCaixaDoPainel {
+  const c = 'fluxo_de_caixa_do_painel';
+  const o = objeto(v, c);
+  const ano = campo(o, 'ano', c);
+  const serie = campo(o, 'serie', c);
+  const aRealizar = campo(o, 'a_realizar', c);
+  return {
+    competencia: dt(o, 'competencia', c),
+    hoje: dt(o, 'hoje', c),
+    mes: lerFluxoDoMes(campo(o, 'mes', c), `${c}.mes`),
+    comparacao: lerComparacao(campo(o, 'comparacao', c), `${c}.comparacao`, lerFluxoDoMes),
+    ano: ano === null ? null : lerFluxoDoMes(ano, `${c}.ano`),
+    serie: serie === null ? null : lista(serie, `${c}.serie`).map((x, i) => {
+      const p = objeto(x, `${c}.serie[${i}]`);
+      const mesRef = texto(campo(p, 'mes_ref', `${c}.serie[${i}]`), `${c}.serie[${i}].mes_ref`);
+      if (!/^\d{4}-\d{2}$/.test(mesRef)) throw new ErroDeFormaDoPainel(`${c}.serie[${i}].mes_ref`, 'AAAA-MM');
+      return { mes_ref: mesRef, entradas_cent: int(p, 'entradas_cent', `${c}.serie[${i}]`), saidas_cent: int(p, 'saidas_cent', `${c}.serie[${i}]`) };
+    }),
+    a_realizar: aRealizar === null ? null : (() => {
+      const p = objeto(aRealizar, `${c}.a_realizar`);
+      return {
+        a_receber_cent: int(p, 'a_receber_cent', `${c}.a_realizar`),
+        a_pagar_cent: int(p, 'a_pagar_cent', `${c}.a_realizar`),
+        previsto_cent: int(p, 'previsto_cent', `${c}.a_realizar`),
       };
     })(),
   };

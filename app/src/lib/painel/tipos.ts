@@ -95,6 +95,29 @@ export interface TotaisDoPainel {
   projecao: { a_receber_cent: number; a_pagar_cent: number; saldo_projetado_cent: number } | null;
 }
 
+/** Uma janela do fluxo de caixa REALIZADO (0074): centavos inteiros. */
+export interface FluxoDoMes {
+  entradas_cent: number;
+  saidas_cent: number;
+  saldo_cent: number;
+}
+
+/**
+ * `fluxo_de_caixa_do_painel` (0074) -- o hero: caixa REALIZADO do mes (lancamento
+ * pago + baixas pela data da baixa) e o previsto. `comparacao` e `null` em mes
+ * futuro; `ano` e `serie` exigem `ver_dre_analises`; `a_realizar` exige
+ * `ver_contas` e so existe no mes corrente e nos futuros.
+ */
+export interface FluxoDeCaixaDoPainel {
+  competencia: DataISO;
+  hoje: DataISO;
+  mes: FluxoDoMes;
+  comparacao: Comparacao<FluxoDoMes>;
+  ano: FluxoDoMes | null;
+  serie: { mes_ref: string; entradas_cent: number; saidas_cent: number }[] | null;
+  a_realizar: { a_receber_cent: number; a_pagar_cent: number; previsto_cent: number } | null;
+}
+
 export interface CentroOrcado {
   setor_id: UUID | null;
   orcado_cent: number;

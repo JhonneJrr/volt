@@ -6,6 +6,7 @@
 import { expect, test } from 'playwright/test';
 import {
   ErroDeFormaDoPainel,
+  lerFluxoDeCaixaDoPainel,
   lerLinhaDePreferencias,
   lerOrcadoVersusRealizado,
   lerPlacar,
@@ -18,6 +19,7 @@ import {
   lerTotaisDoPainel,
 } from '../src/lib/painel/leitores';
 import {
+  fluxoExemplo,
   orcadoExemplo,
   resumoComercialExemplo,
   resumoDeContasExemplo,
@@ -63,6 +65,31 @@ test('6: data fora de AAAA-MM-DD e recusada', () => {
   const x = doFio(totaisExemplo()) as Record<string, unknown>;
   x.hoje = '27/09/2026';
   expect(() => lerTotaisDoPainel(x)).toThrow(/hoje/);
+});
+
+test('6.2 (0074): fluxo de caixa -- aceita a forma certa; ano, serie, a_realizar e comparacao null leem null', () => {
+  // ANCORA POSITIVA: o exemplo inteiro passa e volta igual.
+  expect(lerFluxoDeCaixaDoPainel(doFio(fluxoExemplo()))).toEqual(fluxoExemplo());
+  // As partes que o cargo nao alcanca (e o mes futuro) chegam null -- e leem null, nunca zero.
+  const semAlcance = { ...fluxoExemplo(), ano: null, serie: null, a_realizar: null, comparacao: null };
+  expect(lerFluxoDeCaixaDoPainel(doFio(semAlcance))).toEqual(semAlcance);
+});
+
+test('6.2 (0074): fluxo de caixa -- chave ausente, centavo fracionado e mes_ref ruim sao recusados', () => {
+  // A parte sem alcance vem null, nunca some: chave AUSENTE e desvio.
+  const { a_realizar: _fora, ...semChave } = fluxoExemplo();
+  expect(() => lerFluxoDeCaixaDoPainel(doFio(semChave))).toThrow(ErroDeFormaDoPainel);
+  expect(() => lerFluxoDeCaixaDoPainel(doFio(semChave))).toThrow(/a_realizar/);
+  const fracionado = doFio(fluxoExemplo()) as { mes: Record<string, unknown> };
+  fracionado.mes.saldo_cent = 12.5;
+  expect(() => lerFluxoDeCaixaDoPainel(fracionado)).toThrow(/mes\.saldo_cent/);
+  const mesRuim = doFio(fluxoExemplo()) as { serie: Record<string, unknown>[] };
+  mesRuim.serie[0]!.mes_ref = '2026/04';
+  expect(() => lerFluxoDeCaixaDoPainel(mesRuim)).toThrow(/mes_ref/);
+  // ANCORA: o texto de digitos do bigint (o que o PostgREST pode entregar) converte.
+  const comTexto = doFio(fluxoExemplo()) as { mes: Record<string, unknown> };
+  comTexto.mes.entradas_cent = '5000000';
+  expect(lerFluxoDeCaixaDoPainel(comTexto).mes.entradas_cent).toBe(5_000_000);
 });
 
 test('6.11/6.3/6.5/6.6/6.7: os resumos aceitam o exemplo inteiro', () => {

@@ -2638,6 +2638,8 @@ export interface Database {
       // retorno (sonda de compilação, docs/HARNESS.md §4).
       /** 12.5/2.5/2.3 (0073) -- o bloco 1 e o bloco Resultado. */
       totais_do_painel: { Args: { p_espaco: string; p_competencia: string }; Returns: unknown };
+      /** 12.5/2.5 (0074) -- o hero: caixa REALIZADO do mes e o previsto. */
+      fluxo_de_caixa_do_painel: { Args: { p_espaco: string; p_competencia: string }; Returns: unknown };
       /** 2.3 (0073) -- gasto por setor; exige ver_dre_analises. */
       gasto_por_setor: { Args: { p_espaco: string; p_de: string; p_ate: string }; Returns: unknown };
       /** 2.1/2.6 (0073) -- orçado × realizado por centro. */

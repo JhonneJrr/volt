@@ -44,6 +44,48 @@ test('8.2: consulta fora de [painel] nao e tocada pela regra nova', async () => 
   expect(queryClient.getQueryState(['outra-coisa', 'z'])?.isInvalidated).toBe(false);
 });
 
+test('0074: gravacao de lancamento/baixa invalida fluxo e totais pelo MESMO MutationCache', async () => {
+  const espacoId = 'fluxo-invalidacao';
+  const competencia = '2026-09-01';
+  const hoje = '2026-09-26';
+  const chaves = [
+    [...CHAVE_PAINEL, espacoId, 'totais', competencia],
+    [...CHAVE_PAINEL, espacoId, 'fluxo', competencia, hoje],
+  ];
+  try {
+    for (const chave of chaves) {
+      queryClient.setQueryData(chave, { ok: true });
+      expect(queryClient.getQueryState(chave)?.isInvalidated).toBe(false);
+    }
+    await mutar(); // Mesmo caminho global das gravacoes de lancamento e baixa.
+    for (const chave of chaves) expect(queryClient.getQueryState(chave)?.isInvalidated).toBe(true);
+  } finally {
+    for (const chave of chaves) queryClient.removeQueries({ queryKey: chave, exact: true });
+  }
+});
+
+test('0074: META_NAO_INVALIDA_PAINEL preserva fluxo e totais; mutacao comum os invalida', async () => {
+  const espacoId = 'fluxo-meta';
+  const competencia = '2026-09-01';
+  const hoje = '2026-09-26';
+  const chaves = [
+    [...CHAVE_PAINEL, espacoId, 'totais', competencia],
+    [...CHAVE_PAINEL, espacoId, 'fluxo', competencia, hoje],
+  ];
+  try {
+    for (const chave of chaves) {
+      queryClient.setQueryData(chave, { ok: true });
+      expect(queryClient.getQueryState(chave)?.data).toEqual({ ok: true }); // ANCORA: consultas existem.
+    }
+    await mutar({ ...META_NAO_INVALIDA_PAINEL });
+    for (const chave of chaves) expect(queryClient.getQueryState(chave)?.isInvalidated).toBe(false);
+    await mutar(); // ANCORA positiva: retirar a guarda de meta ou a invalidacao deixa este teste vermelho.
+    for (const chave of chaves) expect(queryClient.getQueryState(chave)?.isInvalidated).toBe(true);
+  } finally {
+    for (const chave of chaves) queryClient.removeQueries({ queryKey: chave, exact: true });
+  }
+});
+
 test('9.7 (Review Focus 2): a chave do resumo leva o HOJE -- a virada do dia muda a chave; contas e contratos nao levam competencia', () => {
   const ontem = chaveDoResumo('e', 'suporte', '2026-09-01', '2026-09-27');
   // A pagina aberta de um dia para o outro: o hoje do fuso mudou, a chave muda, a consulta refaz.

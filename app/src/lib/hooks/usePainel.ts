@@ -3,6 +3,7 @@ import { useEspacoAtivo } from '../espacoAtivoContexto';
 import { CHAVE_PAINEL, chaveDoResumo, placeholderDoMesmoEspaco } from '../painel/chaves';
 import type { ItemDoHoje, ModuloDoHoje, ResumoDeModulo } from '../painel/tipos';
 import {
+  buscarFluxoDeCaixaDoPainel,
   buscarOrcadoVersusRealizado,
   buscarResumo,
   buscarResumoComercial,
@@ -17,6 +18,7 @@ import { listarUltimosLancamentos } from '../services/transacoes';
 import { useHojeDoEspaco } from './useExtrato';
 import type { DataISO, Transacao, UUID } from '../../types';
 import type {
+  FluxoDeCaixaDoPainel,
   OrcadoVersusRealizado,
   ResumoComercial,
   ResumoDeContas,
@@ -64,6 +66,19 @@ export function useTotaisDoPainel(competencia: DataISO) {
     enabled: espacoId !== null && hoje !== null,
     ...OPCOES_AO_VIVO,
     placeholderData: placeholderDoMesmoEspaco<TotaisDoPainel>(espacoId),
+  });
+}
+
+/** O hero (0074): caixa REALIZADO do mes. Chave propria COM competencia; mutacoes invalidam a raiz `['painel']` e ela herda. */
+export function useFluxoDeCaixaDoPainel(competencia: DataISO) {
+  const { espacoId } = useEspacoAtivo();
+  const { hoje } = useHojeDoEspaco();
+  return useQuery({
+    queryKey: [...CHAVE_PAINEL, espacoId, 'fluxo', competencia, hoje],
+    queryFn: () => buscarFluxoDeCaixaDoPainel(exigir(espacoId), competencia),
+    enabled: espacoId !== null && hoje !== null,
+    ...OPCOES_AO_VIVO,
+    placeholderData: placeholderDoMesmoEspaco<FluxoDeCaixaDoPainel>(espacoId),
   });
 }
 

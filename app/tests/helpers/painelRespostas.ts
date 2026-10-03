@@ -1,4 +1,5 @@
 import type {
+  FluxoDeCaixaDoPainel,
   ItemDoHoje,
   OrcadoVersusRealizado,
   ResumoComercial,
@@ -52,6 +53,30 @@ export function totaisExemplo(): TotaisDoPainel {
       ],
     },
     projecao: { a_receber_cent: 800_000, a_pagar_cent: 300_000, saldo_projetado_cent: 3_000_000 },
+  };
+}
+
+/** O hero (`fluxo_de_caixa_do_painel`, 0074): os mesmos numeros do hero de `totaisExemplo()`, agora como caixa REALIZADO. */
+export function fluxoExemplo(): FluxoDeCaixaDoPainel {
+  return {
+    competencia: COMPETENCIA_EXEMPLO,
+    hoje: HOJE_EXEMPLO,
+    mes: { entradas_cent: 5_000_000, saidas_cent: 2_500_000, saldo_cent: 2_500_000 },
+    comparacao: {
+      de: '2026-09-01', ate: '2026-09-27', anterior_de: '2026-08-01', anterior_ate: '2026-08-27',
+      atual: { entradas_cent: 4_800_000, saidas_cent: 2_300_000, saldo_cent: 2_500_000 },
+      anterior: { entradas_cent: 4_000_000, saidas_cent: 2_400_000, saldo_cent: 1_600_000 },
+    },
+    ano: { entradas_cent: 40_000_000, saidas_cent: 30_000_000, saldo_cent: 10_000_000 },
+    serie: [
+      { mes_ref: '2026-04', entradas_cent: 3_000_000, saidas_cent: 2_000_000 },
+      { mes_ref: '2026-05', entradas_cent: 3_500_000, saidas_cent: 2_200_000 },
+      { mes_ref: '2026-06', entradas_cent: 4_000_000, saidas_cent: 2_600_000 },
+      { mes_ref: '2026-07', entradas_cent: 3_800_000, saidas_cent: 2_900_000 },
+      { mes_ref: '2026-08', entradas_cent: 4_200_000, saidas_cent: 2_400_000 },
+      { mes_ref: '2026-09', entradas_cent: 5_000_000, saidas_cent: 2_500_000 },
+    ],
+    a_realizar: { a_receber_cent: 800_000, a_pagar_cent: 300_000, previsto_cent: 3_000_000 },
   };
 }
 
