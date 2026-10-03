@@ -28,6 +28,7 @@ import {
 import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
 import type { Transacao } from '../src/types';
 import {
+  fluxoExemplo,
   orcadoExemplo,
   resumoComercialExemplo,
   resumoDeContasExemplo,
@@ -48,7 +49,7 @@ function transacaoExemplo(id: string, criadoEm: string, valor: number, descricao
 }
 
 const ONZE: DadosDoBloco[] = [
-  { bloco: 'resultado_caixa', modelo: modeloResultadoCaixa(totaisExemplo()) },
+  { bloco: 'resultado_caixa', modelo: modeloResultadoCaixa(fluxoExemplo()) },
   { bloco: 'caixa', modelo: modeloCaixa(resumoDeContasExemplo()) },
   { bloco: 'resultado', modelo: modeloResultado(totaisExemplo()) },
   { bloco: 'comercial', modelo: modeloComercial(resumoComercialExemplo()) },
@@ -91,7 +92,7 @@ test('5.6: os textos literais da tabela dos onze resumos', () => {
   // ANCORA: os ONZE, um por bloco -- nenhum ficou de fora da tabela da spec.
   const [bloco1, caixa, resultado, comercial, vendas, contratos, faturamento, suporte, orcamento, consultor, lancamentos] = ONZE;
   expect(textoDoResumo(bloco1!)).toBe(
-    `Saldo ${formatarCentavos(2_500_000)} · entradas ${formatarCentavos(5_000_000)} · saídas ${formatarCentavos(2_500_000)} · projetado ${formatarCentavos(3_000_000)}`,
+    `Saldo ${formatarCentavos(2_500_000)} · entradas ${formatarCentavos(5_000_000)} · saídas ${formatarCentavos(2_500_000)} · previsto ${formatarCentavos(3_000_000)}`,
   );
   expect(textoDoResumo(caixa!)).toBe(
     `Em contas ${formatarCentavos(12_345_678)} · projetado ${formatarCentavos(11_000_000)} · positivo nas 13 semanas`,
@@ -120,12 +121,25 @@ test('5.6: os textos literais da tabela dos onze resumos', () => {
 });
 
 test('Review Focus 3: saldo negativo sai com o menos tipografico U+2212, nunca o hifen', () => {
-  const t = { ...totaisExemplo(), mes: { receita_cent: 100_000, despesa_cent: 223_456, saldo_cent: -123_456, quantidade: 3 } };
-  const d: DadosDoBloco = { bloco: 'resultado_caixa', modelo: modeloResultadoCaixa(t) };
+  const f = { ...fluxoExemplo(), mes: { entradas_cent: 100_000, saidas_cent: 223_456, saldo_cent: -123_456 } };
+  const d: DadosDoBloco = { bloco: 'resultado_caixa', modelo: modeloResultadoCaixa(f) };
   expect(chaveDoBloco(d)).toMatch(/^−R\$/);
   expect(textoDoResumo(d)).not.toContain('-R$');
   // ANCORA: o texto tem o numero (so trocou o sinal).
   expect(textoDoResumo(d)).toContain('1.234,56');
+});
+
+test('9.6 (0074): no mes futuro a chave que viaja e o PREVISTO -- a mesma string do numero-lider', () => {
+  const zero = { entradas_cent: 0, saidas_cent: 0, saldo_cent: 0 };
+  const f = {
+    ...fluxoExemplo(), competencia: '2026-10-01', comparacao: null, mes: zero,
+    a_realizar: { a_receber_cent: 1_200_000, a_pagar_cent: 500_000, previsto_cent: 700_000 },
+  };
+  const d: DadosDoBloco = { bloco: 'resultado_caixa', modelo: modeloResultadoCaixa(f) };
+  expect(chaveDoBloco(d)).toBe(formatarCentavos(700_000));
+  expect(textoDoResumo(d)).toBe(`Previsto ${formatarCentavos(700_000)} · entradas ${formatarCentavos(0)} · saídas ${formatarCentavos(0)}`);
+  // ANCORA: no mes corrente a chave continua sendo o saldo realizado.
+  expect(chaveDoBloco(ONZE[0]!)).toBe(formatarCentavos(2_500_000));
 });
 
 test('9.6: carregando e erro nao tem texto -- nunca "R$ 0,00" fabricado', () => {

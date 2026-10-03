@@ -106,7 +106,7 @@ export type DadosDoBloco =
 export function chaveDoBloco(d: DadosDoBloco): string | null {
   switch (d.bloco) {
     case 'resultado_caixa':
-      return d.modelo.saldo.texto;
+      return d.modelo.lider.texto;
     case 'caixa':
       return d.modelo.emContas.texto;
     case 'resultado':
@@ -135,8 +135,11 @@ export function textoDoResumo(d: DadosDoBloco): string {
   switch (d.bloco) {
     case 'resultado_caixa': {
       const m = d.modelo;
+      //  Mes FUTURO: nada realizado e o lider e o previsto -- o resumo abre com ele (a
+      // chave que viaja e a PRIMEIRA ocorrencia, §5.6) e nao o repete no fim.
+      if (m.liderEhPrevisto) return [`Previsto ${m.lider.texto}`, `entradas ${m.entradas.texto}`, `saídas ${m.saidas.texto}`].join(' · ');
       const partes = [`Saldo ${m.saldo.texto}`, `entradas ${m.entradas.texto}`, `saídas ${m.saidas.texto}`];
-      if (m.projecao !== null) partes.push(`projetado ${m.projecao.saldoProjetado.texto}`);
+      if (m.projecao !== null) partes.push(`previsto ${m.projecao.saldoProjetado.texto}`);
       return partes.join(' · ');
     }
     case 'caixa': {

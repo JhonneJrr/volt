@@ -1,4 +1,5 @@
 import type {
+  FluxoDeCaixaDoPainel,
   ItemDoHoje,
   OrcadoVersusRealizado,
   ResumoComercial,
@@ -20,8 +21,7 @@ import type {
  * O que o B2 tem e o contrato de dados do app NAO tem fica de fora (nao se
  * inventa): 4o estagio do funil (Negociacao), vigentes/em aberto sem comparacao,
  * cheque de meta do SLA, contraparte do lancamento, valor por contrato. E o app
- * tem UMA so `mes` em totais_do_painel: hero (regime de caixa) e bloco
- * Resultado (competencia) leem os mesmos numeros aqui (os do hero do B2).
+ * le o hero em fluxo_de_caixa_do_painel (caixa realizado) e o bloco Resultado em totais_do_painel; os dois usam aqui os numeros do hero do B2.
  */
 export const AGORA_DO_B2 = new Date('2026-09-26T08:14:00-03:00');
 export const HOJE_DO_B2 = '2026-09-26';
@@ -78,6 +78,32 @@ export function totaisDoB2(): TotaisDoPainel {
       linhas: SETOR_SET.map((v, i) => ({ setor_id: SETORES_DO_B2[i]!.id, total_cent: cent(v) })),
     },
     projecao: { a_receber_cent: cent(31200), a_pagar_cent: cent(38610.4), saldo_projetado_cent: cent(1541.91) },
+  };
+}
+
+/**
+ * O hero do B2 (caixa REALIZADO de setembro, ate 26/09) no formato de
+ * `fluxo_de_caixa_do_painel`: os mesmos numeros de `totaisDoB2`, e o a realizar
+ * (R$ 31.200,00 a receber, R$ 38.610,40 a pagar) leva o saldo de R$ 8.952,31 ao
+ * previsto de R$ 1.541,91 -- o numero que `totaisDoB2().projecao` tinha.
+ */
+export function fluxoDoB2(): FluxoDeCaixaDoPainel {
+  const [, entSet, saiSet] = CAIXA[5];
+  // Fixture comparativa ate 26/08; a serie de agosto segue fechada (CAIXA[4]).
+  const entAgo = 39_000;
+  const saiAgo = 33_000;
+  return {
+    competencia: COMPETENCIA_DO_B2,
+    hoje: HOJE_DO_B2,
+    mes: { entradas_cent: cent(entSet), saidas_cent: cent(saiSet), saldo_cent: cent(entSet - saiSet) },
+    comparacao: {
+      de: '2026-09-01', ate: '2026-09-26', anterior_de: '2026-08-01', anterior_ate: '2026-08-26',
+      atual: { entradas_cent: cent(entSet), saidas_cent: cent(saiSet), saldo_cent: cent(entSet - saiSet) },
+      anterior: { entradas_cent: cent(entAgo), saidas_cent: cent(saiAgo), saldo_cent: cent(entAgo - saiAgo) },
+    },
+    ano: { entradas_cent: cent(ACUM_ENT), saidas_cent: cent(ACUM_SAI), saldo_cent: cent(ACUM_ENT - ACUM_SAI) },
+    serie: CAIXA.map(([mes_ref, e, s]) => ({ mes_ref, entradas_cent: cent(e), saidas_cent: cent(s) })),
+    a_realizar: { a_receber_cent: cent(31200), a_pagar_cent: cent(38610.4), previsto_cent: cent(1541.91) },
   };
 }
 
@@ -233,10 +259,11 @@ export function suporteDoB2(): ResumoDeSuporte {
   };
 }
 
-/** As respostas das 8 RPCs, no formato de `mockarPainel({ respostas })`. */
+/** As respostas das 9 RPCs, no formato de `mockarPainel({ respostas })`. */
 export function respostasDoB2() {
   return {
     totais_do_painel: totaisDoB2(),
+    fluxo_de_caixa_do_painel: fluxoDoB2(),
     orcado_versus_realizado: orcadoDoB2(),
     resumo_de_contas: contasDoB2(),
     resumo_comercial: comercialDoB2(),

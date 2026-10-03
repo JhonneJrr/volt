@@ -19,11 +19,13 @@ import {
   variacaoDe,
   variacaoEmPp,
 } from '../src/features/empresa/components/painel/modelosDosBlocos';
+import { fluxoDoB2 } from './helpers/painelB2';
 import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
 import { rotuloDoEstagio } from '../src/lib/comercial';
 import type { OrcadoVersusRealizado } from '../src/lib/painel/tipos';
 import type { Transacao } from '../src/types';
 import {
+  fluxoExemplo,
   orcadoExemplo,
   resumoComercialExemplo,
   resumoDeContasExemplo,
@@ -56,30 +58,48 @@ test('6.1: margem, taxa e % no SLA comparam em p.p.; sem base nao ha linha', () 
   expect(variacaoEmPp('pct_no_sla', null, 0.8, 'r')).toBeNull();
 });
 
-test('6.2: bloco 1 -- saldo, 7o ponto do rio com a projecao, acumulado do ano rotulado ate o mes ativo', () => {
-  const m = modeloResultadoCaixa(totaisExemplo());
+test('6.2: bloco 1 -- saldo REALIZADO, 7o ponto do rio com o a realizar, acumulado do ano rotulado ate o mes ativo', () => {
+  const m = modeloResultadoCaixa(fluxoExemplo());
   expect(m.saldo).toEqual({ valor: 2_500_000, texto: formatarCentavos(2_500_000) });
+  // Mes corrente: o lider e o saldo realizado, nao o previsto.
+  expect(m.lider).toEqual(m.saldo);
+  expect(m.liderEhPrevisto).toBe(false);
+  expect(m.entradas.valor).toBe(5_000_000);
+  expect(m.saidas.valor).toBe(2_500_000);
   expect(m.serie).toHaveLength(6);
   expect(m.serie?.[5]).toEqual({ mesRef: '2026-09', rotulo: 'set', entradas: 50_000, saidas: 25_000 });
   // O 7o ponto = ultimo real + a_receber / a_pagar (blocosDeTendencia.tsx:105-117).
   expect(m.projecaoDoRio).toEqual({ entradas: 58_000, saidas: 28_000 });
+  // O previsto vem do banco (previsto_cent); o cliente nao recalcula.
+  expect(m.projecao?.saldoProjetado).toEqual({ valor: 3_000_000, texto: formatarCentavos(3_000_000) });
   expect(m.ano?.rotulo).toBe('Acumulado 2026 · jan–set');
   expect(m.variacoes.saldo?.recorte).toBe('1–27/09 vs 1–27/08');
 });
 
-test('6.2: sem ver_contas (projecao null) nao ha 7o ponto nem linha de projetado; projecao zerada tambem nao', () => {
-  const semContas = { ...totaisExemplo(), projecao: null };
+test('D20 (0074): B2 compara o MESMO periodo -- 1–26/09 vs 1–26/08', () => {
+  const f = fluxoDoB2();
+  expect(f.comparacao).toMatchObject({ de: '2026-09-01', ate: '2026-09-26', anterior_de: '2026-08-01', anterior_ate: '2026-08-26' });
+  expect(f.comparacao?.anterior).toEqual({ entradas_cent: 3_900_000, saidas_cent: 3_300_000, saldo_cent: 600_000 });
+  const m = modeloResultadoCaixa(f);
+  // ANCORA: o realizado de setembro permanece; usar agosto inteiro mudaria a variacao.
+  expect(m.saldo.valor).toBe(895_231);
+  expect(m.variacoes.saldo?.recorte).toBe('1–26/09 vs 1–26/08');
+  expect(m.variacoes.saldo?.texto).toBe('49,2%');
+});
+
+test('6.2: sem ver_contas (a_realizar null) nao ha 7o ponto nem linha de previsto; a realizar zerado tambem nao desenha o 7o ponto', () => {
+  const semContas = { ...fluxoExemplo(), a_realizar: null };
   expect(modeloResultadoCaixa(semContas).projecaoDoRio).toBeUndefined();
   expect(modeloResultadoCaixa(semContas).projecao).toBeNull();
-  const zerada = { ...totaisExemplo(), projecao: { a_receber_cent: 0, a_pagar_cent: 0, saldo_projetado_cent: 2_500_000 } };
-  // ANCORA: com projecao nao-nula o bloco TEM a linha de projetado...
+  const zerada = { ...fluxoExemplo(), a_realizar: { a_receber_cent: 0, a_pagar_cent: 0, previsto_cent: 2_500_000 } };
+  // ANCORA: com a_realizar nao-nulo o bloco TEM a linha de previsto...
   expect(modeloResultadoCaixa(zerada).projecao).not.toBeNull();
   // ...mas o rio nao ganha um 7o ponto identico ao 6o.
   expect(modeloResultadoCaixa(zerada).projecaoDoRio).toBeUndefined();
 });
 
 test('Review Focus 1: competencia de janeiro -- acumulado "jan–jan" e rotulo curto do rio atravessando o ano', () => {
-  const t = totaisExemplo();
+  const t = fluxoExemplo();
   const jan = {
     ...t, competencia: '2027-01-01', hoje: '2027-01-15', comparacao: null,
     serie: [
@@ -91,6 +111,33 @@ test('Review Focus 1: competencia de janeiro -- acumulado "jan–jan" e rotulo c
   const m = modeloResultadoCaixa(jan);
   expect(m.ano?.rotulo).toBe('Acumulado 2027 · jan–jan');
   expect(m.serie?.map((p) => p.rotulo)).toEqual(['ago', 'set', 'out', 'nov', 'dez', 'jan']);
+});
+
+test('M5 (0074): mes passado nao tem a realizar; mes futuro tem o PREVISTO como lider e o realizado em zero', () => {
+  const base = fluxoExemplo();
+  // Mes PASSADO (hoje ja e outubro): a_realizar vem null; o lider segue sendo o saldo realizado do mes fechado.
+  const passado = modeloResultadoCaixa({ ...base, hoje: '2026-10-03', a_realizar: null });
+  expect(passado.liderEhPrevisto).toBe(false);
+  expect(passado.lider).toEqual(passado.saldo);
+  expect(passado.projecao).toBeNull();
+  expect(passado.projecaoDoRio).toBeUndefined();
+  // ANCORA do passado: o saldo e o realizado do exemplo (nao zero).
+  expect(passado.saldo.valor).toBe(2_500_000);
+
+  // Mes FUTURO: nada realizado; o lider e o previsto (700.000), e o saldo realizado segue zero.
+  const zero = { entradas_cent: 0, saidas_cent: 0, saldo_cent: 0 };
+  const futuro = modeloResultadoCaixa({
+    ...base, competencia: '2026-10-01', comparacao: null, mes: zero,
+    a_realizar: { a_receber_cent: 1_200_000, a_pagar_cent: 500_000, previsto_cent: 700_000 },
+  });
+  expect(futuro.liderEhPrevisto).toBe(true);
+  expect(futuro.lider).toEqual({ valor: 700_000, texto: formatarCentavos(700_000) });
+  expect(futuro.saldo.valor).toBe(0);
+  expect(futuro.variacoes).toEqual({ saldo: null, entradas: null, saidas: null });
+  // Futuro SEM ver_contas: sem previsto o lider volta a ser o saldo (zero) -- nunca um previsto inventado.
+  const futuroSemContas = modeloResultadoCaixa({ ...base, competencia: '2026-10-01', comparacao: null, mes: zero, a_realizar: null });
+  expect(futuroSemContas.liderEhPrevisto).toBe(false);
+  expect(futuroSemContas.lider.valor).toBe(0);
 });
 
 test('6.3: caixa -- chave e o efetivado; proximo leva a fila da aba certa', () => {

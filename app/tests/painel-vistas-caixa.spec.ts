@@ -9,7 +9,7 @@ import { VistaResultado } from '../src/features/empresa/components/painel/vistas
 import { VistaResultadoCaixa } from '../src/features/empresa/components/painel/vistas/VistaResultadoCaixa';
 import { modeloCaixa, modeloResultado, modeloResultadoCaixa } from '../src/features/empresa/components/painel/modelosDosBlocos';
 import { formatarCentavos } from '../src/features/empresa/components/painel/formatacaoDoPainel';
-import { resumoDeContasExemplo, totaisExemplo } from './helpers/painelRespostas';
+import { fluxoExemplo, resumoDeContasExemplo, totaisExemplo } from './helpers/painelRespostas';
 import { renderizar } from './helpers/renderizar';
 
 const PRONTO = { estado: 'pronto' as const };
@@ -20,7 +20,7 @@ const base = { destino: '/empresa/analises', recolhido: false, aoTentarDeNovo: (
 
 test('6.2: bloco 1 pronto -- saldo no texto final, recorte da variacao, projetado, acumulado e o rio', () => {
   const html = renderizar(createElement(VistaResultadoCaixa, {
-    ...base, estado: PRONTO, modelo: modeloResultadoCaixa(totaisExemplo()), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+    ...base, estado: PRONTO, modelo: modeloResultadoCaixa(fluxoExemplo()), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
   }));
   expect(html).toContain(`<span class="sr-only" data-testid="painel-saldo-mes">${formatarCentavos(2_500_000)}</span>`);
   expect(html).toContain('1–27/09 vs 1–27/08');
@@ -37,13 +37,13 @@ test('fix round 2: pronto com projecao/ano null (verbo revogado na sessao, vincu
   // teste discrimina SO as duas linhas afetadas, com o MESMO verContas/destino
   // (base) que fariam a linha aparecer se o dado tivesse vindo preenchido.
   const semProjecao = renderizar(createElement(VistaResultadoCaixa, {
-    ...base, estado: PRONTO, modelo: modeloResultadoCaixa({ ...totaisExemplo(), projecao: null }), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+    ...base, estado: PRONTO, modelo: modeloResultadoCaixa({ ...fluxoExemplo(), a_realizar: null }), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
   }));
   expect(semProjecao).toContain('data-testid="painel-saldo-mes"');
   expect(semProjecao).toContain('data-testid="painel-entradas-mes"');
   expect(semProjecao).not.toContain('data-testid="painel-projetado"'); // nao "carregando pra sempre": a linha some.
   const semAno = renderizar(createElement(VistaResultadoCaixa, {
-    ...base, estado: PRONTO, modelo: modeloResultadoCaixa({ ...totaisExemplo(), ano: null }), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+    ...base, estado: PRONTO, modelo: modeloResultadoCaixa({ ...fluxoExemplo(), ano: null }), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
   }));
   expect(semAno).toContain('data-testid="painel-saldo-mes"');
   expect(semAno).toContain('Fluxo de caixa mensal'); // o rio (mesmo verbo) segue normal -- so o acumulado que falta.
@@ -65,7 +65,7 @@ test('9.1: bloco 1 carregando -- a mesma grade com esqueleto, e NENHUM "R$" fabr
   // marcadores (prova que os seletores nao tem erro de digitacao antes de
   // cobrar a ausencia deles no `semVerbo` abaixo).
   const pronto = renderizar(createElement(VistaResultadoCaixa, {
-    ...base, estado: PRONTO, modelo: modeloResultadoCaixa(totaisExemplo()), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
+    ...base, estado: PRONTO, modelo: modeloResultadoCaixa(fluxoExemplo()), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
   }));
   for (const marcador of ['data-testid="painel-projetado"', 'data-testid="painel-acumulado-ano"']) {
     expect(pronto).toContain(marcador); // ANCORA: existe no pronto do mesmo vinculo.
@@ -100,7 +100,7 @@ test('9.2: erro -- role=alert com "Tentar de novo"; 42501 diz que o cargo nao da
 });
 
 test('9.4/6.2: sem ver_dre_analises nao ha rio nem acumulado; sem ver_contas nao ha projetado; enxuto tem Lancar', () => {
-  const t = { ...totaisExemplo(), serie: null, ano: null, por_setor: null, projecao: null };
+  const t = { ...fluxoExemplo(), serie: null, ano: null, a_realizar: null };
   const html = renderizar(createElement(VistaResultadoCaixa, {
     ...base, destino: null, verContas: false, estado: PRONTO, modelo: modeloResultadoCaixa(t), rotuloDoMes: 'Setembro de 2026', mostrarLancar: true,
   }));
@@ -113,7 +113,7 @@ test('9.4/6.2: sem ver_dre_analises nao ha rio nem acumulado; sem ver_contas nao
 });
 
 test('9.3/A5: seis meses sem movimento -- o vazio que convida a lancar, e o atalho obedece mostrarLancar', () => {
-  const t = totaisExemplo();
+  const t = fluxoExemplo();
   const vazio = { ...t, serie: t.serie!.map((p) => ({ ...p, entradas_cent: 0, saidas_cent: 0 })) };
   // Ruling A5: com o Painel enxuto (mostrarLancar), o atalho aparece no vazio.
   const comAtalho = renderizar(createElement(VistaResultadoCaixa, {

@@ -1,5 +1,6 @@
 import type { Page, Request } from 'playwright/test';
 import {
+  fluxoExemplo,
   HOJE_EXEMPLO,
   orcadoExemplo,
   resumoComercialExemplo,
@@ -19,6 +20,7 @@ import {
 
 export const RPCS_DO_PAINEL = [
   'totais_do_painel',
+  'fluxo_de_caixa_do_painel',
   'orcado_versus_realizado',
   'resumo_de_contas',
   'resumo_comercial',
@@ -41,6 +43,7 @@ export const AGORA_DO_PAINEL = new Date('2026-09-27T12:00:00-03:00');
 
 const PADRAO: Readonly<Record<RpcDoPainel, () => unknown>> = {
   totais_do_painel: totaisExemplo,
+  fluxo_de_caixa_do_painel: fluxoExemplo,
   orcado_versus_realizado: orcadoExemplo,
   resumo_de_contas: resumoDeContasExemplo,
   resumo_comercial: resumoComercialExemplo,

@@ -6,6 +6,7 @@ import type { ItemDaFita } from '../../../../lib/fitaCaixa';
 import type { TomDoFlash } from '../../../../lib/movimento';
 import type {
   EstagioAberto,
+  FluxoDeCaixaDoPainel,
   OrcadoVersusRealizado,
   ResumoComercial,
   ResumoDeContas,
@@ -105,6 +106,15 @@ export function rotuloCurtoDoMes(mesRef: string): string {
 // ── Bloco 1 — Resultado e caixa do mês (§6.2) ────────────────────────────────
 
 export interface ModeloResultadoCaixa {
+  /**
+   * O NUMERO-LIDER (e a string que viaja para o resumo, §5.6): o saldo REALIZADO
+   * do mes -- caixa de verdade. No mes FUTURO, onde nada foi realizado ainda, e o
+   * PREVISTO (`liderEhPrevisto`); sem `ver_contas` nao ha previsto e o lider
+   * continua sendo o saldo.
+   */
+  lider: NumeroChave;
+  liderEhPrevisto: boolean;
+  /** O saldo realizado do mes: entradas menos saidas de caixa, ate hoje. */
   saldo: NumeroChave;
   entradas: NumeroChave;
   saidas: NumeroChave;
@@ -118,56 +128,64 @@ export interface ModeloResultadoCaixa {
   semMovimento: boolean;
 }
 
-export function modeloResultadoCaixa(t: TotaisDoPainel): ModeloResultadoCaixa {
-  const recorte = recorteDe(t);
-  const c = t.comparacao;
+export function modeloResultadoCaixa(f: FluxoDeCaixaDoPainel): ModeloResultadoCaixa {
+  const recorte = recorteDe(f);
+  const c = f.comparacao;
   const variacoes =
     c !== null && recorte !== null
       ? {
           saldo: variacaoDe('saldo_do_mes', c.atual.saldo_cent, c.anterior.saldo_cent, recorte),
-          entradas: variacaoDe('entradas_do_mes', c.atual.receita_cent, c.anterior.receita_cent, recorte),
-          saidas: variacaoDe('saidas_do_mes', c.atual.despesa_cent, c.anterior.despesa_cent, recorte),
+          entradas: variacaoDe('entradas_do_mes', c.atual.entradas_cent, c.anterior.entradas_cent, recorte),
+          saidas: variacaoDe('saidas_do_mes', c.atual.saidas_cent, c.anterior.saidas_cent, recorte),
         }
       : { saldo: null, entradas: null, saidas: null };
   const serie =
-    t.serie === null
+    f.serie === null
       ? null
-      : t.serie.map((p) => ({
+      : f.serie.map((p) => ({
           mesRef: p.mes_ref,
           rotulo: rotuloCurtoDoMes(p.mes_ref),
           entradas: p.entradas_cent / 100,
           saidas: p.saidas_cent / 100,
         }));
   const ultimo = serie?.at(-1);
+  const aRealizar = f.a_realizar;
   const projecaoDoRio =
-    t.projecao !== null && ultimo !== undefined && (t.projecao.a_receber_cent !== 0 || t.projecao.a_pagar_cent !== 0)
+    aRealizar !== null && ultimo !== undefined && (aRealizar.a_receber_cent !== 0 || aRealizar.a_pagar_cent !== 0)
       ? {
-          entradas: ultimo.entradas + t.projecao.a_receber_cent / 100,
-          saidas: ultimo.saidas + t.projecao.a_pagar_cent / 100,
+          entradas: ultimo.entradas + aRealizar.a_receber_cent / 100,
+          saidas: ultimo.saidas + aRealizar.a_pagar_cent / 100,
         }
       : undefined;
-  const mesAtivo = Number(t.competencia.slice(5, 7));
+  const mesAtivo = Number(f.competencia.slice(5, 7));
+  const saldo = numero(f.mes.saldo_cent);
+  const previsto = aRealizar === null ? null : numero(aRealizar.previsto_cent);
+  //  Mes FUTURO = `periodoDeComparacao` nao devolve periodo (o mesmo criterio que
+  // deixa a `comparacao` null no banco). Nada foi realizado: o lider vira o previsto.
+  const futuro = periodoDeComparacao(f.competencia, f.hoje) === null;
   return {
-    saldo: numero(t.mes.saldo_cent),
-    entradas: numero(t.mes.receita_cent),
-    saidas: numero(t.mes.despesa_cent),
+    lider: futuro && previsto !== null ? previsto : saldo,
+    liderEhPrevisto: futuro && previsto !== null,
+    saldo,
+    entradas: numero(f.mes.entradas_cent),
+    saidas: numero(f.mes.saidas_cent),
     variacoes,
     ano:
-      t.ano === null
+      f.ano === null
         ? null
         : {
-            saldo: numero(t.ano.saldo_cent),
-            receita_cent: t.ano.receita_cent,
-            despesa_cent: t.ano.despesa_cent,
-            rotulo: `Acumulado ${t.competencia.slice(0, 4)} · jan–${MESES_CURTOS[mesAtivo - 1] ?? ''}`,
+            saldo: numero(f.ano.saldo_cent),
+            receita_cent: f.ano.entradas_cent,
+            despesa_cent: f.ano.saidas_cent,
+            rotulo: `Acumulado ${f.competencia.slice(0, 4)} · jan–${MESES_CURTOS[mesAtivo - 1] ?? ''}`,
           },
     projecao:
-      t.projecao === null
+      aRealizar === null || previsto === null
         ? null
         : {
-            a_receber_cent: t.projecao.a_receber_cent,
-            a_pagar_cent: t.projecao.a_pagar_cent,
-            saldoProjetado: numero(t.projecao.saldo_projetado_cent),
+            a_receber_cent: aRealizar.a_receber_cent,
+            a_pagar_cent: aRealizar.a_pagar_cent,
+            saldoProjetado: previsto,
           },
     serie,
     projecaoDoRio,
