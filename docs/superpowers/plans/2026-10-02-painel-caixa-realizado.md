@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Fazer o número grande do hero do Painel ser o **saldo realizado do mês** (caixa de verdade: lançamento pago + baixas de título pela data da baixa), igual, por construção e por teste, à variação do caixa que o extrato das Contas já mostra — e parar de afirmar "regime de caixa" sobre uma soma por vencimento.
+**Goal:** Fazer o número grande do hero do Painel ser o **saldo realizado do mês** (caixa de verdade: lançamento pago + baixas de título pela data da baixa), igual, por construção e por teste, à variação do conjunto de caixa (contas com `incluir_no_saldo_geral`, não arquivadas, `tipo <> 'cartao'`), pela definição de `saldo_efetivado_da_conta` e da projeção de 13 semanas; o TOTAL do bloco Caixa pode diferir se cartão estiver incluído no saldo geral (não ocorre em produção na leitura de 02/10) — e parar de afirmar "regime de caixa" sobre uma soma por vencimento.
 
-**Architecture:** Uma migration (`0074`) com **uma** função `fluxo_de_caixa_do_painel(p_espaco, p_competencia) returns jsonb` (`stable security definer`, `search_path` vazio) que soma o MESMO movimento de `saldo_efetivado_da_conta` (lançamento efetivado sem baixa por `data` + baixas por `data_baixa`) no conjunto de contas do caixa, copia o predicado de `transacoes_select` em CADA leitura de `transacoes` e se confere por contagem de ocorrência num bloco `do $$`. No cliente: um leitor que recusa forma errada, um hook com chave própria, o modelo `modeloResultadoCaixa(FluxoDeCaixaDoPainel)` e texto honesto (rótulo "Previsto", subtítulos). `totais_do_painel` e o bloco Resultado **não mudam**.
+**Architecture:** Uma migration (`0074`) com **uma** função `fluxo_de_caixa_do_painel(p_espaco, p_competencia) returns jsonb` (`stable security definer`, `search_path` vazio) que soma o MESMO movimento de `saldo_efetivado_da_conta` (lançamento efetivado sem baixa por `data` + baixas por `data_baixa`) no conjunto de contas do caixa, copia o predicado de `transacoes_select` em CADA leitura de `transacoes` e confere as quatro pernas do escopo e o vínculo em cada trecho de leitura, com qualquer alias, num bloco `do $$`. No cliente: um leitor que recusa forma errada, um hook com chave própria, o modelo `modeloResultadoCaixa(FluxoDeCaixaDoPainel)` e texto honesto (rótulo "Previsto", subtítulos). `totais_do_painel` e o bloco Resultado **não mudam**.
 
 **Tech Stack:** PostgreSQL 17.6 (produção) / PGlite 18.3 (teste) · React 19 + TypeScript strict · TanStack Query 5 · Playwright (`playwright/test`) nos projetos `unit`, `visual` e `visual-empresa`.
 
@@ -20,7 +20,7 @@ Serve para distinguir falha **nova** de falha **pré-existente**. Nada abaixo es
 
 - `npx playwright test --project=unit tests/painel-modelos.spec.ts tests/painel-leitores.spec.ts tests/painel-resumos.spec.ts tests/painel-vistas-caixa.spec.ts` (de `app/`): **44 passed, 0 failed (18,4 s)**. Qualquer falha nesses quatro arquivos durante a fase é NOVA.
 - `npx tsc -b`: limpo (sem saída). `npm run lint`: **exit 0, 49 avisos**, todos pré-existentes e fora do Painel e da `0074`; a fase não pode acrescentar nenhum (conte as linhas `warning` antes e depois).
-- O SQL e os 23 casos das Tasks 1 e 2 foram **rodados contra a `0073` no PGlite antes de virar texto deste plano** (**23 passed**) e **de novo a partir do texto do plano**, extraindo os blocos e aplicando-os como a Task 1 (**13 passed**) e a Task 2 (**23 passed**) mandam. Com a `0074` presente, `migration-0073-totais`, `migration-0073-contas-comercial-vendas`, `migration-0073-contratos-faturamento-suporte`, `migration-0072` e `migration-0071-coerencia` dão **88 passed**, e `servicos-paridade-banco`, `migration-0069-sondas`, `migration-0068-assercoes`, `migration-0071-rpcs`, `migration-0069-rollback`, `migration-0050` e `migration-0064` dão **147 passed** — nenhuma colisão de contagem de funções nem de grants.
+- **Ensaio histórico, anterior a esta revisão:** o SQL e os 23 casos originais das Tasks 1 e 2 foram **rodados contra a `0073` no PGlite antes de virar texto deste plano** (**23 passed**) e **de novo a partir do texto do plano**, extraindo os blocos e aplicando-os como a Task 1 (**13 passed**) e a Task 2 original (**23 passed**) mandavam. A Task 2 revisada contém **35 casos**; esse placar histórico não valida os casos acrescentados. Com a `0074` presente, `migration-0073-totais`, `migration-0073-contas-comercial-vendas`, `migration-0073-contratos-faturamento-suporte`, `migration-0072` e `migration-0071-coerencia` dão **88 passed**, e `servicos-paridade-banco`, `migration-0069-sondas`, `migration-0068-assercoes`, `migration-0071-rpcs`, `migration-0069-rollback`, `migration-0050` e `migration-0064` dão **147 passed** — nenhuma colisão de contagem de funções nem de grants.
 
 ---
 
@@ -31,6 +31,7 @@ Valem para **toda** tarefa, implícitas em cada uma. As tarefas repetem as que m
 ### Onde e como
 
 - Trabalho no worktree `C:\Users\Administrator\Documents\app financ\.claude\worktrees\contas`, branch **`worktree-contas`**. Todo comando de teste, lint e build roda **de dentro de `app/`**.
+- **Shell fixo: todos os comandos deste plano são para Git Bash (bash tool), inclusive os da Task 6; não usar PowerShell.** Comandos `git` e de documentação rodam na raiz do worktree; testes, lint e build rodam em `app/`. Ao mudar de passo, confira o diretório e use `cd` no Git Bash.
 - **Um commit por tarefa**, no `worktree-contas`, com a mensagem exata que o passo mostra. 🔴 **Nada de `push`, `merge`, `rebase`, `stash`, `reset`, `checkout`, `switch`, `restore`** — o controlador cuida disso. Stage só os arquivos que o passo lista (`git add <arquivo>`), nunca `git add -A`: o worktree tem `.impeccable/` e `app/.impeccable/` não rastreados que não são seus.
 - 🔴 **Commit SEM trailer:** nenhum `Co-Authored-By`, nenhuma menção a IA, Claude ou assistente. Mensagem em português **ASCII, uma linha**, no estilo do repo (`feat(painel): ...`, `test(painel): ...`, `docs(painel): ...`).
 - 🔴 **Nunca aplicar migration em produção** (ref `ngqebrprfnxbkrcbptns`) e **nunca `git push`**. Nenhum teste cria usuário real; teste de browser intercepta toda rede com `page.route` + `route.fulfill`, **nunca `route.continue`**. Nunca abrir `credenciais-supabase.secret.txt`; nenhum token em arquivo versionado.
@@ -48,7 +49,7 @@ Valem para **toda** tarefa, implícitas em cada uma. As tarefas repetem as que m
 - 🔴 **Todo `expect` negativo tem âncora positiva no MESMO teste** (o cenário prova que o número certo ENTROU, não só que o errado ficou de fora). Cada asserção nova responde no comentário: *"consegue ficar vermelha? por qual entrada?"*.
 - 🔴 **Vermelho antes do verde, colado no relatório da tarefa** (`docs/HARNESS.md` §5, regra 1): o teste roda ANTES do código e a saída vermelha vai literal. Onde um caso já nasce verde (o código da tarefa anterior o cobre), o passo diz isso e a âncora é a prova por mutação.
 - 🔴 Busca textual em `prosrc` mede comentário junto: toda asserção que procura CÓDIGO recorta linha a linha descartando o que começa com `--` (`regexp_split_to_table(p.prosrc, E'\n')` + `linha !~ '^\s*--'`).
-- **As datas saem do banco** (`e.hoje`, `e.competencia`, `dataRel`, `mesRel`), nunca de `new Date()`: o spec roda em qualquer dia, **inclusive no último dia do mês**. Nada pode depender de existir um dia entre hoje e o fim do mês: para "a realizar" do mês corrente use pendente com `data` = fim do mês; para efetivado futuro use o MÊS SEGUINTE.
+- **As datas saem do banco** (`e.hoje`, `e.competencia`, `dataRel`, `mesRel`), nunca de `new Date()`: o spec roda em qualquer dia, **inclusive no último dia do mês**. Nada pode depender de existir um dia entre hoje e o fim do mês: para "a realizar" do mês corrente use pendente com `data` = fim do mês; para efetivado futuro use o MÊS SEGUINTE. A Task 2 fixa temporariamente `public.hoje_no_espaco(uuid)` no PGlite em `2026-09-30` e `2026-09-01`, guarda `pg_get_functiondef` antes e restaura em `finally`; não muda o relógio da produção.
 - Fábricas moram em `app/tests/helpers/`. 🔴 **Nunca importar de um `.spec.ts`** (reimportar registra os `test()` dele de novo).
 
 ### Banco (cada regra já custou caro)
@@ -60,7 +61,7 @@ Valem para **toda** tarefa, implícitas em cada uma. As tarefas repetem as que m
 - 🔴 **Marcador `-- 0074 `** (um espaço depois do número) na primeira linha de código do corpo; a asserção M2 cobra.
 - 🔴 **Nunca `current_date`**: o "hoje" é `public.hoje_no_espaco(p_espaco)` (a sessão do PostgREST roda em UTC).
 - 🔴 **Grant fino depois do martelo da `0016`:** `revoke all ... from public, anon, authenticated` **e só então** `grant execute ... to authenticated`.
-- 🔴 **O predicado de escopo é o literal de `transacoes_select`**, em CADA leitura de `transacoes` (alias `t` ou `o`), cada perna em linha própria: `espaco_id in (select public.espacos_meus())` e `( espaco_id in (select public.espacos_escopo_tudo()) or setor_id in (select public.meus_setores()) or (setor_id is null and espaco_id in (select public.espacos_sem_setor())) or criado_por = (select auth.uid()) )`. **NUNCA `posso_no_setor`** (responde verdadeiro para setor nulo e, numa SOMA, vaza a linha sem setor de todo o espaço).
+- 🔴 **O predicado de escopo é o literal de `transacoes_select`**, em CADA leitura de `transacoes` (qualquer alias), cada perna em linha própria: `espaco_id in (select public.espacos_meus())` e `( espaco_id in (select public.espacos_escopo_tudo()) or setor_id in (select public.meus_setores()) or (setor_id is null and espaco_id in (select public.espacos_sem_setor())) or criado_por = (select auth.uid()) )`. **NUNCA `posso_no_setor`** (responde verdadeiro para setor nulo e, numa SOMA, vaza a linha sem setor de todo o espaço).
 - **A regra do dinheiro (spec §4):** perna A = `transacoes` efetivada **sem baixa**, por `data`, valor de face; perna B = `titulo_baixas` por `data_baixa`, `valor_principal + juros + multa` (o **desconto não entra**). Conjunto de caixa = contas do espaço com `incluir_no_saldo_geral`, `not arquivada`, `tipo <> 'cartao'`. Pendente = `saldo_do_titulo(t.id)`, **nunca o `valor`**.
 - Dinheiro em **centavos inteiros** (`bigint`, via `public.em_centavos(...)`, chave terminada em `_cent`). Parte que o cargo não alcança volta **`null`, nunca zero**.
 - 🔴 **Passada incompleta (`docs/HARNESS.md` §5):** o bloco de auto-verificação **não nasce** na Task 1 — entra completo na Task 2. Asserção que falha dá `raise` e derruba a migration inteira; no meio da construção isso deixaria todos os casos vermelhos pelo mesmo motivo.
@@ -88,8 +89,8 @@ As cinco entradas que mais mordem quem usa o hero e que a spec sugere sem escrev
 
 1. **Título de mês anterior pago HOJE** entra no mês da **baixa**, não no do vencimento — o caso que distingue caixa de vencimento. → Task 1, teste *"item 2, Review Focus 1"* (e o invariante do mês fechado, que prova que a parte paga hoje não vaza para o mês fechado).
 2. **Baixa parcial:** só o baixado entra; o saldo restante vai para o a realizar (e o título segue não efetivado, com dinheiro já movido). → Task 1, teste *"item 2, Review Focus 2"*.
-3. **Último dia do mês / virada de mês e de ano** (hoje = fim do mês): nada quebra e o a realizar não exige um dia "entre". → Task 1: o pendente com `data` = fim do mês nos casos de baixa parcial e de mês futuro, e *"Review Focus 3"* (janeiro compara com dezembro, o ano é só janeiro, o rio atravessa a virada). Task 4: o modelo no mês passado e no futuro.
-4. **Cargo com escopo de setor** vê só as linhas do seu escopo, o invariante fecha para ele, e **uma perna de transferência interna visível sozinha conta**. → Task 2, testes *"item 10"* e *"item 12"*.
+3. **Último dia do mês / virada de mês e de ano** (hoje = fim do mês): nada quebra e o a realizar não exige um dia "entre". → Task 1: o pendente com `data` = fim do mês nos casos de baixa parcial e de mês futuro, e *"Review Focus 3"* (janeiro compara com dezembro, o ano é só janeiro, o rio atravessa a virada). Task 2: testes determinísticos *"Review Focus 3: hoje fixo"*, com realizado, `a_realizar` e comparação no dia 1 e no último dia. Task 4: o modelo no mês passado e no futuro.
+4. **Cargo com escopo de setor** vê só as linhas do seu escopo, o invariante fecha para ele, e **uma perna de transferência interna visível sozinha conta**. → Task 2, testes *"item 10"* (mês corrente e fechado, setor e próprios; `sem_setor` com e sem setores) e *"item 12"*.
 5. **Conta arquivada, conta fora do saldo geral e cartão** ficam fora do realizado (inclusive a baixa que caiu numa conta arquivada). → Task 1, testes *"item 5"* e *"item 6"*.
 
 ---
@@ -102,13 +103,13 @@ Descobertas ao ler o código; cada uma está repetida dentro da tarefa que a imp
 |---|---|---|---|
 | D-P1 | `fluxoExemplo()` (fixture) nasce na **Task 3**, não na 4 | o teste do leitor, que é da Task 3, precisa dela | 3 |
 | D-P2 | A troca de `useTotaisDoPainel` por `useFluxoDeCaixaDoPainel` em `CorpoResultadoCaixa.tsx` vai na **Task 4**, não na 5 | `modeloResultadoCaixa` muda de assinatura; sem a troca, `tsc -b` fica vermelho entre as duas tarefas (o `CorpoResultadoCaixa` é o único chamador) | 4 |
-| D-P3 | A spec §7 diz que *"cargo sem `ver_contas` não renderiza o hero"*; **o plano segue M4 e §9 R4**: o hero continua (com `mes` e `comparacao`) e a **linha de previsto** é a que some | a frase do §7 é anterior à revisão M4 de 02/10 (`registroDeBlocos` fica `modulo: null`) | 5 |
+| D-P3 | Sem `ver_contas`, o hero continua (com `mes` e `comparacao`); a linha de previsto e a frase do 7º ponto somem | segue M4 e §7/§9 R4; `registroDeBlocos` fica `modulo: null` | 5 |
 | D-P4 | Subtítulo do Resultado: `DRE gerencial por vencimento e gasto por setor` (a spec §6 escreve `DRE gerencial · por vencimento`) | mantém a segunda metade do texto que o bloco já tinha; só a palavra falsa muda | 5 |
-| D-P5 | O exemplo da spec §6, *"realizado até qui 02/10"*, tem o dia da semana errado: **02/10/2026 é sexta** | o código deriva o dia da semana do calendário; o teste usa `sex`/`dom` calculados, não o literal da spec | 5 |
+| D-P5 | O dia da semana vem do calendário: **02/10/2026 é sexta** | spec §6 e testes usam `sex`/`dom`; não fixar `qui` | 5 |
 | D-P6 | `data-testid="painel-projetado"` vira **`painel-previsto`**; a legenda do rio "Projeção" vira **"Previsto"** | o rótulo da linha d mudou, o id e a legenda de uma coisa que agora é "previsto" não podem continuar dizendo "projeção". O texto acessível do `RioFluxo` ("projetado") é componente compartilhado e fica de fora — dívida 333 | 5 |
 | D-P7 | A **nota** da linha d fica como está (`+R$ x a receber · −R$ y a pagar até dd/mm`) | M6 pede "a realizar … na nota"; a nota atual já é exatamente o a realizar e é a do mockup aprovado (HARNESS §14) | 5 |
 | D-P8 | No a realizar, a "perna A futura" exclui linha de transferência | `transferir_entre_contas` recusa data futura desde a `0069` (22023); não existe transferência efetivada à frente de hoje | 1 |
-| D-P9 | Três testes de **mutação** da auto-verificação (M4, M5, M6) entram na Task 2 | o brief pede a auto-verificação; um bloco `do $$` que nunca foi visto falhar é o falso verde clássico (HARNESS §5, regra 2) | 2 |
+| D-P9 | Testes de **mutação** da auto-verificação (M4, M5, M6), incluindo cada perna, duplicação compensatória e alias diferente entram na Task 2 | o brief pede a auto-verificação; um bloco `do $$` que nunca foi visto falhar é o falso verde clássico (HARNESS §5, regra 2) | 2 |
 | D-P10 | Os docs dizem que as `0072`/`0073` ainda são "a aplicar" (item 87 do pendente) e a spec diz que já estão em produção | a `0074` **chama** `em_centavos`, `periodo_de_comparacao` e `hoje_no_espaco`; o pré-voo do item 89 confere antes de qualquer coisa | 6 |
 
 ---
@@ -134,6 +135,7 @@ Descobertas ao ler o código; cada uma está repetida dentro da tarefa que a imp
 | `app/src/lib/fitaCaixa.ts` | modificar | só o comentário da linha 9 |
 | `app/tests/helpers/painelRespostas.ts`, `painelB2.ts`, `mockPainel.ts` | modificar | fixtures e a RPC nova no mock |
 | `app/tests/painel-leitores.spec.ts`, `painel-modelos.spec.ts`, `painel-resumos.spec.ts`, `painel-vistas-caixa.spec.ts` | modificar | migrados para o fluxo |
+| `app/tests/painel-invalidacao.spec.ts` | modificar | fluxo e totais invalidados pelo mesmo MutationCache; meta de exceção preservada |
 | `app/tests/painel-subtitulos.spec.ts` | criar | os subtítulos novos |
 | `app/tests/visual-empresa/painel-novo-fumaca.spec.ts` (a **fumaça**), `painel-hub.spec.ts`, `painel-acumulado-ano.spec.ts`, `recorte-visivel.spec.ts`, `app/tests/visual/empresa-vistas.spec.ts` | modificar | migrados para o fluxo |
 | `docs/ROADMAP-EMPRESA.md`, `docs/PENDENTE-DO-DONO.md`, `RETOMAR-AQUI.md` | modificar | fecho documental |
@@ -579,7 +581,7 @@ Expected: **1 failed, 12 did not run** — o arquivo é `serial` (um banco só),
 -- `stable security definer` (spec do Painel, 7.2.1): usa `hoje_no_espaco`
 -- (revogada de authenticated). O preco e copiar LITERALMENTE o predicado de
 -- `transacoes_select` (0032:285-296) em CADA leitura de `transacoes`; o bloco
--- de assercoes no fim confere por OCORRENCIA, nao por existencia.
+-- de assercoes no fim confere o trecho de CADA leitura, com qualquer alias.
 --
 -- O MARCADOR DESTA MIGRATION E `-- 0074 ` (UM espaco). ASCII PURO: acento em
 -- escape Unicode dentro de `declare`.
@@ -658,7 +660,7 @@ begin
 
   --  O REALIZADO, UMA LEITURA SO (a CTE `caixa` e lida pelas janelas e pela
   -- serie, entao o Postgres a materializa uma vez). Cada leitura de
-  -- `transacoes` traz as cinco pernas do escopo, em linhas proprias.
+  -- `transacoes` traz o vinculo e as quatro pernas do escopo, em linhas proprias.
   with conjunto as (
     select ct.id
       from public.contas ct
@@ -866,7 +868,7 @@ git commit -m "feat(painel): 0074 fluxo_de_caixa_do_painel, o caixa realizado do
 
 **Interfaces:**
 - Consumes: a função da Task 1 e as fábricas `membroDoPainel`, `e.doSetorA`, `e.proprios`, `e.semVer`, `e.setorA`, `e.setorB`, `contaDoTipo`.
-- Produces: o bloco de asserções M1–M6 da `0074` (a função existe com UMA assinatura; definer/stable/`search_path`/marcador; `execute` só para `authenticated`; sem `current_date` e com `hoje_no_espaco(` em código; **cada uma das cinco pernas do escopo aparece em pelo menos tantas linhas quanto há leituras de `transacoes`**; os verbos `ver_dre_analises` e `ver_contas` cobrados em código) e os testes que o provam por **mutação**.
+- Produces: o bloco de asserções M1–M6 da `0074` (a função existe com UMA assinatura; definer/stable/`search_path`/marcador; `execute` só para `authenticated`; sem `current_date` e com `hoje_no_espaco(` em código; **cada leitura de `transacoes`, com qualquer alias, contém o vínculo e as quatro pernas no seu próprio trecho (até a próxima leitura ou o fim)**; os verbos `ver_dre_analises` e `ver_contas` cobrados em código) e os testes que o provam por **mutação**.
 
 - [ ] **Step 1: Acrescentar os testes (guardas, gradação, escopo, auto-verificação, rollback)**
 
@@ -944,6 +946,90 @@ test('R1 (item 10): cargo de setor NAO enxerga lancamento nem baixa de outro set
   expect(await variacaoDoCaixa(e.proprios, contas, c, e.hoje)).toBe(proprios.mes.saldo_cent);
   expect(await variacaoDoCaixa(e.dono, contas, c, e.hoje)).toBe(dono.mes.saldo_cent);
 });
+
+for (const escopo of ['doSetorA', 'proprios'] as const) {
+  test(`R1 (item 10): INVARIANTE no mes FECHADO para ${escopo}`, async () => {
+    const e = await empresaDoPainel(db, `Fluxo fechado ${escopo}`);
+    const c = await mesRel(db, e.competencia, -1);
+    const fim = await fimDoMes(c);
+    const autor = e[escopo];
+    await lancar(db, e, { tipo: 'entrada', valor: 100, data: c, setor: e.setorA, autor });
+    await lancar(db, e, { tipo: 'entrada', valor: 900, data: c, setor: e.setorB });
+    const titulo = await lancar(db, e, { tipo: 'saida', valor: 70, data: c, efetivada: false, setor: e.setorA, autor });
+    await baixar(db, e, titulo, 40, fim);
+    await baixar(db, e, titulo, 30, e.hoje); // Pago hoje NAO entra no fechado.
+    const outro = await lancar(db, e, { tipo: 'saida', valor: 700, data: c, efetivada: false, setor: e.setorB });
+    await baixar(db, e, outro, 700, fim);
+    const f = await fluxo(autor, e.espaco, c);
+    // ANCORA: a linha do escopo entrou (100 direto e 40 baixado). Tirar o corte/escopo muda estes valores.
+    expect(f.mes).toEqual({ entradas_cent: 10_000, saidas_cent: 4_000, saldo_cent: 6_000 });
+    expect(await variacaoDoCaixa(autor, await contasDeCaixa(e), c, fim)).toBe(6_000);
+    expect(f.a_realizar).toBeNull();
+  });
+}
+
+test('R1 (item 10): sem_setor LIGA na empresa sem setores para membro de escopo setor', async () => {
+  const e = await empresaDoPainel(db, 'Fluxo sem setores', { semSetores: true });
+  await lancar(db, e, { tipo: 'entrada', valor: 100, data: e.competencia, setor: null });
+  const titulo = await lancar(db, e, { tipo: 'saida', valor: 40, data: e.competencia, setor: null, efetivada: false });
+  await baixar(db, e, titulo, 40, e.hoje);
+  // ANCORA: linhas de OUTRO autor e setor nulo entram nas duas pernas; retirar sem_setor zera tudo.
+  const f = await fluxo(e.doSetorA, e.espaco, e.competencia);
+  expect(f.mes).toEqual({ entradas_cent: 10_000, saidas_cent: 4_000, saldo_cent: 6_000 });
+  expect(await variacaoDoCaixa(e.doSetorA, await contasDeCaixa(e), e.competencia, e.hoje)).toBe(6_000);
+});
+
+test('R1 (item 10): sem_setor DESLIGA na empresa COM setores; nulo de outro autor nao vaza', async () => {
+  const e = await empresaDoPainel(db, 'Fluxo nulo com setores');
+  await lancar(db, e, { tipo: 'entrada', valor: 100, data: e.competencia, setor: e.setorA });
+  await lancar(db, e, { tipo: 'entrada', valor: 900, data: e.competencia, setor: null });
+  const titulo = await lancar(db, e, { tipo: 'saida', valor: 700, data: e.competencia, setor: null, efetivada: false });
+  await baixar(db, e, titulo, 700, e.hoje);
+  // ANCORA: os 100 do setor A entram; liberar setor nulo faria aparecer 1.000 de entrada e 700 de saida.
+  expect((await fluxo(e.doSetorA, e.espaco, e.competencia)).mes).toEqual({ entradas_cent: 10_000, saidas_cent: 0, saldo_cent: 10_000 });
+  expect((await fluxo(e.dono, e.espaco, e.competencia)).mes).toEqual({ entradas_cent: 100_000, saidas_cent: 70_000, saldo_cent: 30_000 });
+});
+
+for (const hoje of ['2026-09-30', '2026-09-01']) {
+  test(`Review Focus 3: hoje fixo ${hoje} -- realizado, a_realizar e comparacao`, async () => {
+    const { rows } = await db.query<{ definicao: string }>(
+      "select pg_catalog.pg_get_functiondef('public.hoje_no_espaco(uuid)'::regprocedure) as definicao",
+    );
+    const original = rows[0]!.definicao;
+    try {
+      // TEMPORARIO, so neste PGlite serial. Literal vem da lista fechada acima, nunca do usuario.
+      await db.exec(`create or replace function public.hoje_no_espaco(p_espaco uuid)
+        returns date language sql stable security definer set search_path = ''
+        as $$ select date '${hoje}' $$;`);
+      const e = await empresaDoPainel(db, `Fluxo hoje fixo ${hoje}`);
+      expect(e.hoje).toBe(hoje); // ANCORA: o relogio do banco foi realmente substituido.
+      await lancar(db, e, { tipo: 'entrada', valor: 100, data: '2026-09-01' });
+      await lancar(db, e, { tipo: 'saida', valor: 30, data: '2026-09-30' });
+      await lancar(db, e, { tipo: 'entrada', valor: 50, data: '2026-09-30', efetivada: false });
+      await lancar(db, e, { tipo: 'saida', valor: 20, data: '2026-09-30', efetivada: false });
+      await lancar(db, e, { tipo: 'entrada', valor: 40, data: '2026-08-01' });
+      await lancar(db, e, { tipo: 'saida', valor: 10, data: '2026-08-30' });
+      await lancar(db, e, { tipo: 'entrada', valor: 9, data: '2026-08-31' }); // Fora do mesmo periodo no dia 30.
+      const f = await fluxo(e.dono, e.espaco, e.competencia);
+      const ultimoDia = hoje === '2026-09-30';
+      const realizado = { entradas_cent: 10_000, saidas_cent: ultimoDia ? 3_000 : 0, saldo_cent: ultimoDia ? 7_000 : 10_000 };
+      // ANCORA positiva nos dois dias: os 100 realizados e os 50 pendentes entram. Retirar o corte falha no dia 1.
+      expect(f.mes).toEqual(realizado);
+      expect(f.a_realizar).toEqual({ a_receber_cent: 5_000, a_pagar_cent: ultimoDia ? 2_000 : 5_000, previsto_cent: 10_000 });
+      expect(f.comparacao).toEqual({
+        de: '2026-09-01', ate: hoje, anterior_de: '2026-08-01', anterior_ate: ultimoDia ? '2026-08-30' : '2026-08-01',
+        atual: realizado,
+        anterior: { entradas_cent: 4_000, saidas_cent: ultimoDia ? 1_000 : 0, saldo_cent: ultimoDia ? 3_000 : 4_000 },
+      });
+    } finally {
+      await db.exec(original);
+    }
+    const { rows: restaurada } = await db.query<{ definicao: string }>(
+      "select pg_catalog.pg_get_functiondef('public.hoje_no_espaco(uuid)'::regprocedure) as definicao",
+    );
+    expect(restaurada[0]!.definicao).toBe(original);
+  });
+}
 
 test('D5/M4 (item 11): so vinculo -> mes e comparacao; ver_dre_analises abre ano e serie; ver_contas abre a_realizar', async () => {
   const e = await empresaDoPainel(db, 'Fluxo gradacao');
@@ -1039,10 +1125,43 @@ async function aplicarAlterada(troca: [string, string]): Promise<string> {
   throw new Error('a migration alterada deveria ter sido recusada, mas passou');
 }
 
-test('autoverificacao M5: tirar UMA perna de UMA leitura de transacoes derruba a migration', async () => {
-  const mensagem = await aplicarAlterada(['or o.criado_por = (select auth.uid()) ))', 'or false ))']);
+for (const [nome, perna] of [
+  ['tudo', 'o.espaco_id in (select public.espacos_escopo_tudo())'],
+  ['setor', 'o.setor_id in (select public.meus_setores())'],
+  ['sem_setor', '(o.setor_id is null and o.espaco_id in (select public.espacos_sem_setor()))'],
+  ['criado_por', 'o.criado_por = (select auth.uid())'],
+  ['vinculo', 'o.espaco_id in (select public.espacos_meus())'],
+] as const) {
+  test(`autoverificacao M5: tirar ${nome} de UMA leitura derruba a migration`, async () => {
+    // ANCORA: aplicarAlterada exige que a troca aconteceu; as outras leituras seguem completas.
+    const mensagem = await aplicarAlterada([perna, 'false']);
+    expect(mensagem).toMatch(/0074 M5/);
+    expect(mensagem).toContain('leitura 2 (alias o)');
+  });
+}
+
+test('autoverificacao M5: duplicar perna em outra leitura NAO compensa a perna ausente', async () => {
+  const mensagem = await aplicarAlterada([
+    'or o.criado_por = (select auth.uid()) ))',
+    'or false )) and (t.criado_por = (select auth.uid()) or true)',
+  ]);
   expect(mensagem).toMatch(/0074 M5/);
-  expect(mensagem).toContain('criado_por');
+  expect(mensagem).toContain('leitura 2 (alias o)');
+});
+
+test('autoverificacao M5: alias diferente e reconhecido, com e sem uma perna', async () => {
+  const original = arquivo0074();
+  const renomeado = original.replace(/\bo\./g, 'outra.').replace('from public.transacoes o\n', 'from public.transacoes outra\n');
+  expect(renomeado).toContain('from public.transacoes outra\n');
+  const proprio = await bancoComMigrationsReais(73);
+  try {
+    await proprio.exec(renomeado); // ANCORA: leitura completa com alias novo passa.
+    const erro = await erroDe(() => proprio.exec(renomeado.replace('outra.criado_por = (select auth.uid())', 'false')));
+    expect(erro.message).toMatch(/0074 M5/);
+    expect(erro.message).toContain('leitura 2 (alias outra)');
+  } finally {
+    await proprio.close();
+  }
 });
 
 test('autoverificacao M6: sem ver_contas cobrado em codigo, a migration cai', async () => {
@@ -1083,7 +1202,7 @@ test('7.2.7: rollback sobe-desce-sobe', async () => {
 - [ ] **Step 2: Rodar — o que já nasce verde e o que tem de nascer vermelho**
 
 Run: `npx playwright test --project=unit tests/migration-0074-fluxo-de-caixa.spec.ts`
-Expected (medido no ensaio do plano): **19 passed, 1 failed, 3 skipped**. Os casos novos que exercitam o código da Task 1 (guardas, escopo, gradação, uma perna, catálogo, ASCII) já nascem verdes. O vermelho da tarefa é o primeiro teste de auto-verificação, `autoverificacao M5`, com `a migration alterada deveria ter sido recusada, mas passou` — ainda não existe bloco que recuse nada; o arquivo é `serial`, então a primeira falha **pula** os três seguintes (`M6`, `M4` e o rollback). Cole essa saída no relatório.
+Expected: **25 passed, 1 failed, 9 skipped** (35 casos após as adições desta revisão; o ensaio histórico tinha 23 casos). Os casos novos que exercitam o código da Task 1 (guardas, escopo, gradação, uma perna, catálogo, ASCII) já nascem verdes. O vermelho da tarefa é o primeiro teste de auto-verificação, `autoverificacao M5`, com `a migration alterada deveria ter sido recusada, mas passou` — ainda não existe bloco que recuse nada; o arquivo é `serial`, então a primeira falha **pula** os nove seguintes (outras seis mutações M5, `M6`, `M4` e rollback). Cole essa saída no relatório.
 
 - [ ] **Step 3: Prova por mutação dos casos que nasceram verdes (não commitar)**
 
@@ -1119,17 +1238,22 @@ do $$
 declare
   c_nome constant text := 'fluxo_de_caixa_do_painel';
   c_sig  constant text := 'public.fluxo_de_caixa_do_painel(uuid, date)';
-  --  As cinco pernas do escopo, uma por linha de codigo, contadas por
-  -- OCORRENCIA contra o numero de LEITURAS de `transacoes` (alias t ou o).
+  -- Vinculo + quatro pernas, com o MESMO alias da leitura examinada.
   c_pernas_regex constant text[] := array[
-    'espacos_escopo_tudo\(\)', 'meus_setores\(\)', 'espacos_sem_setor\(\)',
-    'criado_por = \(select auth\.uid\(\)\)', '\m[to]\.espaco_id in \(select public\.espacos_meus\(\)\)'];
+    '%1$s\.espaco_id\s+in\s+\(select public\.espacos_escopo_tudo\(\)\)',
+    '%1$s\.setor_id\s+in\s+\(select public\.meus_setores\(\)\)',
+    '\(%1$s\.setor_id is null and %1$s\.espaco_id in \(select public\.espacos_sem_setor\(\)\)\)',
+    '%1$s\.criado_por = \(select auth\.uid\(\)\)',
+    '%1$s\.espaco_id in \(select public\.espacos_meus\(\)\)'];
   c_pernas_nome constant text[] := array[
-    'espacos_escopo_tudo()', 'meus_setores()', 'espacos_sem_setor()',
+    'espacos_escopo_tudo()', 'meus_setores()', 'setor_id is null + espacos_sem_setor()',
     'criado_por = (select auth.uid())', 'espaco_id in (select espacos_meus())'];
   c_verbos constant text[] := array['ver_dre_analises', 'ver_contas'];
   v_n        integer;
-  v_leituras integer;
+  v_leituras integer := 0;
+  v_corpo    text;
+  v_trecho   text;
+  v_alias    text;
   v_perna    integer;
   v_verbo    text;
 begin
@@ -1179,28 +1303,30 @@ begin
     raise exception '0074 M4: % nao chama hoje_no_espaco em codigo', c_nome;
   end if;
 
-  -- M5. CADA leitura de `transacoes` (alias t ou o) tem as cinco pernas: conta
-  -- as leituras e exige cada perna pelo menos esse numero de vezes -- uma
-  -- leitura sem uma perna nao se esconde atras de outra leitura da funcao.
-  select count(*) into v_leituras
+  -- M5. Segmenta por CADA (from|join) public.transacoes <alias>, qualquer alias.
+  -- O trecho termina na proxima leitura ou no fim; contagens globais nao provam escopo.
+  select pg_catalog.string_agg(linha, E'\n' order by ordem) into v_corpo
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace,
-         pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
-   where n.nspname = 'public' and p.proname = c_nome
-     and linha ~ '(from|join) public\.transacoes (t|o)\M' and linha !~ '^\s*--';
-  if v_leituras < 1 then
-    raise exception '0074 M5: % nao tem nenhuma leitura de transacoes reconhecida (regex desatualizado?)', c_nome;
-  end if;
-  for v_perna in 1 .. pg_catalog.cardinality(c_pernas_regex) loop
-    select count(*) into v_n
-      from pg_proc p join pg_namespace n on n.oid = p.pronamespace,
-           pg_catalog.regexp_split_to_table(p.prosrc, E'\n') as linha
-     where n.nspname = 'public' and p.proname = c_nome
-       and linha ~ c_pernas_regex[v_perna] and linha !~ '^\s*--';
-    if v_n < v_leituras then
-      raise exception '0074 M5: % tem % leitura(s) de transacoes mas so % ocorrencia(s) de %',
-        c_nome, v_leituras, v_n, c_pernas_nome[v_perna];
-    end if;
+         pg_catalog.regexp_split_to_table(p.prosrc, E'\n') with ordinality as l(linha, ordem)
+   where n.nspname = 'public' and p.proname = c_nome and linha !~ '^\s*--';
+  foreach v_trecho in array pg_catalog.regexp_split_to_array(
+    v_corpo, '(?=\m(?:from|join)\s+public\.transacoes\s+[a-z_][a-z0-9_]*\M)', 'i'
+  ) loop
+    v_alias := (pg_catalog.regexp_match(
+      v_trecho, '^\m(?:from|join)\s+public\.transacoes\s+([a-z_][a-z0-9_]*)\M', 'i'
+    ))[1];
+    if v_alias is null then continue; end if; -- Prefixo antes da primeira leitura.
+    v_leituras := v_leituras + 1;
+    for v_perna in 1 .. pg_catalog.cardinality(c_pernas_regex) loop
+      if v_trecho !~* pg_catalog.format(c_pernas_regex[v_perna], v_alias) then
+        raise exception '0074 M5: % leitura % (alias %) sem % no seu trecho',
+          c_nome, v_leituras, v_alias, c_pernas_nome[v_perna];
+      end if;
+    end loop;
   end loop;
+  if v_leituras < 1 then
+    raise exception '0074 M5: % nao tem nenhuma leitura de transacoes reconhecida', c_nome;
+  end if;
 
   -- M6. A funcao cobra `espacos_onde_posso('<verbo>'` em CODIGO, um por verbo.
   foreach v_verbo in array c_verbos loop
@@ -1222,7 +1348,7 @@ commit;
 - [ ] **Step 5: Rodar até ficar verde, e as vizinhas**
 
 Run: `npx playwright test --project=unit tests/migration-0074-fluxo-de-caixa.spec.ts`
-Expected: **23 passed**.
+Expected: **35 passed**.
 
 Depois, para pegar colisão de catálogo (contagem de funções, listas de grants):
 `npx playwright test --project=unit tests/migration-0073-totais.spec.ts tests/migration-0073-contas-comercial-vendas.spec.ts tests/migration-0073-contratos-faturamento-suporte.spec.ts tests/migration-0072.spec.ts tests/migration-0071-coerencia.spec.ts`
@@ -1249,10 +1375,11 @@ git commit -m "test(painel): 0074 guardas, gradacao, escopo e auto-verificacao p
 - Modify: `app/src/types/database.ts:2640`
 - Modify: `app/tests/helpers/painelRespostas.ts` (nova `fluxoExemplo()`)
 - Modify: `app/tests/painel-leitores.spec.ts`
+- Modify: `app/tests/painel-invalidacao.spec.ts`
 
 **Interfaces:**
 - Consumes: a RPC da Task 1 (forma acima) e os helpers privados de `leitores.ts` (`objeto`, `campo`, `lista`, `texto`, `int`, `dt`, `lerComparacao`).
-- Produces: `FluxoDoMes`, `FluxoDeCaixaDoPainel` (tipos); `lerFluxoDeCaixaDoPainel(v: unknown): FluxoDeCaixaDoPainel`; `buscarFluxoDeCaixaDoPainel(espacoId: UUID, competencia: DataISO): Promise<FluxoDeCaixaDoPainel>`; `useFluxoDeCaixaDoPainel(competencia: DataISO)` (chave `[...CHAVE_PAINEL, espacoId, 'fluxo', competencia, hoje]`); `fluxoExemplo(): FluxoDeCaixaDoPainel` — as Tasks 4 e 5 consomem os quatro. **Divergência D-P1:** a fixture nasce aqui porque o teste do leitor a usa.
+- Produces: `FluxoDoMes`, `FluxoDeCaixaDoPainel` (tipos); `lerFluxoDeCaixaDoPainel(v: unknown): FluxoDeCaixaDoPainel`; `buscarFluxoDeCaixaDoPainel(espacoId: UUID, competencia: DataISO): Promise<FluxoDeCaixaDoPainel>`; `useFluxoDeCaixaDoPainel(competencia: DataISO)` (chave `[...CHAVE_PAINEL, espacoId, 'fluxo', competencia, hoje]`); `fluxoExemplo(): FluxoDeCaixaDoPainel` — as Tasks 4 e 5 consomem essas interfaces. **Divergência D-P1:** a fixture nasce aqui porque o teste do leitor a usa.
 
 - [ ] **Step 1: A fixture `fluxoExemplo()`**
 
@@ -1314,6 +1441,54 @@ test('6.2 (0074): fluxo de caixa -- chave ausente, centavo fracionado e mes_ref 
   expect(lerFluxoDeCaixaDoPainel(comTexto).mes.entradas_cent).toBe(5_000_000);
 });
 ```
+
+Antes da implementação, leia `app/src/lib/query-client.ts` e `app/tests/painel-invalidacao.spec.ts`: o `onSuccess` global invalida `CHAVE_PAINEL`, exceto `META_NAO_INVALIDA_PAINEL`. Acrescente ao teste existente (reutiliza seus imports e `mutar`):
+
+```ts
+test('0074: gravacao de lancamento/baixa invalida fluxo e totais pelo MESMO MutationCache', async () => {
+  const espacoId = 'fluxo-invalidacao';
+  const competencia = '2026-09-01';
+  const hoje = '2026-09-26';
+  const chaves = [
+    [...CHAVE_PAINEL, espacoId, 'totais', competencia],
+    [...CHAVE_PAINEL, espacoId, 'fluxo', competencia, hoje],
+  ];
+  try {
+    for (const chave of chaves) {
+      queryClient.setQueryData(chave, { ok: true });
+      expect(queryClient.getQueryState(chave)?.isInvalidated).toBe(false);
+    }
+    await mutar(); // Mesmo caminho global das gravacoes de lancamento e baixa.
+    for (const chave of chaves) expect(queryClient.getQueryState(chave)?.isInvalidated).toBe(true);
+  } finally {
+    for (const chave of chaves) queryClient.removeQueries({ queryKey: chave, exact: true });
+  }
+});
+
+test('0074: META_NAO_INVALIDA_PAINEL preserva fluxo e totais; mutacao comum os invalida', async () => {
+  const espacoId = 'fluxo-meta';
+  const competencia = '2026-09-01';
+  const hoje = '2026-09-26';
+  const chaves = [
+    [...CHAVE_PAINEL, espacoId, 'totais', competencia],
+    [...CHAVE_PAINEL, espacoId, 'fluxo', competencia, hoje],
+  ];
+  try {
+    for (const chave of chaves) {
+      queryClient.setQueryData(chave, { ok: true });
+      expect(queryClient.getQueryState(chave)?.data).toEqual({ ok: true }); // ANCORA: consultas existem.
+    }
+    await mutar({ ...META_NAO_INVALIDA_PAINEL });
+    for (const chave of chaves) expect(queryClient.getQueryState(chave)?.isInvalidated).toBe(false);
+    await mutar(); // ANCORA positiva: retirar a guarda de meta ou a invalidacao deixa este teste vermelho.
+    for (const chave of chaves) expect(queryClient.getQueryState(chave)?.isInvalidated).toBe(true);
+  } finally {
+    for (const chave of chaves) queryClient.removeQueries({ queryKey: chave, exact: true });
+  }
+});
+```
+
+Estes dois casos já nascem verdes: exercitam a invalidação real existente, sem mudar `query-client.ts`. A primeira consulta prova a paridade com totais, a segunda leva competência e hoje exatamente como o hook novo.
 
 - [ ] **Step 3: Rodar e colar o vermelho**
 
@@ -1441,14 +1616,14 @@ export function useFluxoDeCaixaDoPainel(competencia: DataISO) {
 
 - [ ] **Step 6: Verde e portão leve**
 
-Run: `npx playwright test --project=unit tests/painel-leitores.spec.ts`
-Expected: **0 failed** (os dois novos passam).
+Run: `npx playwright test --project=unit tests/painel-leitores.spec.ts tests/painel-invalidacao.spec.ts`
+Expected: **0 failed** (os dois novos do leitor e os dois novos da invalidação passam).
 Run: `npm run lint` (nenhum aviso novo) e `npx tsc -b` (limpo).
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add app/src/lib/painel/tipos.ts app/src/lib/painel/leitores.ts app/src/lib/services/painel.ts app/src/lib/hooks/usePainel.ts app/src/types/database.ts app/tests/helpers/painelRespostas.ts app/tests/painel-leitores.spec.ts
+git add app/src/lib/painel/tipos.ts app/src/lib/painel/leitores.ts app/src/lib/services/painel.ts app/src/lib/hooks/usePainel.ts app/src/types/database.ts app/tests/helpers/painelRespostas.ts app/tests/painel-leitores.spec.ts app/tests/painel-invalidacao.spec.ts
 git commit -m "feat(painel): camada de dados do hero, leitor, servico e hook do fluxo de caixa"
 ```
 
@@ -1470,8 +1645,9 @@ git commit -m "feat(painel): camada de dados do hero, leitor, servico e hook do 
 - [ ] **Step 1: Migrar os testes de modelo e de resumo (vermelhos)**
 
 `app/tests/painel-modelos.spec.ts`:
+- acrescente `import { fluxoDoB2 } from './helpers/painelB2';` para o teste D20;
 - no `import { ... } from './helpers/painelRespostas'`, acrescente `fluxoExemplo,` como primeiro item (`totaisExemplo` continua: o bloco Resultado ainda usa);
-- **troque** os três testes que vão de `test('6.2: bloco 1 -- saldo, 7o ponto do rio ...` até o fim de `test('Review Focus 1: competencia de janeiro ...` (eles passam a ler o fluxo) por estes quatro (os três migrados mais o novo, de mês passado e futuro):
+- **troque** os três testes que vão de `test('6.2: bloco 1 -- saldo, 7o ponto do rio ...` até o fim de `test('Review Focus 1: competencia de janeiro ...` (eles passam a ler o fluxo) pelos testes abaixo (os três migrados, mês passado/futuro e recorte do B2):
 
 ```ts
 test('6.2: bloco 1 -- saldo REALIZADO, 7o ponto do rio com o a realizar, acumulado do ano rotulado ate o mes ativo', () => {
@@ -1490,6 +1666,17 @@ test('6.2: bloco 1 -- saldo REALIZADO, 7o ponto do rio com o a realizar, acumula
   expect(m.projecao?.saldoProjetado).toEqual({ valor: 3_000_000, texto: formatarCentavos(3_000_000) });
   expect(m.ano?.rotulo).toBe('Acumulado 2026 · jan–set');
   expect(m.variacoes.saldo?.recorte).toBe('1–27/09 vs 1–27/08');
+});
+
+test('D20 (0074): B2 compara o MESMO periodo -- 1–26/09 vs 1–26/08', () => {
+  const f = fluxoDoB2();
+  expect(f.comparacao).toMatchObject({ de: '2026-09-01', ate: '2026-09-26', anterior_de: '2026-08-01', anterior_ate: '2026-08-26' });
+  expect(f.comparacao?.anterior).toEqual({ entradas_cent: 3_900_000, saidas_cent: 3_300_000, saldo_cent: 600_000 });
+  const m = modeloResultadoCaixa(f);
+  // ANCORA: o realizado de setembro permanece; usar agosto inteiro mudaria a variacao.
+  expect(m.saldo.valor).toBe(895_231);
+  expect(m.variacoes.saldo?.recorte).toBe('1–26/09 vs 1–26/08');
+  expect(m.variacoes.saldo?.texto).toBe('49,2%');
 });
 
 test('6.2: sem ver_contas (a_realizar null) nao ha 7o ponto nem linha de previsto; a realizar zerado tambem nao desenha o 7o ponto', () => {
@@ -1696,7 +1883,7 @@ export function modeloResultadoCaixa(f: FluxoDeCaixaDoPainel): ModeloResultadoCa
 `app/src/features/empresa/components/painel/CorpoResultadoCaixa.tsx` (D-P2 — o único chamador do modelo troca a fonte):
 - import: `import { useFluxoDeCaixaDoPainel, useHojeDoEspaco } from '../../../../lib/hooks';`
 - docblock: troque o comentário que abre o componente por `/** Bloco 1 (spec §6.2): lê fluxo_de_caixa_do_painel (0074, caixa REALIZADO); o Resultado segue em totais_do_painel. */`
-- no comentário "Fix round 1 (achado do revisor)", troque `"projetado p/ fim do mês" exige` por `"previsto fim do mês" exige`;
+- no comentário "Fix round 1 (achado do revisor)", troque `"projetado p/ fim do mês" exige` por `"Previsto no fim do mês" exige`;
 - `const consulta = useTotaisDoPainel(competencia);` → `const consulta = useFluxoDeCaixaDoPainel(competencia);`.
 
 - [ ] **Step 4: Fixtures do B2 e o mock**
@@ -1715,13 +1902,15 @@ export function modeloResultadoCaixa(f: FluxoDeCaixaDoPainel): ModeloResultadoCa
  */
 export function fluxoDoB2(): FluxoDeCaixaDoPainel {
   const [, entSet, saiSet] = CAIXA[5];
-  const [, entAgo, saiAgo] = CAIXA[4];
+  // Fixture comparativa ate 26/08; a serie de agosto segue fechada (CAIXA[4]).
+  const entAgo = 39_000;
+  const saiAgo = 33_000;
   return {
     competencia: COMPETENCIA_DO_B2,
     hoje: HOJE_DO_B2,
     mes: { entradas_cent: cent(entSet), saidas_cent: cent(saiSet), saldo_cent: cent(entSet - saiSet) },
     comparacao: {
-      de: '2026-09-01', ate: '2026-09-26', anterior_de: '2026-08-01', anterior_ate: '2026-08-31',
+      de: '2026-09-01', ate: '2026-09-26', anterior_de: '2026-08-01', anterior_ate: '2026-08-26',
       atual: { entradas_cent: cent(entSet), saidas_cent: cent(saiSet), saldo_cent: cent(entSet - saiSet) },
       anterior: { entradas_cent: cent(entAgo), saidas_cent: cent(saiAgo), saldo_cent: cent(entAgo - saiAgo) },
     },
@@ -1742,7 +1931,7 @@ export function fluxoDoB2(): FluxoDeCaixaDoPainel {
 - [ ] **Step 5: Verde e portão leve**
 
 Run: `npx playwright test --project=unit tests/painel-modelos.spec.ts tests/painel-leitores.spec.ts tests/painel-resumos.spec.ts tests/painel-vistas-caixa.spec.ts tests/painel-hoje-ou-mes.spec.ts tests/painel-sem-soma-de-lista.spec.ts`
-Expected: **0 failed** (o baseline era 44 passed nos quatro primeiros; agora são os 44 + 1 do modelo + 1 do resumo + os 2 do leitor da Task 3). `painel-sem-soma-de-lista` confirma que o modelo novo não usou `.reduce(`.
+Expected: **0 failed** (o baseline era 44 passed nos quatro primeiros; agora são os 44 + 2 do modelo + 1 do resumo + os 2 do leitor da Task 3). `painel-sem-soma-de-lista` confirma que o modelo novo não usou `.reduce(`.
 Run: `npm run lint` e `npx tsc -b` (este último prova que `CorpoResultadoCaixa` e o novo modelo fecham).
 
 - [ ] **Step 6: Commit**
@@ -1759,14 +1948,15 @@ git commit -m "feat(painel): modelo do hero sobre o caixa realizado, lider previ
 **Files:**
 - Modify: `app/src/features/empresa/components/painel/vistas/VistaResultadoCaixa.tsx`
 - Modify: `app/src/features/empresa/components/painel/subtitulosDoPainel.ts`
+- Modify: `app/src/features/empresa/components/painel/CorpoResultadoCaixa.tsx` (passa `modelo?.projecaoDoRio` ao subtítulo)
 - Modify: `app/src/lib/fitaCaixa.ts:9` (só o comentário)
 - Create: `app/tests/painel-subtitulos.spec.ts`
 - Modify: `app/tests/painel-vistas-caixa.spec.ts`
 - Modify (browser): `app/tests/visual-empresa/painel-novo-fumaca.spec.ts` (**a fumaça**), `app/tests/visual-empresa/painel-hub.spec.ts`, `app/tests/visual-empresa/painel-acumulado-ano.spec.ts`, `app/tests/visual-empresa/recorte-visivel.spec.ts`, `app/tests/visual/empresa-vistas.spec.ts`
 
 **Interfaces:**
-- Consumes: `ModeloResultadoCaixa.lider` / `.liderEhPrevisto` / `.projecao.saldoProjetado` (Task 4), `fluxoExemplo()` e `mockarPainel` com `fluxo_de_caixa_do_painel` (Tasks 3 e 4).
-- Produces: o hero com o número-líder em `m.lider`, o rótulo **"Previsto do mês"** quando `liderEhPrevisto` (senão "Saldo do mês"), a linha d **"Previsto fim do mês"** com `data-testid="painel-previsto"`, a legenda "Previsto" do rio; `subtituloDoHero` e `SUBTITULO_DO_BLOCO.resultado` honestos. `registroDeBlocos.ts` **não muda**.
+- Consumes: `ModeloResultadoCaixa.lider` / `.liderEhPrevisto` / `.projecao.saldoProjetado` / `.projecaoDoRio` (Task 4), `fluxoExemplo()` e `mockarPainel` com `fluxo_de_caixa_do_painel` (Tasks 3 e 4).
+- Produces: o hero com o número-líder em `m.lider`, o rótulo **"Previsto do mês"** quando `liderEhPrevisto` (senão "Saldo do mês"), a linha d **"Previsto no fim do mês"** com `data-testid="painel-previsto"`, a legenda "Previsto" do rio; `subtituloDoHero(hoje: string | null, ano: number, mes: number, projecaoDoRio: ModeloResultadoCaixa['projecaoDoRio']): string` e `SUBTITULO_DO_BLOCO.resultado` honestos. A frase do 7º ponto só aparece com `projecaoDoRio` definido (a realizar não nulo, série com último ponto e valores a realizar não zerados). `registroDeBlocos.ts` **não muda**.
 
 - [ ] **Step 1: Testes unit (vermelhos) — rótulos e subtítulos**
 
@@ -1774,7 +1964,7 @@ git commit -m "feat(painel): modelo do hero sobre o caixa realizado, lider previ
 - no teste `6.2: bloco 1 pronto ...`, troque `expect(html).toContain('Projeção fim do mês');` por:
 
 ```ts
-  expect(html).toContain('Previsto fim do mês');
+  expect(html).toContain('Previsto no fim do mês');
   // ANCORA do rotulo antigo: ele nao existe mais, e o do lider segue "Saldo do mês" no mes corrente.
   expect(html).not.toContain('Projeção fim do mês');
   expect(html).toContain('Saldo do mês');
@@ -1784,12 +1974,12 @@ git commit -m "feat(painel): modelo do hero sobre o caixa realizado, lider previ
 - no teste `9.4/6.2`, troque a linha `expect(html).not.toContain('projetado p/ fim do mês');` por:
 
 ```ts
-  expect(html).not.toContain('Previsto fim do mês');
+  expect(html).not.toContain('Previsto no fim do mês');
   // ANCORA: o MESMO modelo, com verContas, tem a linha -- a ausencia acima e do verbo, nao do texto.
   const comContas = renderizar(createElement(VistaResultadoCaixa, {
     ...base, verContas: true, estado: PRONTO, modelo: modeloResultadoCaixa(fluxoExemplo()), rotuloDoMes: 'Setembro de 2026', mostrarLancar: false,
   }));
-  expect(comContas).toContain('Previsto fim do mês');
+  expect(comContas).toContain('Previsto no fim do mês');
 ```
 - **acrescente** ao fim do arquivo:
 
@@ -1824,23 +2014,44 @@ Crie `app/tests/painel-subtitulos.spec.ts`:
  */
 import { expect, test } from 'playwright/test';
 import { SUBTITULO_DO_BLOCO, subtituloDoHero } from '../src/features/empresa/components/painel/subtitulosDoPainel';
+import { modeloResultadoCaixa } from '../src/features/empresa/components/painel/modelosDosBlocos';
+import { fluxoExemplo } from './helpers/painelRespostas';
+
+const projecao = modeloResultadoCaixa(fluxoExemplo()).projecaoDoRio;
 
 test('6.2 (0074): mes corrente -- "realizado ate <dia da semana> dd/mm" e o 7o ponto do rio e o previsto', () => {
+  expect(projecao).toEqual({ entradas: 58_000, saidas: 28_000 }); // ANCORA: ha 7o ponto real no modelo.
   // O dia da semana sai do calendario: 02/10/2026 e sexta-feira, 27/09/2026 e domingo.
-  expect(subtituloDoHero('2026-10-02', 2026, 10)).toBe(
+  expect(subtituloDoHero('2026-10-02', 2026, 10, projecao)).toBe(
     'regime de caixa · realizado até sex 02/10 · o 7º ponto do rio é o previsto até 31/10',
   );
-  expect(subtituloDoHero('2026-09-27', 2026, 9)).toBe(
+  expect(subtituloDoHero('2026-09-27', 2026, 9, projecao)).toBe(
     'regime de caixa · realizado até dom 27/09 · o 7º ponto do rio é o previsto até 30/09',
   );
   // O fim do mes vem do calendario: fevereiro bissexto.
-  expect(subtituloDoHero('2028-02-10', 2028, 2)).toContain('previsto até 29/02');
+  expect(subtituloDoHero('2028-02-10', 2028, 2, projecao)).toContain('previsto até 29/02');
+});
+
+test('M4 (0074): sem a_realizar ou sem serie, o subtitulo nao anuncia o 7o ponto', () => {
+  for (const f of [
+    { ...fluxoExemplo(), a_realizar: null },
+    { ...fluxoExemplo(), serie: null },
+    { ...fluxoExemplo(), serie: [] },
+    { ...fluxoExemplo(), a_realizar: { a_receber_cent: 0, a_pagar_cent: 0, previsto_cent: 2_500_000 } },
+  ]) {
+    const m = modeloResultadoCaixa(f);
+    expect(m.saldo.valor).toBe(2_500_000); // ANCORA: hero com realizado presente, mesmo sem 7o ponto.
+    const texto = subtituloDoHero(f.hoje, 2026, 9, m.projecaoDoRio);
+    expect(texto).toBe('regime de caixa · realizado até dom 27/09');
+    expect(texto).not.toContain('7º ponto');
+  }
+  expect(subtituloDoHero('2026-09-27', 2026, 9, projecao)).toContain('o 7º ponto do rio é o previsto até 30/09');
 });
 
 test('6.2 (0074): mes passado diz quando fechou, mes futuro diz que e previsto, vinculo em voo so "regime de caixa"', () => {
-  expect(subtituloDoHero('2026-10-02', 2026, 9)).toBe('regime de caixa · mês fechado em 30/09');
-  expect(subtituloDoHero('2026-10-02', 2026, 11)).toBe('previsto · mês ainda por vir');
-  expect(subtituloDoHero(null, 2026, 10)).toBe('regime de caixa');
+  expect(subtituloDoHero('2026-10-02', 2026, 9, projecao)).toBe('regime de caixa · mês fechado em 30/09');
+  expect(subtituloDoHero('2026-10-02', 2026, 11, projecao)).toBe('previsto · mês ainda por vir');
+  expect(subtituloDoHero(null, 2026, 10, projecao)).toBe('regime de caixa');
 });
 
 test('2.3 (0074): o Resultado diz "por vencimento", nunca "por competencia"', () => {
@@ -1877,10 +2088,18 @@ A **fumaça** é `app/tests/visual-empresa/painel-novo-fumaca.spec.ts`. As duas 
   await expect(hero.locator('.b-sub')).toContainText(
     'regime de caixa · realizado até dom 27/09 · o 7º ponto do rio é o previsto até 30/09',
   );
-  await expect(hero.getByText('Previsto fim do mês')).toBeVisible();
+  await expect(hero.getByText('Previsto no fim do mês')).toBeVisible();
   await expect(hero.getByTestId('painel-previsto')).toContainText(formatarCentavos(3_000_000));
   expect(rede.chamadas.filter((n) => n === 'fluxo_de_caixa_do_painel')).toHaveLength(1);
 ```
+- no **passo 4**, troque `const rede = await mockarPainel(page);` por (acrescente `fluxoExemplo` ao import de `painelRespostas` da fumaça):
+
+```ts
+  const rede = await mockarPainel(page, {
+    respostas: { fluxo_de_caixa_do_painel: { ...fluxoExemplo(), ano: null, serie: null, a_realizar: null } },
+  });
+```
+
 - no **passo 4**, troque `await expect.poll(() => rede.chamadas.filter((n) => n === 'totais_do_painel').length).toBeGreaterThan(0);` por:
 
 ```ts
@@ -1888,11 +2107,31 @@ A **fumaça** é `app/tests/visual-empresa/painel-novo-fumaca.spec.ts`. As duas 
   // 0074 (M4): sem `ver_contas` o hero CONTINUA -- o numero-lider aparece (ancora) -- e a linha de previsto NAO.
   await expect(page.getByTestId('painel-saldo-mes')).toHaveText(formatarCentavos(2_500_000));
   await expect(page.getByTestId('painel-previsto')).toHaveCount(0);
+  const hero = page.locator('[data-bloco-painel="resultado_caixa"]');
+  await expect(hero.locator('.b-sub')).toHaveText('regime de caixa · realizado até dom 27/09');
+  await expect(hero.locator('.b-sub')).not.toContainText('7º ponto');
 ```
 
 `painel-hub.spec.ts`:
 - import: `import { fluxoExemplo, orcadoExemplo, totaisExemplo } from '../helpers/painelRespostas';`
-- no teste `12.5: o bloco 1 mostra "projetado p/ fim do mes" ...`: troque o título para `12.5: o bloco 1 mostra "Previsto fim do mes" e o rio ganha o 7o ponto tracejado` e `getByTestId('painel-projetado')` por `getByTestId('painel-previsto')`;
+- acrescente `import { AGORA_DO_B2, fluxoDoB2 } from '../helpers/painelB2';`;
+- substitua o teste existente `12.5: o bloco 1 mostra "projetado p/ fim do mes" ...` por (mantém a prova do rio e passa a travar o recorte do mesmo período):
+
+```ts
+test('12.5: B2 mostra "Previsto no fim do mês", 7o ponto e recorte 1–26/09 vs 1–26/08', async ({ page }) => {
+  await page.clock.setFixedTime(AGORA_DO_B2);
+  await mockarPainel(page, { respostas: { fluxo_de_caixa_do_painel: fluxoDoB2() } });
+  await page.goto('/__preview/empresa');
+  const bloco = page.locator('[data-bloco-painel="resultado_caixa"]');
+  // ANCORA: realizado de setembro e previsto distintos; o recorte vem da mesma janela da fixture.
+  await expect(bloco.getByTestId('painel-saldo-mes')).toHaveText(formatarCentavos(895_231));
+  await expect(bloco.getByTestId('painel-previsto')).toContainText(formatarCentavos(154_191));
+  await expect(bloco).toContainText('1–26/09 vs 1–26/08');
+  await expect(bloco).toContainText('49,2%');
+  await expect(bloco.locator('svg path.rlEp, svg path.rlSp')).toHaveCount(2);
+  await expect(bloco.locator('table[aria-label^="Fluxo de caixa mensal"] tbody tr')).toHaveCount(7);
+});
+```
 - no teste seguinte, troque o `respostas` por `respostas: { fluxo_de_caixa_do_painel: { ...fluxoExemplo(), a_realizar: { a_receber_cent: 0, a_pagar_cent: 0, previsto_cent: 2_500_000 } } },` e o `getByTestId('painel-projetado')` por `getByTestId('painel-previsto')` (o comentário "a linha de projetado continua" vira "a linha de previsto continua");
 
 `painel-acumulado-ano.spec.ts`:
@@ -1943,7 +2182,7 @@ Expected: **vermelhos** — rótulo "Previsto…" ausente, `painel-previsto` ine
 (b) na linha d, troque:
 
 ```tsx
-                rotulo="Previsto fim do mês"
+                rotulo="Previsto no fim do mês"
                 testId="painel-previsto"
 ```
 (eram `rotulo="Projeção fim do mês"` e `testId="painel-projetado"`; o `valor`, a `metrica="saldo_projetado"` e a `nota` **ficam** — D-P7).
@@ -1954,13 +2193,37 @@ Expected: **vermelhos** — rótulo "Previsto…" ausente, `painel-previsto` ine
 
 `app/src/features/empresa/components/painel/subtitulosDoPainel.ts`:
 - `resultado: 'DRE gerencial por competência e gasto por setor',` → `resultado: 'DRE gerencial por vencimento e gasto por setor',`
-- no docblock de `subtituloDoHero`, troque a frase por: `no mês corrente diz até quando o caixa está REALIZADO e que o 7º ponto do rio é o previsto; mês fechado diz quando fechou; mês futuro não tem realizado, só previsto.`
-- no ramo do mês corrente, troque o `return` por:
+- acrescente `import type { ModeloResultadoCaixa } from './modelosDosBlocos';`;
+- substitua a função e o docblock por:
 
 ```ts
-    return `regime de caixa · realizado até ${dow} ${String(h.dia).padStart(2, '0')}/${String(h.mes).padStart(2, '0')} · o 7º ponto do rio é o previsto até ${fim}`;
+/** No mes corrente anuncia o 7o ponto apenas quando ele existe no modelo; passado fecha, futuro preve. */
+export function subtituloDoHero(
+  hoje: string | null,
+  ano: number,
+  mes: number,
+  projecaoDoRio: ModeloResultadoCaixa['projecaoDoRio'],
+): string {
+  const fim = fimDoMesDdMm(ano, mes);
+  if (hoje === null) return 'regime de caixa';
+  const h = partes(hoje);
+  const corrente = h.ano * 12 + h.mes;
+  const ativo = ano * 12 + mes;
+  if (ativo === corrente) {
+    const dow = DIAS[new Date(Date.UTC(h.ano, h.mes - 1, h.dia)).getUTCDay()] ?? '';
+    const realizado = `regime de caixa · realizado até ${dow} ${String(h.dia).padStart(2, '0')}/${String(h.mes).padStart(2, '0')}`;
+    return projecaoDoRio === undefined ? realizado : `${realizado} · o 7º ponto do rio é o previsto até ${fim}`;
+  }
+  if (ativo < corrente) return `regime de caixa · mês fechado em ${fim}`;
+  return 'previsto · mês ainda por vir';
+}
 ```
-- a última linha da função, `return 'regime de caixa · mês ainda por vir';`, vira `return 'previsto · mês ainda por vir';`.
+
+`app/src/features/empresa/components/painel/CorpoResultadoCaixa.tsx` — na mesma Task 5, troque a chamada por:
+
+```tsx
+      subtitulo={subtituloDoHero(hoje, ano, mes, modelo?.projecaoDoRio)}
+```
 
 `app/src/lib/fitaCaixa.ts:9` — só o comentário: no trecho entre parênteses depois de `data`, troque «a competência» por «o vencimento».
 
@@ -1982,7 +2245,7 @@ Expected: **0 failed** em todos. Se um spec **de outro assunto** que usa `mockar
 Run: `npm run lint` e `npx tsc -b`.
 
 ```bash
-git add app/src/features/empresa/components/painel/vistas/VistaResultadoCaixa.tsx app/src/features/empresa/components/painel/subtitulosDoPainel.ts app/src/lib/fitaCaixa.ts app/tests/painel-subtitulos.spec.ts app/tests/painel-vistas-caixa.spec.ts app/tests/visual-empresa/painel-novo-fumaca.spec.ts app/tests/visual-empresa/painel-hub.spec.ts app/tests/visual-empresa/painel-acumulado-ano.spec.ts app/tests/visual-empresa/recorte-visivel.spec.ts app/tests/visual/empresa-vistas.spec.ts
+git add app/src/features/empresa/components/painel/vistas/VistaResultadoCaixa.tsx app/src/features/empresa/components/painel/subtitulosDoPainel.ts app/src/features/empresa/components/painel/CorpoResultadoCaixa.tsx app/src/lib/fitaCaixa.ts app/tests/painel-subtitulos.spec.ts app/tests/painel-vistas-caixa.spec.ts app/tests/visual-empresa/painel-novo-fumaca.spec.ts app/tests/visual-empresa/painel-hub.spec.ts app/tests/visual-empresa/painel-acumulado-ano.spec.ts app/tests/visual-empresa/recorte-visivel.spec.ts app/tests/visual/empresa-vistas.spec.ts
 git commit -m "feat(painel): hero le o fluxo de caixa, rotulos Previsto e subtitulos honestos"
 ```
 
@@ -2011,10 +2274,10 @@ Run (garante a linha em branco antes): `printf '\n' >> docs/ROADMAP-EMPRESA.md` 
 ### O que entrou
 
 - **O defeito fechado:** o hero somava `transacoes` por `data` (o **vencimento**), sem filtrar `efetivada`, e o subtítulo dizia "regime de caixa · efetivado até" — falso nos dois pontos. Filtrar `efetivada` na soma antiga não consertava (baixa parcial deixa `efetivada=false` com dinheiro já movido; título pago entrava pelo valor de face na data do vencimento).
-- **Banco:** `fluxo_de_caixa_do_painel(p_espaco, p_competencia) returns jsonb` (`stable security definer`, `search_path` vazio). Soma o **mesmo movimento** de `saldo_efetivado_da_conta` — perna A (efetivado sem baixa, por `data`, valor de face) + perna B (baixas por `data_baixa`, principal + juros + multa; o desconto não move dinheiro) — no conjunto de caixa (contas do espaço com `incluir_no_saldo_geral`, não arquivadas, que não são cartão). Devolve `mes`, `comparacao` (mesmo período, D20), `ano`, `serie` (6 meses) e `a_realizar` com o `previsto_cent`. Bloco `do $$` de auto-verificação (M1–M6) que conta as cinco pernas do escopo **por leitura** de `transacoes`.
+- **Banco:** `fluxo_de_caixa_do_painel(p_espaco, p_competencia) returns jsonb` (`stable security definer`, `search_path` vazio). Soma o **mesmo movimento** de `saldo_efetivado_da_conta` — perna A (efetivado sem baixa, por `data`, valor de face) + perna B (baixas por `data_baixa`, principal + juros + multa; o desconto não move dinheiro) — no conjunto de caixa (contas do espaço com `incluir_no_saldo_geral`, não arquivadas, que não são cartão). Devolve `mes`, `comparacao` (mesmo período, D20), `ano`, `serie` (6 meses) e `a_realizar` com o `previsto_cent`. Bloco `do $$` de auto-verificação (M1–M6) que segmenta CADA leitura de `transacoes` (qualquer alias) e exige o vínculo + as quatro pernas no seu próprio trecho.
 - **Invariante provado por teste (PGlite):** `mes.saldo_cent == Σ saldo_efetivado_da_conta(c, fim) − Σ saldo_efetivado_da_conta(c, início−1)` no mês corrente (corte em hoje) e no mês fechado, para o dono **e** para cargo de setor e de escopo próprio, e para quem enxerga só uma perna de transferência interna.
 - **Cliente:** leitor que recusa forma errada, `useFluxoDeCaixaDoPainel` (chave `[...CHAVE_PAINEL, espacoId, 'fluxo', competencia, hoje]`), `modeloResultadoCaixa(FluxoDeCaixaDoPainel)` com `lider`/`liderEhPrevisto` (no mês futuro o número grande é o previsto), resumo recolhido que diz "previsto".
-- **Texto honesto:** linha d "Previsto fim do mês" (`data-testid="painel-previsto"`), rótulo do número "Previsto do mês" no mês futuro, legenda do rio "Previsto"; subtítulo do hero "regime de caixa · realizado até <dia> dd/mm · o 7º ponto do rio é o previsto até <fim>"; subtítulo do Resultado "DRE gerencial por vencimento e gasto por setor" (hoje diz "por competência", também falso).
+- **Texto honesto:** linha d "Previsto no fim do mês" (`data-testid="painel-previsto"`), rótulo do número "Previsto do mês" no mês futuro, legenda do rio "Previsto"; subtítulo do hero "regime de caixa · realizado até <dia> dd/mm", acrescido de "· o 7º ponto do rio é o previsto até <fim>" somente quando `modelo.projecaoDoRio` existe; subtítulo do Resultado "DRE gerencial por vencimento e gasto por setor" (hoje diz "por competência", também falso).
 - **Não mudou:** `totais_do_painel` (segue servindo Resultado, a contagem da barra e os Últimos lançamentos), `registroDeBlocos.ts` (`resultado_caixa` segue `modulo: null`), `PainelPage.tsx`, `CorpoResultado.tsx`, `CorpoUltimosLancamentos.tsx`, `RioFluxo`.
 
 ### Decisões (spec §3)
@@ -2077,12 +2340,12 @@ Run (garante a linha em branco antes): `printf '\n' >> docs/ROADMAP-EMPRESA.md` 
 
 - [ ] **Step 3: O `RETOMAR-AQUI.md`**
 
-Rode `git rev-parse --short HEAD` e use o valor no lugar de `<HEAD>`. **Antes** da linha `## ⏳ IMPLEMENTADA, NÃO PUBLICADA — Painel novo (parada em 28/09 para reiniciar o PC)` (a primeira seção do arquivo), acrescente:
+Omita o hash de HEAD: o próprio commit de fecho mudaria esse valor. Registre apenas worktree e branch, que continuam verdadeiros depois do commit. **Antes** da linha `## ⏳ IMPLEMENTADA, NÃO PUBLICADA — Painel novo (parada em 28/09 para reiniciar o PC)` (a primeira seção do arquivo), acrescente:
 
 ```markdown
 ## IMPLEMENTADA, NÃO APLICADA — Painel, Entrega 1 da Parte B: o hero vira caixa realizado (02/10)
 
-O número grande do hero passa a ser o **saldo realizado do mês** (lançamento pago + baixas de título pela data da baixa), igual à variação do caixa que o extrato das Contas mostra; o rótulo vira "Previsto" onde é previsão. Spec: `docs/superpowers/specs/2026-10-02-painel-caixa-realizado-design.md` · plano: `docs/superpowers/plans/2026-10-02-painel-caixa-realizado.md` (6 tarefas) · worktree `contas`, branch `worktree-contas`, HEAD `<HEAD>`. **A migration `0074` está escrita e testada no PGlite e NÃO foi aplicada em produção; nada foi publicado e nenhum push foi feito.**
+O número grande do hero passa a ser o **saldo realizado do mês** (lançamento pago + baixas de título pela data da baixa), igual à variação do caixa que o extrato das Contas mostra; o rótulo vira "Previsto" onde é previsão. Spec: `docs/superpowers/specs/2026-10-02-painel-caixa-realizado-design.md` · plano: `docs/superpowers/plans/2026-10-02-painel-caixa-realizado.md` (6 tarefas) · worktree `contas`, branch `worktree-contas`. **A migration `0074` está escrita e testada no PGlite e NÃO foi aplicada em produção; nada foi publicado e nenhum push foi feito.**
 
 **Para retomar:** (1) aplicar a `0074` e publicar é **só com a palavra do dono** — `docs/PENDENTE-DO-DONO.md`, item 89 (migration primeiro, deploy depois); (2) o dono valida o hero no ar com o passo 6 do roteiro do item 88; (3) a Entrega 2 (data de competência em todo lançamento) tem brainstorm e spec próprios e não começou; (4) dívidas 330 a 334 em `docs/ROADMAP-EMPRESA.md`.
 
@@ -2094,13 +2357,15 @@ O número grande do hero passa a ser o **saldo realizado do mês** (lançamento 
 
 - [ ] **Step 4: O portão completo da fase — cada comando sozinho, em primeiro plano, `timeout: 600000`**
 
+No Git Bash: itens 1–4 de `app/`; volte à raiz do worktree para os itens 5–7 e o commit.
+
 1. `npm run lint` — exit 0 e **49 avisos** (nenhum novo).
 2. `npm run build` — verde (roda `check:csp`, `tsc -b` e `vite build`; **nunca junto de Playwright**).
 3. `npx playwright test --project=unit` — verde. Se passar de 10 minutos (o hook corta), fatie **por glob de arquivo**, cada fatia num comando próprio: `tests/migration-0064.spec.ts` **sozinho** (leva ~7 min); depois `tests/migration-0*.spec.ts` sem o 0064 (liste com `ls tests/migration-0*.spec.ts` e quebre ao meio se precisar); depois `tests/painel-*.spec.ts tests/rio-do-painel.spec.ts`; depois todo o resto (`ls tests/*.spec.ts`, em blocos que cabem na janela). Anote o placar de cada fatia. Falha **nova** = a que não está no baseline; as demais do worktree estão listadas no `RETOMAR-AQUI.md`.
 4. Browser do Painel, **um projeto por vez e nunca juntos**: primeiro `npx playwright test --project=visual-empresa tests/visual-empresa/painel-*.spec.ts tests/visual-empresa/recorte-visivel.spec.ts --workers=1`; depois `npx playwright test --project=visual tests/visual/empresa-vistas.spec.ts --workers=1`. Por fim, os specs que só **usam** o mock do Painel, em comando separado: `npx playwright test --project=visual-empresa tests/visual-empresa/contas-tela-unica.spec.ts tests/visual-empresa/contraste-tokens.spec.ts tests/visual-empresa/eixo-saida-entrada.spec.ts tests/visual-empresa/fita-caixa.spec.ts tests/visual-empresa/linguagem-terminal.spec.ts tests/visual-empresa/recolhivel-contas.spec.ts --workers=1`.
 5. **Sonda de compilação** (`docs/HARNESS.md` §4): `BASE=$(git log --format=%h -1 -- docs/superpowers/plans/2026-10-02-painel-caixa-realizado.md)`; `git diff $BASE..HEAD -- app/src | grep -n "^+.* as "`. **Esperado:** nenhuma linha acrescentada com `as unknown as` nem com `as <Tipo>` sobre retorno de `supabase.rpc` (só `as const`, se houver). **Âncora positiva:** `git diff $BASE..HEAD -- app/src/lib/services/painel.ts` mostra `lerFluxoDeCaixaDoPainel(data)` — o retorno passa pelo leitor.
 6. **Zero pendência órfã** (HARNESS §5, regra 5): `git diff $BASE..HEAD | grep -n "^+.*\(TODO\|FIXME\)"` — esperado: vazio.
-7. `git status --short` limpo (fora os `.impeccable/` que já existiam) e `git log --oneline $BASE..HEAD` com **6 commits**.
+7. `git status --short` só com os três docs da Task 6 modificados (`docs/ROADMAP-EMPRESA.md`, `docs/PENDENTE-DO-DONO.md`, `RETOMAR-AQUI.md`) e os `.impeccable/` preexistentes; `git rev-list --count "$BASE..HEAD"` deve dar **5** e `git log --oneline "$BASE..HEAD"` mostrar os cinco commits das Tasks 1–5. Depois do commit do Step 5: status limpo (fora `.impeccable/`) e **6 commits** desde a base.
 
 Cole o placar de cada comando no relatório. Se algo falhar, conserte (se couber em 5 minutos e for da fase) ou registre — **não** emende outra fase.
 
@@ -2126,7 +2391,7 @@ git commit -m "docs(painel): fecho da Entrega 1 do caixa realizado, roadmap, div
 | §3.1 D1–D3 | Task 1 (itens 4 e 5 do banco), Task 4 (`lider`) |
 | §3.2 M1 conjunto de caixa | Task 1 (CTE `conjunto`; itens 5 e 6) |
 | M2 transferência interna e fronteira | Task 1 (`not exists ... o`; item 4) e Task 2 (item 12) |
-| M3 escopo | Task 1 (cinco pernas em cada leitura) e Task 2 (item 10, invariante por cargo) |
+| M3 escopo | Task 1 (vínculo + quatro pernas em cada leitura) e Task 2 (item 10: corrente/fechado por cargo e sem_setor; M5 segmentado) |
 | M4 permissão não muda | Task 1 (gates `v_ve_dre`/`v_ve_contas`), Task 2 (item 11), Task 5 (fumaça passo 4; D-P3) |
 | M5 mês corrente/passado/futuro | Task 1 (item 7), Task 4 (modelo), Task 5 (rótulo "Previsto do mês") |
 | M6 sem linha nova | Task 5 (rótulos; D-P6/D-P7) |
@@ -2134,13 +2399,13 @@ git commit -m "docs(painel): fecho da Entrega 1 do caixa realizado, roadmap, div
 | §4 a regra do dinheiro | Task 1 (perna A, perna B, exclusão, pendente) |
 | §5 banco: forma, guardas, janelas, a realizar, self-check, rollback | Tasks 1 e 2 |
 | §6 front (service, tipos, leitor, hook, modelo, Corpo, Vista, subtítulos, resumos, fitaCaixa, database.ts) | Tasks 3, 4 e 5 |
-| §7 provas: invariante; casos 1–12; unit; UMA fumaça; specs a migrar | Tasks 1, 2, 4 e 5 |
+| §7 provas: invariante; casos 1–12; unit (inclui invalidação); UMA fumaça; specs a migrar | Tasks 1 a 5 |
 | §8 fora do escopo e dívidas | Task 6 (330–334) |
-| §9 riscos R1–R4 | R1 → Tasks 1–2 (M5 por ocorrência, item 10); R2 → item 4; R3 → item 88 passo 6; R4 → D-P3 |
+| §9 riscos R1–R4 | R1 → Tasks 1–2 (M5 por trecho de leitura, mutações e item 10); R2 → item 4; R3 → item 88 passo 6; R4 → D-P3 |
 | §10 critério de pronto | Task 6 (portão) e item 89 |
 
-**2. Varredura de placeholder:** nenhum "TBD", "TODO", "implementar depois" ou "similar à Task N" — cada passo traz o código ou o texto. As únicas coisas lidas em tempo de execução são valores que só existem na hora (`git rev-parse --short HEAD`, o hash do commit do plano para a sonda), e o passo diz como obtê-los.
+**2. Varredura de placeholder:** nenhum "TBD", "TODO", "implementar depois" ou "similar à Task N" — cada passo traz o código ou o texto. As únicas coisas lidas em tempo de execução são valores que só existem na hora (o hash do commit do plano para a sonda), e o passo diz como obtê-los.
 
 **3. Consistência de tipos e nomes** (conferida contra o texto das tarefas): `FluxoDoMes` / `FluxoDeCaixaDoPainel` (Task 3) são os que `lerFluxoDeCaixaDoPainel`, `buscarFluxoDeCaixaDoPainel`, `useFluxoDeCaixaDoPainel`, `fluxoExemplo`, `fluxoDoB2` e `modeloResultadoCaixa(f)` usam; as chaves são `entradas_cent`/`saidas_cent`/`saldo_cent`, `a_receber_cent`/`a_pagar_cent`/`previsto_cent`, `mes_ref`, `a_realizar`, `comparacao`, `ano`, `serie` — as mesmas do SQL da Task 1. `ModeloResultadoCaixa.projecao.saldoProjetado` (nome mantido) carrega o `previsto_cent`; `lider`/`liderEhPrevisto` são os que `chaveDoBloco`, `textoDoResumo` e `VistaResultadoCaixa` leem. O `data-testid` é `painel-previsto` em todas as tarefas e specs.
 
-**4. Review Focus:** as cinco linhas têm teste na tarefa dona (seção "Review Focus").
+**4. Review Focus:** as cinco linhas têm teste na tarefa dona (seção "Review Focus"); Task 2 cobre dia 1/fim do mês determinísticos, mês fechado por setor/próprios e as duas pernas de `sem_setor`. Task 3 cobre invalidação com e sem meta. Task 5 passa `modelo?.projecaoDoRio` à assinatura nova do subtítulo e prova a frase condicional; Task 4 e o browser da Task 5 travam `1–26/09 vs 1–26/08`. O portão anterior ao fecho vê cinco commits e os três docs pendentes; após o fecho são seis.

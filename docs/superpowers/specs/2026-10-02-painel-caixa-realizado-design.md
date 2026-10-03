@@ -17,8 +17,10 @@ imutáveis; esta fase começa na **`0074`**.
 - Validar o Painel no ar (item 88) fica para depois da fase de dados inteira.
 
 **Sucesso (1 linha):** o hero deixa de afirmar "regime de caixa" sobre uma soma por vencimento; o
-saldo realizado que ele mostra é, por construção e por teste, a variação do caixa que o extrato das
-Contas e o bloco Caixa já mostram.
+saldo realizado que ele mostra é, por construção e por teste, a variação do conjunto de caixa
+(contas com `incluir_no_saldo_geral`, não arquivadas, `tipo <> 'cartao'`), pela mesma definição de
+`saldo_efetivado_da_conta` e da projeção de 13 semanas. O TOTAL do bloco Caixa pode diferir quando
+cartão está marcado no saldo geral (não ocorre em produção na leitura de 02/10); M1 permanece.
 
 ## 2. O defeito que esta entrega fecha (medido em 02/10)
 
@@ -112,15 +114,17 @@ Retorno:
 
 **Self-check da migration** (padrão do bloco `DO` de `0073`): a função existe, tem `revoke all ... from
 public, anon` + `grant execute ... to authenticated`, cobra `ver_contas` em código, copia as quatro
-pernas do predicado, e **cada leitura de `transacoes` dentro dela tem as quatro pernas** (contagem por
-ocorrência contra número de leituras, não por existência — achado M5 do Codex na fase anterior).
+pernas do predicado, e **cada leitura de `transacoes` dentro dela tem as quatro pernas e o vínculo**.
+Segmente o corpo por `(from|join) public\.transacoes <alias>` (qualquer alias), descartando comentários:
+o trecho de cada leitura, até a próxima ou o fim, deve conter o predicado completo com o mesmo alias.
+Duplicar uma perna em outra leitura não compensa uma ausência; testes de mutação provam isso.
 Arquivo de volta `rollback/0074_down.sql` (drop da função).
 
 ## 6. Front
 
 | Peça | Mudança |
 |---|---|
-| `lib/services/painel.ts` | `fluxoDeCaixaDoPainel(espacoId, competencia)` → `rpc('fluxo_de_caixa_do_painel')`. |
+| `lib/services/painel.ts` | `buscarFluxoDeCaixaDoPainel(espacoId, competencia)` → `rpc('fluxo_de_caixa_do_painel')`. |
 | `lib/painel/tipos.ts` | tipo `FluxoDeCaixaDoPainel` (o JSON acima). |
 | `lib/painel/leitores.ts` | leitor com `Number()` e recusa de forma errada, como os demais. |
 | `lib/painel/chaves.ts` + `lib/hooks/usePainel.ts` | `useFluxoDeCaixaDoPainel(competencia)`, chave própria **com** competência. Invalidação junto com o que já invalida o Painel ao gravar lançamento/baixa. |
@@ -128,7 +132,7 @@ Arquivo de volta `rollback/0074_down.sql` (drop da função).
 | `CorpoResultadoCaixa.tsx` | troca `useTotaisDoPainel` por `useFluxoDeCaixaDoPainel`; `verContas` e `destino` continuam como hoje. |
 | `VistaResultadoCaixa.tsx` | só texto e dados: "Previsto no fim do mês" no lugar de "Projeção fim do mês"; guardas `verContas` / `destino !== null` iguais às de hoje. |
 | `VistaResultadoCaixa.tsx` | rótulos: "Previsto no fim do mês" + nota "a realizar …" (M6). Sem linha nova. |
-| `subtitulosDoPainel.ts` | hero: `regime de caixa · realizado até qui 02/10 · o 7º ponto do rio é o previsto até 31/10`; passado: `regime de caixa · mês fechado em 30/09`; futuro: `previsto · mês ainda por vir`. **Resultado:** `DRE gerencial · por vencimento` até a Entrega 2 (hoje diz "por competência", também falso). |
+| `subtitulosDoPainel.ts` | hero: `regime de caixa · realizado até sex 02/10`, acrescido de `· o 7º ponto do rio é o previsto até 31/10` **somente quando o modelo tem `projecaoDoRio`** (a realizar presente, série com último ponto e a realizar não zerado); passado: `regime de caixa · mês fechado em 30/09`; futuro: `previsto · mês ainda por vir`. **Resultado:** `DRE gerencial · por vencimento` até a Entrega 2 (hoje diz "por competência", também falso). |
 | `resumosDoPainel.ts` | resumo recolhido do hero lê o previsto do modelo novo. |
 | `lib/fitaCaixa.ts:9` | comentário que chama `data` de "competência" → "vencimento". |
 | `PainelPage.tsx`, `CorpoResultado.tsx`, `CorpoUltimosLancamentos.tsx` | **não mudam** (seguem em `totais_do_painel`). |
@@ -139,8 +143,8 @@ Arquivo de volta `rollback/0074_down.sql` (drop da função).
 **Invariante central (teste no PGlite, padrão de `migration-0073-contas-comercial-vendas.spec.ts`):**
 para o conjunto `C` e o mês `M` já fechado,
 `mes.saldo_cent == Σ_{c∈C} saldo_efetivado_da_conta(c, fim(M)) − Σ_{c∈C} saldo_efetivado_da_conta(c, início(M) − 1 dia)` (em centavos).
-Roda para o dono (escopo tudo) **e** para um cargo com escopo de setor — as duas funções aplicam o
-mesmo predicado.
+Roda para o dono (escopo tudo), **cargo de setor e escopo próprios**, no mês corrente e no mês
+fechado, com âncora positiva da linha do escopo — as duas funções aplicam o mesmo predicado.
 
 **Casos do banco** (cada um com expectativa de entrada, saída e saldo, e **âncora positiva**: o caso
 prova que o número que deveria entrar entrou, não só que o errado ficou de fora — lição dos verdes
@@ -152,19 +156,26 @@ falsos):
    como saída).
 5. Compra no cartão (não entra).
 6. Conta arquivada e conta com `incluir_no_saldo_geral = false` (fora).
-7. Mês corrente (corte em hoje), passado (sem `a_realizar`), futuro (realizado 0, só previsto).
+7. Mês corrente (corte em hoje), passado (sem `a_realizar`), futuro (realizado 0, só previsto). No PGlite,
+   fixe temporariamente `public.hoje_no_espaco(uuid)` em dia 1 e último dia do mês, guardando
+   `pg_get_functiondef` antes e restaurando em `finally`; asserte realizado, `a_realizar` e `comparacao`.
 8. Lançamento efetivado com data futura (entra em `a_realizar`).
 9. Sem vínculo → `42501`; espaço/competência nulos → `22023`; competência fora do dia 1.
-10. Cargo de setor não enxerga linha de outro setor nem a perna A/B dela.
+10. Cargo de setor não enxerga linha de outro setor nem a perna A/B dela. `sem_setor`: com
+    `empresaDoPainel(db, nome, { semSetores: true })` vê linha nula de outro autor; com setores, não vê.
+    Âncora positiva nos dois. Invariante do mês fechado também para setor e próprios.
 11. Gradação do verbo: cargo só com vínculo → `mes` e `comparacao` presentes, `ano`, `serie` e `a_realizar` nulos; com `ver_dre_analises` abre `ano` e `serie`; com `ver_contas` abre `a_realizar`.
 12. Cargo que enxerga só UMA perna de transferência interna: a perna entra, e o invariante da §7 fecha para ele.
 
 **Unit (front):** modelo do hero para mês corrente / passado / futuro; leitor recusa forma errada;
-subtítulos novos; `registroDeBlocos` NÃO muda (`resultado_caixa` segue `modulo: null`).
+subtítulos com e sem a frase do 7º ponto (âncora positiva nos dois); invalidação da chave
+`[...CHAVE_PAINEL, espacoId, 'fluxo', competencia, hoje]` pelo mesmo caminho dos totais, com exceção
+`META_NAO_INVALIDA_PAINEL` provada; `registroDeBlocos` NÃO muda (`resultado_caixa` segue `modulo: null`).
 
-**Browser (modo token): UMA spec de fumaça** do hero — abre o Painel com fixtures do B2, confere
-número-líder, rótulo "regime de caixa · realizado até", e que cargo sem `ver_contas` não renderiza o
-hero. O fino visual o dono valida à mão no roteiro final da fase.
+**Browser (modo token): UMA spec de fumaça** do hero — abre o Painel com `fluxoExemplo()`, confere
+número-líder e rótulo "regime de caixa · realizado até". O teste existente do rio em `painel-hub`
+usa `fluxoDoB2()` e trava o recorte "1–26/09 vs 1–26/08". Cargo sem `ver_contas` mantém o hero, mas não renderiza a linha de previsto nem
+anuncia o 7º ponto; sem série a frase também some. O fino visual o dono valida à mão no roteiro final da fase.
 
 **Specs existentes a migrar** (assertam o que muda): `painel-modelos`,
 `painel-resumos`, `painel-vistas-caixa`, `painel-leitores`, fixtures `painelB2.ts` /
@@ -190,7 +201,7 @@ muda com a regra; teste de forma de HTML frágil → propor corte, não gastar r
 ## 9. Riscos
 
 - **R1 — Predicado de escopo** em função `security definer`: foi o furo recorrente das fases
-  anteriores. Mitigação: o self-check de §5 por ocorrência; teste 10 de §7.
+  anteriores. Mitigação: o self-check de §5 por trecho de cada leitura, com mutações de cada perna, compensação e alias; teste 10 de §7.
 - **R2 — Pagamento de fatura** (RESOLVIDO na leitura de 02/10): `pagar_fatura_de_cartao` paga como
   transferência de duas pernas, saída na conta de origem e entrada na conta do cartão, nascendo
   efetivadas e sem data futura (`0068:1029-1107`, `0069:510`). A perna do cartão fica fora de `C` e a
@@ -203,7 +214,7 @@ muda com a regra; teste de forma de HTML frágil → propor corte, não gastar r
 
 ## 10. Critério de pronto
 
-Migration `0074` + down escritas, self-check verde, invariante §7 verde nos dois escopos, hero lendo a
+Migration `0074` + down escritas, self-check verde, invariante §7 verde para dono, setor e próprios (corrente e fechado), hero lendo a
 RPC nova, subtítulos honestos, lint + `tsc` limpos, unit das funções tocadas e a spec de fumaça verdes.
 **Aplicar a `0074` em produção e publicar: só com a palavra do dono**, pelo roteiro de toda migration
 do projeto (pré-voo, ensaio a seco, pooler em sessão, instrução por instrução, prova por comportamento).
