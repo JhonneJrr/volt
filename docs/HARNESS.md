@@ -10,6 +10,20 @@
 > mecânico, `opus` para permissão/RLS/dado de produção), **nunca `fork`**
 > (fork herda o modelo da sessão e o override é ignorado).
 
+> 🔴 **VIGENTE DESDE 03/10/2026 — vale mais que qualquer seção abaixo.**
+> O Antigravity/Gemini (`agy`) está **aposentado** nos dois assentos, e o WSL
+> junto. **Tudo que este documento manda para o "auditor externo" vai para o
+> Codex** (`gpt-6.1-sol`, `high`), pela ponte da seção 13. **Menos o front:**
+> direção visual de tela nova é do **Opus 5.5** com a `impeccable` (o ciclo de
+> 3 passadas da seção 11 não roda mais no externo).
+> **Modo token (`/token`):** o Opus 5.5 só orquestra e o Codex faz **toda** a
+> execução — implementa, corrige, revisa, audita — pelo papel novo `implementa`
+> (escreve no ramo da fase, não commita; quem confere e commita é o
+> orquestrador). Sem subagente Claude nesse modo; o front continua no Opus 5.5.
+> **Modo normal:** o fluxo desta página, só trocando Gemini por Codex.
+> As seções 2, 9, 10, 11.1b, 11.2 e 12 ficam como **histórico medido** do `agy`.
+> A regra operacional completa está no `~/.claude/CLAUDE.md` global.
+
 ---
 
 ## 1. Papel → executor
@@ -22,10 +36,10 @@ Decisão final, depois de duas propostas e duas críticas cruzadas
 |---|---|---|
 | Conversa e decisão | dono e orquestrador da sessão | única parte com contexto vivo |
 | Spec e plano | subagente caro (Opus) | escrita no disco e casamento com o mapa de processos |
-| Auditoria de spec e plano | auditor externo (Gemini Flash 3.8 via agy) | achou dois defeitos reais que a revisão cara não achou |
+| Auditoria de spec e plano | auditor externo (**Codex** desde 03/10; era o Gemini via agy) | achou dois defeitos reais que a revisão cara não achou |
 | Implementação, consertos, portão, fecho | subagente barato (Sonnet) | mecânico, exige escrever e rodar |
-| Revisão do branch no fecho | auditor externo | igualou o resultado do Opus no teste ancorado no HEAD |
-| **Direção visual de tela nova** | **auditor externo, em ciclo de 3 passadas** | ganhou do Opus no julgamento cego do dono; ver seção 11 |
+| Revisão do branch no fecho | auditor externo (**Codex**) | igualou o resultado do Opus no teste ancorado no HEAD |
+| **Direção visual de tela nova** | **Opus 5.5 + `impeccable`** (desde 03/10; era o auditor externo em ciclo de 3 passadas) | ordem do dono em 03/10; o histórico do ciclo está na seção 11 |
 | Sonda de compilação no fecho | subagente barato | substitui a segunda passada cara; ver seção 4 |
 | Passada cara (Opus) | só em fase que mexe em permissão (RLS), migração ou tipo de fronteira | classe de defeito que já escapou duas vezes |
 | Triagem dos achados externos | orquestrador, estratificada | ver seção 3 |
